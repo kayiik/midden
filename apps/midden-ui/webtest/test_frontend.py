@@ -116,6 +116,7 @@ class MockHost:
         self.contents = {"draft & notes.txt": "<img src=x onerror=alert(1)>\nSynthetic notes.",
                          "sample.html": PREVIEW_HTML}
         self.active = None
+        self.extension = dict(url="", connected=False)
         self.calls, self.clients, self.failures = [], [], {}
         self.gates = {}
         self.seq, self.turns = 0, 0
@@ -124,7 +125,7 @@ class MockHost:
 
     def model_state(self):
         return dict(roster=self.roster, instances=self.instances, routes=[], activeModels=[],
-                    defaultModel=self.model.get("defaultModel", ""), extension=dict(url="", connected=False),
+                    defaultModel=self.model.get("defaultModel", ""), extension=dict(self.extension),
                     configured=self.model.get("configured", False), setupError=self.model.get("setupError", ""))
 
     def connect_instance(self, _handler, body):
@@ -1008,9 +1009,12 @@ class FrontendTests(BrowserCase):
         expect(section.get_by_label("Secret")).to_have_value("synthetic-key-only")
         self.assertNotIn("synthetic-key-only", self.page.content())
         del self.host.failures["PUT", "/api/models/extension"]
-        self.host.routes["PUT", "/api/models/extension"] = lambda *_: dict(
-            providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
-            state=self.host.model_state())
+
+        def connected(*_):
+            self.host.extension = dict(url="http://127.0.0.1:18889", connected=True)
+            return dict(providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
+                        state=self.host.model_state())
+        self.host.routes["PUT", "/api/models/extension"] = connected
         with self.api_response("PUT", "/api/models/extension"):
             section.get_by_role("button", name="Connect", exact=True).click()
         expect(section.locator(".status-message")).to_have_text("Connected. 1 provider Midden can use.")

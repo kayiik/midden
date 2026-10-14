@@ -526,6 +526,74 @@ func (a *App) extensionProviderViews(cfg *kernelConfig, info extension.InfoRespo
 	return views
 }
 
+// serveExtensionProviders lists the providers of the connected service, as
+// the service declares them now, with what each needs and whether it has it,
+// so the page shows them, and their sign-in controls, whenever the service is
+// connected. When the service doesn't answer, the providers Midden keeps for
+// it are listed without their sign-in controls, with the reason. Providers
+// the service added since it was connected are named, to connect again.
+func (a *App) serveExtensionProviders(w http.ResponseWriter, r *http.Request) {
+	a.modelMu.Lock()
+	cfg, err := a.loadModelConfig()
+	a.modelMu.Unlock()
+	if err != nil {
+		a.writeExtensionError(w, err)
+		return
+	}
+	if cfg.Extension == nil || strings.TrimSpace(cfg.Extension.URL) == "" {
+		respond(w, map[string]any{"connected": false, "providers": []extensionProviderView{}})
+		return
+	}
+	secret, err := extensionDaemonSecret(a.paths.Kernel)
+	if err != nil {
+		a.writeExtensionError(w, err)
+		return
+	}
+	var info extension.InfoResponse
+	client, err := newExtensionClient(cfg.Extension.URL, secret)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), extensionCallTimeout)
+		info, err = client.Info(ctx)
+		cancel()
+		if err != nil {
+			err = extensionInfoFailure(err, secret)
+		}
+	}
+	if err != nil {
+		respond(w, map[string]any{"connected": true, "providers": a.extensionKeptViews(cfg),
+			"error": a.extensionRedact(err.Error(), secret)})
+		return
+	}
+	added := []string{}
+	for _, provider := range info.Providers {
+		if _, _, ok := extensionSupport(provider); ok && extensionInstanceIndex(cfg, extensionInstanceID(provider.ID)) < 0 {
+			name := strings.TrimSpace(provider.Name)
+			if name == "" {
+				name = provider.ID
+			}
+			added = append(added, name)
+		}
+	}
+	respond(w, map[string]any{"connected": true, "providers": a.extensionProviderViews(cfg, info), "added": added})
+}
+
+// extensionKeptViews lists the providers Midden keeps for the connected
+// service, as they were when it last answered; their sign-in methods are the
+// service's to say, so none are listed.
+func (a *App) extensionKeptViews(cfg *kernelConfig) []extensionProviderView {
+	views := []extensionProviderView{}
+	for _, instance := range cfg.Instances {
+		if instance.extensionProvider() == "" || cfg.Extension == nil || strings.TrimSpace(instance.Endpoint) != cfg.Extension.URL ||
+			!servesChat(instance.extensionSurfaces()) {
+			continue
+		}
+		views = append(views, extensionProviderView{InstanceID: instance.ID, Provider: instance.extensionProvider(),
+			Name: instance.setting(settingDisplayName), Credential: extensionCredentialKind(instance),
+			Ready: a.extensionCredentialReady(instance), SignInMethods: []string{}})
+	}
+	return views
+}
+
 func (a *App) serveExtensionDisconnect(w http.ResponseWriter, r *http.Request) {
 	var removed []string
 	err := a.updateModelConfig(r.Context(), func(cfg *kernelConfig) error {

@@ -9,6 +9,7 @@ import (
 // extension services, and reports false for any other path:
 //
 //	POST   /api/models/local
+//	GET    /api/models/extension
 //	PUT    /api/models/extension
 //	DELETE /api/models/extension
 //	POST   /api/models/extension/{instanceId}/token
@@ -28,12 +29,14 @@ func (a *App) serveModelExtras(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	case path == extensionRoot:
 		switch r.Method {
+		case http.MethodGet:
+			a.serveExtensionProviders(w, r)
 		case http.MethodPut:
 			a.serveExtensionConnect(w, r)
 		case http.MethodDelete:
 			a.serveExtensionDisconnect(w, r)
 		default:
-			methodNotAllowed(w, "PUT, DELETE")
+			methodNotAllowed(w, "GET, PUT, DELETE")
 		}
 		return true
 	case strings.HasPrefix(path, extensionRoot+"/"):

@@ -698,6 +698,56 @@ func TestExtensionSignInInputReadsCodesAndAddresses(t *testing.T) {
 	}
 }
 
+// Whenever the service is connected, its providers are listed as it declares
+// them, with their sign-in controls; providers it added since are named;
+// and when it doesn't answer, the providers Midden keeps are listed with the
+// reason.
+func TestExtensionProvidersAreListedWheneverTheServiceIsConnected(t *testing.T) {
+	fake := newFakeExtensionService(t)
+	app := extensionTestApp(t)
+	var bodies []string
+	list := func() extrasReply {
+		reply := callExtras(t, app, &bodies, http.MethodGet, "/api/models/extension", nil)
+		expectStatus(t, reply, http.StatusOK)
+		return reply
+	}
+	if reply := list(); reply.value["connected"] != false || len(reply.value["providers"].([]any)) != 0 {
+		t.Fatalf("before connecting: %s", reply.body)
+	}
+	connectFakeService(t, app, fake, &bodies)
+	views := func(reply extrasReply) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, raw := range reply.value["providers"].([]any) {
+			view := raw.(map[string]any)
+			out[view["provider"].(string)] = view
+		}
+		return out
+	}
+	listed := views(list())
+	if len(listed) != 3 || listed["provider-a"]["credential"] != "oauth" || listed["provider-b"]["ready"] != true ||
+		listed["provider-c"]["credential"] != "token" || listed["provider-c"]["ready"] != false {
+		t.Fatalf("providers = %v", listed)
+	}
+	if methods := listed["provider-a"]["signInMethods"].([]any); len(methods) != 2 || methods[0] != "device" || methods[1] != "manual" {
+		t.Fatalf("provider-a's sign-in methods = %v", methods)
+	}
+	fake.setProviders(func(providers []extension.ProviderInfo) []extension.ProviderInfo {
+		return append(providers, extension.ProviderInfo{ID: "provider-g", Name: "Provider G",
+			Surfaces: []core.ModelSurface{core.ModelSurfaceChatCompletions}, Credential: extension.CredentialNone})
+	})
+	if reply := list(); len(views(reply)) != 3 || len(reply.value["added"].([]any)) != 1 || reply.value["added"].([]any)[0] != "Provider G" {
+		t.Fatalf("after the service added a provider: %s", reply.body)
+	}
+	fake.Close()
+	reply := list()
+	kept := views(reply)
+	if reply.value["connected"] != true || len(kept) != 3 || kept["provider-b"]["ready"] != true ||
+		len(kept["provider-a"]["signInMethods"].([]any)) != 0 || !strings.Contains(reply.value["error"].(string), "could not reach the extension service") {
+		t.Fatalf("a service that doesn't answer: %s", reply.body)
+	}
+	assertNoSecrets(t, app, bodies)
+}
+
 func TestModelExtrasServesOnlyItsRoutes(t *testing.T) {
 	app := extensionTestApp(t)
 	for _, path := range []string{"/api/models/state", "/api/models/instances", "/api/models/localhost", "/api/models/extension/ext-a", "/api/models/extension/ext-a/token/x", "/api/models/extension/signin/flow", "/api/models/extension//token"} {
@@ -707,7 +757,7 @@ func TestModelExtrasServesOnlyItsRoutes(t *testing.T) {
 	}
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/models/local"},
-		{http.MethodGet, "/api/models/extension"},
+		{http.MethodPatch, "/api/models/extension"},
 		{http.MethodPost, "/api/models/extension"},
 		{http.MethodGet, "/api/models/extension/ext-a/token"},
 		{http.MethodPut, "/api/models/extension/ext-a/signin"},
