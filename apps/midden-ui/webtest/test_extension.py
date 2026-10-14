@@ -1,4 +1,4 @@
-"""The Models page's extension service, against the synthetic host.
+"""The Models page's extension service and tool checks, against the synthetic host.
 
 The host stands in for the App and the service: it answers with the providers
 a service declares, as the App reports them. No service or model runs.
@@ -49,3 +49,15 @@ class ExtensionTests(BrowserCase):
         self.open("#/models")
         expect(self.section().get_by_role("button", name="Connect", exact=True)).to_be_visible()
         self.assert_no_api_calls("GET", "/api/models/extension")
+
+    def test_a_failed_tool_check_says_why_beside_its_model(self):
+        refused = ("synthetic/synthetic-model: the provider refused the request the assistant's turns send, so turns on "
+                   "this model fail the same way (HTTP 400): Unsupported parameter: max_tokens")
+        self.host.routes["POST", "/api/models/instances/synthetic/check"] = lambda *_: dict(
+            status="failed", message=refused.split(": ", 1)[1])
+        self.open("#/models")
+        card = self.page.locator(".card.instance").filter(has_text="Synthetic service")
+        card.locator("summary").click()
+        with self.api_response("POST", "/api/models/instances/synthetic/check"):
+            card.locator(".model-row").filter(has_text="synthetic-model").first.get_by_role("button", name="Test tool calling").click()
+        expect(card.get_by_role("alert")).to_have_text(refused)

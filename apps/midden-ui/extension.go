@@ -661,7 +661,7 @@ func (a *App) serveExtensionToken(w http.ResponseWriter, r *http.Request, instan
 		delete(instance.Settings, settingExtensionCredentialKey)
 		models, err := a.extensionSyncCatalog(r.Context(), instance, token)
 		if err != nil {
-			return extensionFail(http.StatusBadGateway, "the provider did not accept the token: %v", err)
+			return extensionFail(http.StatusBadGateway, "the provider's models didn't load with that token: %s", listFailure(err))
 		}
 		if previous, err = store.get(key); err != nil {
 			return fmt.Errorf("read stored credentials: %w", err)
@@ -936,7 +936,7 @@ func (a *App) finishExtensionSignIn(w http.ResponseWriter, r *http.Request, view
 	}
 	payload := map[string]any{"status": "complete"}
 	if loadErr != nil {
-		payload["error"] = a.extensionRedact("signed in, but the provider's models could not load: "+loadErr.Error(), secrets...)
+		payload["error"] = a.extensionRedact("signed in, but the provider's models could not load: "+listFailure(loadErr), secrets...)
 	}
 	a.respondExtensionState(w, payload)
 }

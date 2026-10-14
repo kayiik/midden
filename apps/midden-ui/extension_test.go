@@ -43,7 +43,9 @@ type fakeExtensionService struct {
 	mu        sync.Mutex
 	providers []extension.ProviderInfo
 	polls     int
-	address   string // replaces the sign-in addresses when set
+	address   string           // replaces the sign-in addresses when set
+	chats     []map[string]any // the chat requests the providers got, in order
+	refuse    string           // when set, chat requests are refused with this reason
 }
 
 func newFakeExtensionService(t *testing.T) *fakeExtensionService {
@@ -139,6 +141,26 @@ func (f *fakeExtensionService) serve(w http.ResponseWriter, r *http.Request) {
 			{ID: id + "-model-1", Object: "model", OwnedBy: id},
 			{ID: id + "-model-2", Object: "model", OwnedBy: id},
 		}})
+	case "invoke", "stream":
+		// A chat completion that calls the check's tool, unless refused.
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.chats = append(f.chats, body)
+		refuse := f.refuse
+		f.mu.Unlock()
+		if refuse != "" {
+			writeFakeJSON(w, http.StatusBadRequest, map[string]string{"error": refuse})
+			return
+		}
+		call := `{"index":0,"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}`
+		if step == "stream" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[`+call+`]},"finish_reason":"tool_calls"}]}`+"\n\n"+"data: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[`+call+`]},"finish_reason":"tool_calls"}]}`)
 	case "oauth/start":
 		var request extension.OAuthStartRequest
 		json.NewDecoder(r.Body).Decode(&request)

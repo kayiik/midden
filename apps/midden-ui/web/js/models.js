@@ -83,7 +83,7 @@ function instanceCard(instance, state) {
       return el("div", { class: "model-row" }, el("span", { class: "mono grow", text: model.displayName ? `${model.displayName} (${model.id})` : model.id }), checkChip(instance, model),
         button("Test tool calling", { small: true, link: true, onClick: () => act(where, async () => {
           const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id });
-          view.message = `${target}: ${result.message}`;
+          view.message = `${target}: ${result.message}`; view.failed = result.status !== "tested";
           return null;
         }) }),
         state.defaultModel === target ? chip("default", "ok") : button("Use as default", { small: true, link: true, onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
