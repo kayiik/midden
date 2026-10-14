@@ -55,7 +55,9 @@ func (a *App) updateModelConfig(ctx context.Context, change func(*kernelConfig) 
 // a failed change saves nothing and runs its undo steps. A change returning
 // errNoModelChange saves nothing. A saved change reaches the running kernel
 // through /reload. Turns cannot start while a change runs, and a change
-// cannot start during a turn.
+// cannot start during a turn. The change holds Compa's provider instance
+// lock, as Compa's own commands do for theirs, so a compa-kernel model
+// command run on the App's kernel folder takes turns with it.
 func (a *App) changeModelConfig(ctx context.Context, change func(*kernelConfig, *modelUndo) error) error {
 	a.modelMu.Lock()
 	defer a.modelMu.Unlock()
@@ -64,31 +66,43 @@ func (a *App) changeModelConfig(ctx context.Context, change func(*kernelConfig, 
 		return err
 	}
 	defer release()
-	cfg, err := a.loadModelConfig()
-	if err != nil {
+	err = withFileLock(filepath.Join(a.paths.Kernel, instanceLockName), func() error {
+		cfg, err := a.loadModelConfig()
+		if err != nil {
+			return err
+		}
+		var undo modelUndo
+		err = change(cfg, &undo)
+		if errors.Is(err, errNoModelChange) {
+			return err
+		}
+		if err == nil {
+			if invalid := validateModelSettings(cfg); invalid != nil {
+				err = modelFailure(http.StatusBadRequest, "%v", invalid)
+			}
+		}
+		if err == nil {
+			if err = saveKernelConfig(a.paths.Kernel, cfg); err != nil && !errors.Is(err, errSettingsChanged) {
+				err = fmt.Errorf("save model configuration: %w", err)
+			}
+		}
+		if err != nil {
+			undo.run()
+		}
 		return err
-	}
-	var undo modelUndo
-	err = change(cfg, &undo)
+	})
 	if errors.Is(err, errNoModelChange) {
 		return nil
 	}
-	if err == nil {
-		if invalid := validateModelSettings(cfg); invalid != nil {
-			err = modelFailure(http.StatusBadRequest, "%v", invalid)
-		}
-	}
-	if err == nil {
-		if err = saveKernelConfig(a.paths.Kernel, cfg); err != nil && !errors.Is(err, errSettingsChanged) {
-			err = fmt.Errorf("save model configuration: %w", err)
-		}
-	}
 	if err != nil {
-		undo.run()
 		return err
 	}
 	return a.reloadKernel(ctx)
 }
+
+// instanceLockName is the file whose lock Compa's provider instance commands
+// hold for their whole change of config.json, auth.json and the catalogs.
+const instanceLockName = "provider-instances"
 
 // reloadKernel makes the running kernel read its settings again.
 func (a *App) reloadKernel(ctx context.Context) error {
