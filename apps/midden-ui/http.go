@@ -142,6 +142,30 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, map[string]bool{"accepted": true})
+	case strings.HasPrefix(r.URL.Path, "/api/questions/") && r.Method == "POST":
+		// The person's answers to the assistant's questions, one per question,
+		// or their cancel.
+		var input struct {
+			Answers []questionAnswer `json:"answers"`
+			Cancel  bool             `json:"cancel"`
+		}
+		if !decode(w, r, &input) {
+			return
+		}
+		if input.Cancel == (input.Answers != nil) {
+			apiError(w, 400, "send either answers or cancel")
+			return
+		}
+		err := a.AnswerQuestion(r.Context(), strings.TrimPrefix(r.URL.Path, "/api/questions/"), input.Answers, input.Cancel)
+		var refused questionRefusal
+		switch {
+		case errors.As(err, &refused):
+			apiError(w, refused.status, refused.text)
+		case err != nil:
+			apiError(w, http.StatusBadGateway, err.Error())
+		default:
+			respond(w, map[string]bool{"accepted": true})
+		}
 	case r.URL.Path == "/api/events" && r.Method == "GET":
 		a.serveEvents(w, r)
 	case r.URL.Path == "/api/quit" && r.Method == "POST":

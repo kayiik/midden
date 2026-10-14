@@ -87,6 +87,11 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 			toolCall("call-cron", "cron", map[string]any{"action": "add", "at_seconds": 2, "message": "LATER-REMINDER"})
 		case strings.Contains(user, "LATER"):
 			message["content"] = "Scheduled."
+		case strings.Contains(user, "ASK") && asks:
+			toolCall("call-ask", "ask_user", map[string]any{"questions": []any{map[string]any{
+				"header": "Audience", "question": "Who is the article for?", "options": []any{
+					map[string]any{"label": "Developers", "description": "People who build with it", "recommended": true},
+					map[string]any{"label": "Managers", "description": "People who decide on it"}}}}})
 		case reads && asks:
 			toolCall("call-read", "read_file", map[string]any{"path": strings.TrimSpace(path)})
 		case strings.Contains(user, "tool") && asks:
@@ -252,6 +257,30 @@ func TestTheAppDrivesTheRealKernel(t *testing.T) {
 	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" })
 	if session, _ = app.Session(s.ID); session.Messages[len(session.Messages)-1].Content != "Working on it.\n\nNoted and done." {
 		t.Fatalf("reply with a note = %q", session.Messages[len(session.Messages)-1].Content)
+	}
+	// The assistant's question reaches the person as a card, their answer
+	// reaches the assistant, and the reply keeps both.
+	if _, err := app.StartTurn(s.ID, "please ASK me first"); err != nil {
+		t.Fatal(err)
+	}
+	question := waitEvent(t, events, func(e Event) bool { return e.Type == "question" })
+	if len(question.Questions) != 1 || question.Questions[0].Question != "Who is the article for?" ||
+		len(question.Questions[0].Options) != 2 || !question.Questions[0].Options[0].Recommended || question.ExpiresAt == "" {
+		t.Fatalf("question from the kernel = %+v", question)
+	}
+	if err := app.AnswerQuestion(context.Background(), question.QuestionID,
+		[]questionAnswer{{Selected: []string{"managers"}, Text: "senior ones"}}, false); err != nil {
+		t.Fatalf("the kernel did not take the answer: %v", err)
+	}
+	if result := waitEvent(t, events, func(e Event) bool { return e.Type == "question_result" }); result.Status != questionAnswered {
+		t.Fatalf("question result = %+v", result)
+	}
+	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" })
+	session, _ = app.Session(s.ID)
+	if reply := session.Messages[len(session.Messages)-1].Content; !strings.HasPrefix(reply,
+		"> **Midden asked:** Who is the article for?\n>\n> **Your answer:** Managers; senior ones\n\nTool said:") ||
+		!strings.Contains(reply, "Managers") || !strings.Contains(reply, "senior ones") {
+		t.Fatalf("reply after the answer = %q", reply)
 	}
 	// A reply the kernel gives later on its own, here a scheduled task's,
 	// joins the conversation.

@@ -237,6 +237,27 @@ body[data-route="assistant"] main { overflow: hidden; padding: 0; display: flex;
 .permission-actions p { font-size: .8rem; }
 .activity-history { border-top: 1px solid var(--line); margin-top: 10px; }
 .activity-history > summary { min-height: 44px; }
+/* The assistant's questions sit in the conversation, after its reply so far. */
+.questions { max-width: 800px; margin: 0 auto; }
+.question-card { border: 1px solid var(--warn-line); background: #fffaf0; border-radius: 12px; padding: 14px 16px; margin: 0 0 22px; }
+.question-card[data-state="done"] { background: var(--soft); border-color: var(--line); }
+.question-card > header { display: flex; justify-content: space-between; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
+.question-card > header strong { color: var(--green); }
+.question-card fieldset { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; }
+.question-card legend { padding: 0; margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.question-header { display: block; color: var(--muted); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 650; margin-bottom: 2px; }
+.question-option { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 9px 12px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; }
+.question-option:has(input:checked) { border-color: #9fbfae; background: var(--green-soft); }
+.question-option:has(input:disabled) { cursor: not-allowed; }
+.question-option input { width: 18px; height: 18px; margin: 3px 0 0; flex-shrink: 0; accent-color: var(--green); }
+.question-option > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.question-option strong { font-weight: 600; }
+.question-option .recommended { align-self: flex-start; padding: 0 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: .72rem; font-weight: 650; }
+.question-own { display: block; margin-top: 10px; color: var(--muted); font-size: .85rem; }
+.question-own textarea { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); resize: vertical; }
+.question-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.question-actions p { font-size: .8rem; }
+.question-card > .error { margin-top: 8px; }
 .composer { padding: 12px 24px 14px; border-top: 1px solid var(--line); flex-shrink: 0; }
 .context-tray { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .context-tray .chip { max-width: 100%; }
@@ -309,9 +330,9 @@ body[data-route="assistant"] main { overflow: hidden; padding: 0; display: flex;
   .chat-scroll { padding: 12px; }
   .composer { padding: 10px 12px; }
   .activity { margin: 12px 0 0; padding: 10px 12px; }
-  body.has-permissions .composer textarea { height: 48px; min-height: 48px; max-height: 100px; padding: 8px 10px; }
-  body.has-permissions #composerHelp { display: none; }
-  body.has-permissions .sessions-pane > :not(.pane-heading) { display: none; }
+  body.has-permissions .composer textarea, body.has-questions .composer textarea { height: 48px; min-height: 48px; max-height: 100px; padding: 8px 10px; }
+  body.has-permissions #composerHelp, body.has-questions #composerHelp { display: none; }
+  body.has-permissions .sessions-pane > :not(.pane-heading), body.has-questions .sessions-pane > :not(.pane-heading) { display: none; }
   input, select { font-size: 16px; }
   .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

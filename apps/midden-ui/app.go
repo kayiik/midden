@@ -47,6 +47,9 @@ type Session struct {
 	Messages   []Message     `json:"messages"`
 	Outcomes   []TurnOutcome `json:"outcomes,omitempty"`
 	ActiveTurn string        `json:"activeTurn,omitempty"`
+	// Questions are the assistant's questions waiting for the person's
+	// answers; never saved.
+	Questions []questionView `json:"questions,omitempty"`
 }
 type TurnOutcome struct {
 	TurnID       string    `json:"turnId"`
@@ -72,6 +75,12 @@ type Event struct {
 	Effect          string `json:"effect,omitempty"`
 	Result          string `json:"result,omitempty"`
 	ResultTruncated bool   `json:"resultTruncated,omitempty"`
+
+	// A question the assistant asks: its id, its questions, and when it stops
+	// waiting; Status says how it ended.
+	QuestionID string         `json:"questionId,omitempty"`
+	Questions  []questionItem `json:"questions,omitempty"`
+	ExpiresAt  string         `json:"expiresAt,omitempty"`
 }
 type permission struct {
 	ID, Tool  string
@@ -98,6 +107,7 @@ type App struct {
 	sessions    map[string]*Session
 	active      *activeTurn
 	permissions map[string]*permission
+	questions   map[string]*pendingQuestion // by question id
 	events      []Event
 	seq         uint64
 	watchers    map[chan Event]bool
@@ -145,7 +155,8 @@ func NewApp(opts Options) (*App, error) {
 		return nil, fmt.Errorf("write the assistant's instructions: %w", err)
 	}
 	app := &App{opts: opts, paths: paths, notice: notice, csrf: randomID(), key: randomID(), sessions: map[string]*Session{},
-		permissions: map[string]*permission{}, watchers: map[chan Event]bool{}, skills: listSkills(opts.Skills)}
+		permissions: map[string]*permission{}, questions: map[string]*pendingQuestion{}, watchers: map[chan Event]bool{},
+		skills: listSkills(opts.Skills)}
 	raw, err := readBounded(filepath.Join(paths.App, "sessions.json"), 8<<20)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -287,6 +298,7 @@ func (a *App) Session(id string) (Session, error) {
 	if a.active != nil && a.active.SessionID == id {
 		copy.ActiveTurn = a.active.ID
 	}
+	copy.Questions = a.waitingQuestionsLocked(id)
 	return copy, nil
 }
 

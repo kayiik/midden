@@ -127,6 +127,13 @@ One turn runs at a time across the App. **Stop** cancels the turn; files it
 already wrote stay. **Tool activity** lists the tools the assistant used in
 the turn and any approval it is waiting for.
 
+When the assistant needs your decision, such as the audience or the length
+of an article, it can ask you. Its questions show as a card in the
+conversation, each with its options, the one it suggests marked
+Recommended. Choose an option, write your own answer, or both, and choose
+**Send answer**; or **Cancel question**. The turn waits for your answer for
+up to 30 minutes, and its reply keeps what it asked and what you answered.
+
 **Delete conversation** removes the open conversation after you confirm:
 its messages in the App and the assistant's own record of it. Files it made
 stay in your files, and so do notes the assistant kept in its memory. A
