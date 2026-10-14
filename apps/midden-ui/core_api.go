@@ -29,7 +29,7 @@ const (
 	collectionWorkers  = 4
 )
 
-var coreSourceTools = map[string]bool{"copilot": true, "claude": true, "opencode": true}
+var coreSourceTools = map[string]bool{"copilot": true, "claude": true, "opencode": true, "codex": true}
 
 // errResponded marks a request whose error response is already written.
 var errResponded = errors.New("response already written")
@@ -265,7 +265,7 @@ func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
 	case !coreSourceTools[value]:
-		c.fail("tool must be copilot, claude or opencode")
+		c.fail("tool must be copilot, claude, opencode or codex")
 	default:
 		c.add("--tool", value)
 	}

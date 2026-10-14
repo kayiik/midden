@@ -19,10 +19,15 @@ come before or after other arguments. `midden version` prints the version.
 | `claude` | Claude Code | `projects/**/*.jsonl` | `~/.claude` | `MIDDEN_CLAUDE_ROOT` (a folder) |
 | `copilot` | GitHub Copilot CLI | `session-store.db` and `session-state/` | `~/.copilot` | `MIDDEN_COPILOT_ROOT` (a folder) |
 | `opencode` | OpenCode | `opencode.db` | `~/.local/share/opencode/opencode.db` | `MIDDEN_OPENCODE_DB` (a file) |
+| `codex` | Codex CLI | `sessions/YYYY/MM/DD/rollout-*.jsonl` | `~/.codex` | `MIDDEN_CODEX_ROOT` (a folder) |
 
 `~` is your home folder (`%USERPROFILE%` on Windows), and the paths are the
 same on every system. A store that doesn't exist is skipped. Once you set
-any of the three variables, Midden reads only the stores you set.
+any of the four variables, Midden reads only the stores you set.
+
+Codex CLI sessions that a helper agent ran for another, such as a review or
+a guardian's check, count as automated, as do sessions in a temporary
+folder.
 
 ### Supported versions
 
@@ -34,6 +39,7 @@ with:
 | Claude Code | 2.1.233 to 2.1.272 |
 | GitHub Copilot CLI | 1.0.63 to 1.0.96 |
 | OpenCode | 1.17.11 to 1.19.0 |
+| Codex CLI | 0.147.0 to 0.162.1 |
 
 Midden read every session these versions wrote on the maintainer's computer
 (2,444 sessions, 5.9 GB of transcripts) without a failure. Sessions from
@@ -47,7 +53,7 @@ it with the agent's version. See [Testing](testing.md#supported-harness-versions
 | Command | What it does |
 |---|---|
 | `ls`, `list` | List sessions, newest first, 20 per page. Filter with `--tool`, `--days N`, `--workspace TEXT` and `--repo TEXT`; `--all` includes automated sessions; `--offset N` pages; `--group` groups by tool. |
-| `find TEXT` | Find Claude Code and Copilot CLI sessions whose transcript contains TEXT, ignoring case. Opens up to 300 sessions (`--scan`) and reports up to 15 (`--limit`). |
+| `find TEXT` | Find Claude Code, Copilot CLI and Codex CLI sessions whose transcript contains TEXT, ignoring case. Opens up to 300 sessions (`--scan`) and reports up to 15 (`--limit`). |
 | `show ID` | One session: workspace, repository, times, turns, size, resume risk and the command that resumes it. ID may be a unique prefix, or use `--session ID`. |
 | `brief ID` | A short brief of a session: its goal, its last 10 turns (`--turns`) and its last answer. `--handoff` formats it as a prompt for a fresh session and saves it in `~/.midden/artifacts`. |
 | `doctor` | Sessions and bytes per tool, live sessions, sessions whose workspace is gone, and sessions at resume risk. |
@@ -69,15 +75,16 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `collect --view V --out DIR` | Save records into a new collection. Add `--record R` to choose records (otherwise all records of the views) and `--assets` to copy their images and files. |
 | `collection OP PATH` | Work with a collection; see [Collections](#collections). |
 | `assets` | List the images and files recorded in a view (`--view V`) or session (`--tool T --session ID`). With `--record R` and `--out DIR` it copies the available ones. Remote references are never downloaded. |
-| `usage --tool T --session ID` | Model usage the agent recorded: model, tokens, duration, and Copilot's AIU or OpenCode's cost when recorded. |
+| `usage --tool T --session ID` | Model usage the agent recorded: model, tokens, duration, and Copilot's AIU or OpenCode's cost when recorded. For Codex CLI, input tokens leave out the cached input, which is counted apart, as Claude Code records them. |
 
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded
 tool output. `--out FILE` saves the complete result to a new file.
 
 `read`, `search`, `collect`, `assets` and `usage` also take
-`--claude-root`, `--copilot-root`, `--opencode-db`, `--sources-only` and
-`--state`, which set the stores and the state folder for one run.
+`--claude-root`, `--copilot-root`, `--opencode-db`, `--codex-root`,
+`--sources-only` and `--state`, which set the stores and the state folder
+for one run.
 
 ### Explicit source maintenance
 
@@ -90,7 +97,8 @@ These print what they would do. Only `--apply` changes anything.
 | `ops` | The log of prune and archive operations. |
 
 Both take a session prefix and the same filters as `ls`; `archive` without
-any targets every Claude Code and Copilot CLI transcript.
+any targets every Claude Code and Copilot CLI transcript. Neither changes
+OpenCode's database or Codex CLI's rollouts.
 
 ## Views and records
 

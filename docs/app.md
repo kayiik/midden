@@ -65,10 +65,10 @@ see [Models](#models).
 
 ### Sessions
 
-Your sessions from Copilot CLI, Claude Code and OpenCode, newest first. Filter
-by tool, age and workspace, and choose whether to include automated
-sessions. **Find text across sessions** searches Copilot CLI and Claude Code
-sessions; OpenCode sessions aren't text-searched.
+Your sessions from Copilot CLI, Claude Code, OpenCode and Codex CLI, newest
+first. Filter by tool, age and workspace, and choose whether to include
+automated sessions. **Find text across sessions** searches Copilot CLI,
+Claude Code and Codex CLI sessions; OpenCode sessions aren't text-searched.
 
 A session shows its workspace, times, size, recorded model usage and a brief:
 its goal, its recent turns and its last answer. From there you can open its

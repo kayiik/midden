@@ -201,12 +201,11 @@ func resolveTool(sc *core.Scope) error {
 		return nil
 	}
 	t := core.Tool(strings.ToLower(*scopeToolPtr))
-	switch t {
-	case core.ToolCopilot, core.ToolClaude, core.ToolOpencode:
+	if core.KnownTool(t) {
 		sc.Tools = []core.Tool{t}
 		return nil
 	}
-	return fmt.Errorf("unknown tool %q (want copilot, claude or opencode)", *scopeToolPtr)
+	return fmt.Errorf("unknown tool %q (want %s)", *scopeToolPtr, core.ToolNames())
 }
 
 func cmdLs(args []string) error {
@@ -292,7 +291,7 @@ func printHeader(sessions []core.Session, sc *core.Scope, hidden int) {
 	}
 
 	var parts []string
-	for _, t := range []core.Tool{core.ToolCopilot, core.ToolClaude, core.ToolOpencode} {
+	for _, t := range core.Tools {
 		if n := counts[t]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s %d", render.ToolColour(t), n))
 		}
@@ -488,7 +487,7 @@ func cmdDoctor(args []string) error {
 
 	fmt.Printf("  %s  %s across %d sessions\n",
 		render.Dim("on disk  "), render.Bytes(rep.Footprint), rep.Total)
-	for _, t := range []core.Tool{core.ToolCopilot, core.ToolClaude, core.ToolOpencode} {
+	for _, t := range core.Tools {
 		if n := rep.ByTool[string(t)]; n > 0 {
 			fmt.Printf("             %-10s %4d sessions  %10s store  %10s tracked\n",
 				render.ToolColour(t), n,

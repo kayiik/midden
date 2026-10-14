@@ -20,7 +20,7 @@ func runUsage(args []string, out io.Writer) error {
 		return fmt.Errorf("usage requires --tool and exact --session")
 	}
 	kind := core.Tool(*tool)
-	if kind != core.ToolCopilot && kind != core.ToolClaude && kind != core.ToolOpencode {
+	if !core.KnownTool(kind) {
 		return fmt.Errorf("unknown source tool")
 	}
 	a := adapter.FindWithRoots(kind, service.Roots)

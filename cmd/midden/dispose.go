@@ -33,6 +33,14 @@ func kindOf(line []byte) string {
 	return probe.Type
 }
 
+// disposable reports a session prune and archive may change: a Claude Code
+// or Copilot CLI transcript. They change a tool's own store, so they stay
+// with the formats they were built and checked against; Codex CLI's
+// rollouts, which its own databases point to, are read only.
+func disposable(s core.Session) bool {
+	return (s.Tool == core.ToolClaude || s.Tool == core.ToolCopilot) && s.TranscriptPath != ""
+}
+
 // cmdPrune rewrites transcripts with bulk payloads replaced by markers.
 //
 // Defaults to a dry run: disposal is the one place where a wrong default is
@@ -61,7 +69,7 @@ func cmdPrune(args []string) error {
 
 	var targets []core.Session
 	for _, s := range sessions {
-		if s.TranscriptPath == "" || !fileExists(s.TranscriptPath) {
+		if !disposable(s) || !fileExists(s.TranscriptPath) {
 			continue
 		}
 		if s.Bytes < *minSize<<20 {
@@ -340,7 +348,7 @@ func cmdArchive(args []string) error {
 	var moved, total int64
 
 	for _, s := range sessions {
-		if s.TranscriptPath == "" || !fileExists(s.TranscriptPath) {
+		if !disposable(s) || !fileExists(s.TranscriptPath) {
 			continue
 		}
 		if s.Live != nil {

@@ -1,7 +1,7 @@
 // Shared, CSP-safe DOM builders. Text always goes through textContent.
 
-export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode" };
-const toolShort = { copilot: "CP", claude: "CC", opencode: "OC" };
+export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode", codex: "Codex CLI" };
+const toolShort = { copilot: "CP", claude: "CC", opencode: "OC", codex: "CX" };
 
 export function el(tag, options = {}, ...children) {
   const element = document.createElement(tag);

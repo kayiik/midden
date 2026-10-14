@@ -193,8 +193,13 @@ func TestAdaptersDeclareDistinctTools(t *testing.T) {
 			t.Errorf("Find(%s) returned nil", a.Tool())
 		}
 	}
-	if len(seen) != 3 {
-		t.Errorf("expected 3 adapters, got %d", len(seen))
+	if len(seen) != len(core.Tools) {
+		t.Errorf("expected an adapter for each of the %d tools, got %d", len(core.Tools), len(seen))
+	}
+	for _, tool := range core.Tools {
+		if !seen[tool] {
+			t.Errorf("no adapter reads %s", tool)
+		}
 	}
 }
 

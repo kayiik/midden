@@ -25,10 +25,8 @@ func Digest(raw []byte) string {
 }
 
 func validateSource(source Source) error {
-	switch source.Tool {
-	case core.ToolClaude, core.ToolCopilot, core.ToolOpencode:
-	default:
-		return fmt.Errorf("tool must be copilot, claude or opencode")
+	if !core.KnownTool(source.Tool) {
+		return fmt.Errorf("tool must be %s", core.ToolNames())
 	}
 	if strings.TrimSpace(source.ID) == "" {
 		return fmt.Errorf("an exact session id is required")

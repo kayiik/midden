@@ -74,7 +74,8 @@ func protectSourceStores(opts Options) error {
 		if err != nil {
 			return err
 		}
-		roots = map[string]string{"MIDDEN_COPILOT_ROOT": filepath.Join(home, ".copilot"), "MIDDEN_CLAUDE_ROOT": filepath.Join(home, ".claude"), "MIDDEN_OPENCODE_DB": filepath.Join(home, ".local", "share", "opencode", "opencode.db")}
+		roots = map[string]string{"MIDDEN_COPILOT_ROOT": filepath.Join(home, ".copilot"), "MIDDEN_CLAUDE_ROOT": filepath.Join(home, ".claude"),
+			"MIDDEN_OPENCODE_DB": filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "MIDDEN_CODEX_ROOT": filepath.Join(home, ".codex")}
 	}
 	data, err := resolvedDestination(opts.Data)
 	if err != nil {

@@ -254,6 +254,35 @@ func (c *Claude) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
 	return col.result(), nil
 }
 
+// --- Codex ------------------------------------------------------------------
+
+// Harvest streams a Codex rollout: the messages the person typed and the
+// assistant's answers, without injected instructions and context.
+func (c *Codex) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
+	col := newCollector(maxTurns)
+	idx := 0
+	err := eachLine(s.TranscriptPath, func(line []byte) bool {
+		if !containsAny(line, `"response_item"`) {
+			return true
+		}
+		var rec codexRecord
+		if json.Unmarshal(line, &rec) != nil || rec.Type != "response_item" {
+			return true
+		}
+		role, text, injected := codexMessage(rec.Payload)
+		if injected || (role != "user" && role != "assistant") || strings.TrimSpace(text) == "" {
+			return true
+		}
+		idx++
+		col.add(core.Turn{Index: idx, Role: role, Text: text, Time: parseISO(rec.Timestamp)})
+		return true
+	})
+	if err != nil {
+		return core.Harvest{}, err
+	}
+	return col.result(), nil
+}
+
 // --- opencode ---------------------------------------------------------------
 
 // Harvest reads turns from the opencode database.

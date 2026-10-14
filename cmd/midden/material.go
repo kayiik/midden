@@ -41,6 +41,7 @@ func materialFlags(name string) (*flag.FlagSet, *material.Service, *bool) {
 	fs.StringVar(&service.Roots.Copilot, "copilot-root", service.Roots.Copilot, "explicit Copilot source store")
 	fs.StringVar(&service.Roots.Claude, "claude-root", service.Roots.Claude, "explicit Claude source store")
 	fs.StringVar(&service.Roots.Opencode, "opencode-db", service.Roots.Opencode, "explicit OpenCode source database")
+	fs.StringVar(&service.Roots.Codex, "codex-root", service.Roots.Codex, "explicit Codex CLI source store")
 	fs.BoolVar(&service.Roots.Strict, "sources-only", service.Roots.Strict, "use only explicitly supplied source stores")
 	asJSON := fs.Bool("json", false, "structured JSON result")
 	return fs, service, asJSON
@@ -54,7 +55,7 @@ func runMaterial(command string, args []string, out io.Writer) error {
 	var views, records repeatedStrings
 	fs.Var(&views, "view", "source view id (repeat for collection)")
 	fs.Var(&records, "record", "source record/window id (repeat to select)")
-	tool := fs.String("tool", "", "source tool: copilot, claude or opencode")
+	tool := fs.String("tool", "", "source tool: "+core.ToolNames())
 	session := fs.String("session", "", "exact source session id")
 	limit := fs.Int("limit", 24, "maximum records to sample/read (1..256)")
 	chars := fs.Int("chars", 800, "maximum visible characters per source window (80..8192)")

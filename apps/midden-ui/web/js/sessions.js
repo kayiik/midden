@@ -49,7 +49,7 @@ function filterForm() {
     el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), query),
     button("Find", { type: "submit" }),
     view.query ? button("Clear", { small: true, link: true, onClick: () => { view.query = ""; view.hits = null; load(); } }) : null);
-  return [form, find, el("p", { class: "quiet", text: "Text find covers Copilot CLI and Claude Code transcripts. OpenCode sessions aren't text-searched." })];
+  return [form, find, el("p", { class: "quiet", text: "Text find covers Copilot CLI, Claude Code and Codex CLI transcripts. OpenCode sessions aren't text-searched." })];
 }
 
 function sessionRows(sessions) {
@@ -227,7 +227,7 @@ function render() {
   root.replaceChildren(banner() || "",
     el("div", { class: "grid2" },
       el("div", {}, el("div", { class: "view-heading" }, el("h1", { text: "Sessions" }),
-        el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code and OpenCode on this computer. Read-only." })),
+        el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code, OpenCode and Codex CLI on this computer. Read-only." })),
         ...filterForm(), results()),
       detailPanel()));
 }

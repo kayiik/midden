@@ -14,9 +14,10 @@ Midden owns:
 - the installers and the releases.
 
 It borrows the rest: the harness and its model (Compa in the App; Copilot
-CLI, Claude Code or OpenCode with the Bundle), Pandoc, the harnesses'
-session formats and the browser. Tests prove what Midden owns. Borrowed
-parts are replaced by stand-ins that follow their published contracts.
+CLI, Claude Code, OpenCode or Codex CLI with the Bundle), Pandoc, the
+harnesses' session formats and the browser. Tests prove what Midden owns.
+Borrowed parts are replaced by stand-ins that follow their published
+contracts.
 
 The harness drives the model, not Midden. The App only lists a provider's
 models and sends one request to check tool calling.
@@ -53,8 +54,8 @@ unpredictable; keep what is local and predictable real.
 
 ## Supported harness versions
 
-Each release states which versions of Copilot CLI, Claude Code and OpenCode
-it supports, as it pins Compa and Pandoc.
+Each release states which versions of Copilot CLI, Claude Code, OpenCode and
+Codex CLI it supports, as it pins Compa and Pandoc.
 
 - The tests run over synthetic sessions in the format of every supported
   version.

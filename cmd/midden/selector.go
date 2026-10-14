@@ -13,7 +13,7 @@ func selectSession(tool, id string, positional []string) (core.Session, error) {
 	scope := core.Scope{IncludeNoise: true}
 	if tool != "" {
 		kind := core.Tool(tool)
-		if kind != core.ToolCopilot && kind != core.ToolClaude && kind != core.ToolOpencode {
+		if !core.KnownTool(kind) {
 			return empty, fmt.Errorf("unknown source tool")
 		}
 		scope.Tools = []core.Tool{kind}

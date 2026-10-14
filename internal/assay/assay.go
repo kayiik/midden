@@ -244,6 +244,28 @@ var classByKind = map[string]Class{
 	"patch":       Artifact,
 	"snapshot":    Artifact,
 
+	// --- Codex CLI rollouts: <record type>.<payload type> ---
+	// Messages the person typed and the assistant's answers; the adapter
+	// names developer instructions and injected context codex.instructions.
+	"response_item.message":                 Signal,
+	"codex.instructions":                    Bookkeeping,
+	"response_item.reasoning":               Bookkeeping,
+	"response_item.compaction":              Bookkeeping,
+	"response_item.function_call":           Exhaust,
+	"response_item.function_call_output":    Exhaust,
+	"response_item.custom_tool_call":        Exhaust,
+	"response_item.custom_tool_call_output": Exhaust,
+	"response_item.local_shell_call":        Exhaust,
+	"response_item.web_search_call":         Exhaust,
+	// Messages between the agents of a multi-agent session.
+	"response_item.agent_message":        Exhaust,
+	"session_meta":                       Bookkeeping,
+	"turn_context":                       Bookkeeping,
+	"compacted":                          Bookkeeping,
+	"world_state":                        Bookkeeping,
+	"token_usage_record":                 Bookkeeping,
+	"inter_agent_communication_metadata": Bookkeeping,
+
 	// Records that failed to parse are still bytes on disk.
 	"unparsed": Exhaust,
 }
@@ -255,7 +277,9 @@ var classByKind = map[string]Class{
 // anything else falls back to Signal because wrongly discarding meaning is
 // worse than wrongly keeping bulk.
 func Classify(kind string) Class {
-	if strings.HasPrefix(kind, "model.") || strings.HasPrefix(kind, "hook.") {
+	// Codex's event_msg records repeat the conversation for its display.
+	if strings.HasPrefix(kind, "model.") || strings.HasPrefix(kind, "hook.") ||
+		kind == "event_msg" || strings.HasPrefix(kind, "event_msg.") {
 		return Bookkeeping
 	}
 	if c, ok := classByKind[kind]; ok {
