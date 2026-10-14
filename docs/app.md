@@ -156,9 +156,17 @@ The assistant needs a model you connect here:
   default if you have none.
 - **From an extension service** connects the providers of a separate service
   you run, including providers you sign in to. Midden lists the ones that can
-  chat; others, such as text-to-speech, are left out for now.
+  chat; others, such as text-to-speech, are left out for now. Whenever the
+  service is connected, Models shows its providers as the service declares
+  them, with what each needs: nothing, a token you paste, or a sign-in. If
+  the service doesn't answer, it shows the providers as Midden last saw them,
+  and why.
 - **Test tool calling** checks that a model returns a tool call, which the
   skills need. It sends one request with a harmless tool and reads no files.
+  The request is shaped as the assistant's are: streamed, with the same
+  limits and settings. When it fails, it says why, in the provider's words
+  where it gave any; a provider that refuses the request refuses the
+  assistant's turns the same way.
 - **Routes** list several models in order: if one is busy or fails, the next
   one answers. A route can be the default.
 

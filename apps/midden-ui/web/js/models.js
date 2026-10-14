@@ -1,7 +1,7 @@
 import { el, button, chip, emptyState, errorBox, loading, dialog, field } from "/js/components.js";
 
 let root, ctx;
-const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionTyped: null, flows: new Map(), route: null };
+const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionLoading: false, extensionTyped: null, flows: new Map(), route: null };
 const FREE_STATUS = { answers_text: ["Answers text", "ok"], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
 const SOURCE = { free: "free", key: "API key", local: "local", extension: "extension" };
 // Messages from Midden never get to show back a secret the person just typed.
@@ -44,6 +44,17 @@ async function reload(draw = true) {
   if (draw) render();
 }
 
+// loadExtension asks Midden for the connected service's providers, as the
+// service declares them now, so they and their sign-in controls show
+// whenever the service is connected, not only right after connecting.
+async function loadExtension() {
+  if (!view.state?.extension?.connected) { view.extension = null; render(); return; }
+  view.extensionLoading = true; render();
+  try { view.extension = await ctx.api("/api/models/extension"); }
+  catch (reason) { view.extension = { providers: [], error: reason.message }; }
+  finally { view.extensionLoading = false; render(); }
+}
+
 function defaultSection(state) {
   const choices = [...state.routes.map(route => ({ value: route.name, label: `Route “${route.name}” · ${route.targets.length} model${route.targets.length === 1 ? "" : "s"}` })),
     ...targets(state).map(target => ({ value: target, label: target }))];
@@ -72,7 +83,7 @@ function instanceCard(instance, state) {
       return el("div", { class: "model-row" }, el("span", { class: "mono grow", text: model.displayName ? `${model.displayName} (${model.id})` : model.id }), checkChip(instance, model),
         button("Test tool calling", { small: true, link: true, onClick: () => act(where, async () => {
           const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id });
-          view.message = `${target}: ${result.message}`;
+          view.message = `${target}: ${result.message}`; view.failed = result.status !== "tested";
           return null;
         }) }),
         state.defaultModel === target ? chip("default", "ok") : button("Use as default", { small: true, link: true, onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
@@ -164,7 +175,7 @@ function extensionSection(state) {
   secret.value = typed?.secret ?? "";
   const keep = () => { view.extensionTyped = { url: url.value, secret: secret.value }; };
   url.addEventListener("input", keep); secret.addEventListener("input", keep);
-  const providers = view.extension?.providers || [];
+  const listing = view.extension, providers = listing?.providers || [];
   const connect = button(state.extension.connected ? "Reconnect" : "Connect", { disabled: !!view.busy, onClick: () => act("extension", async () => {
     const body = { url: url.value.trim() };
     if (secret.value) body.secret = secret.value;
@@ -174,6 +185,7 @@ function extensionSection(state) {
     view.message = `Connected. ${count} provider${count === 1 ? "" : "s"} Midden can use.`;
     return result;
   }, secret.value) });
+  const added = listing?.added || [];
   return el("section", { class: "section" }, el("h2", { text: "From an extension service" }),
     el("p", { class: "sub", text: "Connect a separately running service that offers more model providers. Midden lists the ones that can chat." }),
     el("div", { class: "filters" }, el("label", { class: "field" }, el("span", { text: "Service address" }), url),
@@ -183,8 +195,12 @@ function extensionSection(state) {
         view.message = "Disconnected."; return result;
       }) }) : null),
     status("extension"),
-    providers.length ? el("ul", { class: "list" }, ...providers.map(provider => extensionProvider(provider))) :
-      state.extension.connected ? el("p", { class: "quiet", text: "Connected. Use Reconnect to list its providers again." }) : null);
+    state.extension.connected && listing?.error ? errorBox(`The service didn't answer, so its providers show as Midden last saw them, without sign-in: ${listing.error}`) : null,
+    state.extension.connected && added.length ? el("p", { class: "quiet", attrs: { role: "status" },
+      text: `The service now also offers ${added.join(", ")}. Choose Reconnect to add ${added.length === 1 ? "it" : "them"}.` }) : null,
+    providers.length && state.extension.connected ? el("ul", { class: "list" }, ...providers.map(provider => extensionProvider(provider))) :
+      state.extension.connected ? (view.extensionLoading ? loading("Loading the service's providers...") :
+        listing ? el("p", { class: "quiet", text: "The service offers no provider that can chat." }) : null) : null);
 }
 
 function extensionProvider(provider) {
@@ -303,7 +319,7 @@ function render() {
 }
 
 export default {
-  mount(element, context) { root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; }); },
-  show() { render(); reload(); },
+  mount(element, context) { root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; view.extension = null; }); },
+  show() { render(); reload().then(loadExtension); },
   hide() { view.message = ""; view.where = ""; view.failed = false; },
 };

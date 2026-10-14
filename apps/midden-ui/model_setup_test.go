@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +114,7 @@ func TestModelCheckRequiresAToolCapableResponse(t *testing.T) {
 		t.Fatalf("create: %d %s", reply.code, reply.raw)
 	}
 	reply := callModels(t, app, "POST", "/api/models/instances/custom_openai/check", map[string]string{"model": "text-only"})
-	if reply.code != 200 || reply.Status != "failed" || !strings.Contains(reply.Message, "required tool call") {
+	if reply.code != 200 || reply.Status != "failed" || !strings.Contains(reply.Message, "answered without calling the tool") {
 		t.Fatalf("text-only model passed the check: %d %s", reply.code, reply.raw)
 	}
 	state := callModels(t, app, "GET", "/api/models/state", nil)
@@ -449,15 +448,15 @@ func TestModelCheckHoldsTurnsAndChangesUntilItsResultIsSaved(t *testing.T) {
 	probing, release := make(chan struct{}), make(chan struct{})
 	var started sync.Once
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
 		started.Do(func() { close(probing) })
 		select {
 		case <-release:
 		case <-r.Context().Done():
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}]},"finish_reason":"tool_calls"}]}`))
+		answerToolCall(w, body)
 	}))
 	defer service.Close()
 	app := newTestApp(t)
