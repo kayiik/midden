@@ -129,10 +129,13 @@ it into `main`, then run `gh workflow run pages.yml`.
 
 - **Compa:** `COMPA_VERSION`, `COMPA_ARCHIVES` (archive and kernel
   checksums for each target) and `COMPA_TEXTS` in `scripts/release_contract.py`.
-  To move to another Compa release, update them together, update the
-  version the App's tests expect (`apps/midden-ui/kernel_test.go`), and run
-  the App tests with that kernel (`MIDDEN_TEST_KERNEL`) and a release dry
-  run. Compa is not a Go dependency, so `go.mod` doesn't change.
+  To move to another Compa release, update them together, from the archives
+  and the `SHA256SUMS` of Compa's release, and run the App tests with that
+  kernel (`MIDDEN_TEST_KERNEL`) and a release dry run. The App's tests read
+  the version they expect from `COMPA_VERSION`. Keep the App's `llmgw-core`
+  at the version that `compa-kernel` is built with (`go version -m`), so a
+  connection Midden checks behaves as the kernel's does. Compa is not a Go
+  dependency, so `go.mod` doesn't change for Compa itself.
 - **Pandoc:** `PANDOC_VERSION` and the archives in `release_contract.py`,
   with `tests/release/test_manifest.py` and the installer test fixtures.
 

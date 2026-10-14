@@ -9,7 +9,7 @@ import re
 
 from playwright.sync_api import expect
 
-from test_frontend import BrowserCase
+from test_frontend import COMPA_VERSION, BrowserCase
 
 
 VIEWS = ("sessions", "evidence", "sources", "files", "assistant", "models")
@@ -87,13 +87,13 @@ class ShellTests(BrowserCase):
     def test_footer_reports_versions_and_live_updates(self):
         self.open()
         footer = self.page.locator("footer")
-        expect(footer.locator("#versions")).to_have_text("Midden test-ui · powered by Compa 0.0.1 · core test-core")
+        expect(footer.locator("#versions")).to_have_text(f"Midden test-ui · powered by Compa {COMPA_VERSION} · core test-core")
         expect(footer.locator("#connection")).to_have_text("Live updates connected")
         self.host.versions.update(uiVersion="", coreVersion="midden v9.9.9")
         with self.api_response("GET", "/api/status"):
             self.host.emit("status")
         expect(footer.locator("#versions")).to_have_text(
-            "Midden (version not reported) · powered by Compa 0.0.1 · core v9.9.9")
+            f"Midden (version not reported) · powered by Compa {COMPA_VERSION} · core v9.9.9")
 
     def test_deep_links_open_a_file_and_a_conversation(self):
         self.open("#/files/sample.html")

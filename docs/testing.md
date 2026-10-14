@@ -34,7 +34,8 @@ models and sends one request to check tool calling.
 Every claim in the README, on the website and in these docs has acceptance
 checks. So does everything the harness can show or ask through the App:
 streamed replies, conversations over several turns, tool activity,
-approvals, errors, and files it sends. A claim without a check is untested.
+approvals, questions, errors, and files it sends. A claim without a check is
+untested.
 
 ## Stand-ins
 

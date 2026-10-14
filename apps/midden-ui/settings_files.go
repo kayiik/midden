@@ -13,7 +13,14 @@ import (
 // model_catalogs.json in the kernel's home. Every process that changes one,
 // the kernel and its CLI included, holds the OS lock on <file>.flock beside
 // it and replaces the file by renaming a complete copy over it. Midden keeps
-// to the same protocol, so it never interleaves with the kernel.
+// to the same protocol, so it never interleaves with the kernel. Compa's
+// provider instance commands also hold the lock of provider-instances for a
+// whole change of the three, and Midden's model changes do too.
+//
+// Midden writes these files itself rather than through compa-kernel's model
+// commands: those cover provider instances, their keys and catalogs, but not
+// routes, extension services and their sign-ins, or the kernel settings
+// Midden needs, and doing only part through them would leave two writers.
 
 // fileLocks serializes this process first: some platforms grant an OS lock
 // per process rather than per open file.

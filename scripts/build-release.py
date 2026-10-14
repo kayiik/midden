@@ -13,8 +13,9 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from release_contract import (COMPA_NOTICE, INSTALLERS, PANDOC_NOTICE, PRODUCTS, TARGETS, app_inputs, archive_name,
-                              binary_modules, bundle_inputs, dependency_notices, git_blob_bytes, materialize_inputs,
-                              pandoc_records, release_tsv, release_version, take_compa, validate_member_set)
+                              binary_modules, bundle_inputs, dependency_modules, dependency_notices, format_notices,
+                              git_blob_bytes, kernel_version_skew, materialize_inputs, pandoc_records, release_tsv,
+                              release_version, take_compa, validate_member_set)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -121,8 +122,13 @@ def main():
             ])
             compa = take_compa(target, downloads, temporary / "compa" / target.replace("/", "_"))
             kernel_modules = binary_modules(compa[0][0], env, temporary / "modules")
+            app_modules = dependency_modules(APP, ".", env)
+            skew = kernel_version_skew(app_modules, kernel_modules)
+            if skew:
+                raise SystemExit("The App and compa-kernel must compile the same versions of: " + ", ".join(
+                    f"{path} (the App {mine}, compa-kernel {theirs})" for path, mine, theirs in skew))
             app_notice = temporary / "app-notices.txt"
-            app_notice.write_bytes(dependency_notices(APP, ".", env, kernel_modules) +
+            app_notice.write_bytes(format_notices(app_modules | set(kernel_modules)) +
                                    COMPA_NOTICE.encode("utf-8") + PANDOC_NOTICE.encode("utf-8"))
             archive_product("app", target, [
                 (app, app.name), *static_app_files, *compa, (app_notice, "app/THIRD_PARTY_NOTICES.txt"),

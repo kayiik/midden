@@ -170,6 +170,40 @@ func TestProviderErrorsNeverRepeatTheKey(t *testing.T) {
 	}
 }
 
+// A model change holds Compa's provider instance lock for the whole change,
+// so a compa-kernel model command on the same kernel folder takes turns with
+// it.
+func TestModelChangesTakeTurnsWithCompasInstanceCommands(t *testing.T) {
+	service := fakeModelService(t, "", true, "alpha", "beta")
+	app := newTestApp(t)
+	if reply := callModels(t, app, "POST", "/api/models/instances", map[string]string{"providerKind": "custom_openai", "endpoint": service.URL + "/v1"}); reply.code != 200 {
+		t.Fatalf("create: %d %s", reply.code, reply.raw)
+	}
+	if _, err := os.Stat(filepath.Join(app.paths.Kernel, "provider-instances.flock")); err != nil {
+		t.Fatalf("the change did not take Compa's instance lock: %v", err)
+	}
+	held, release := make(chan struct{}), make(chan struct{})
+	go withFileLock(filepath.Join(app.paths.Kernel, "provider-instances"), func() error {
+		close(held)
+		<-release
+		return nil
+	})
+	<-held
+	done := make(chan modelReply, 1)
+	go func() {
+		done <- callModels(t, app, "PUT", "/api/models/default", map[string]string{"selection": "custom_openai/beta"})
+	}()
+	select {
+	case reply := <-done:
+		t.Fatalf("the change ran while Compa held the instance lock: %d %s", reply.code, reply.raw)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if reply := <-done; reply.code != 200 || reply.State.DefaultModel != "custom_openai/beta" {
+		t.Fatalf("the change after the lock: %d %s", reply.code, reply.raw)
+	}
+}
+
 func TestRoutesAndDefaultSelection(t *testing.T) {
 	service := fakeModelService(t, "", true, "alpha", "beta")
 	app := newTestApp(t)
