@@ -31,6 +31,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import threading
 import unittest
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -39,6 +40,9 @@ from playwright.sync_api import sync_playwright, expect
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+# The Compa release the App ships, as the release contract pins it.
+COMPA_VERSION = re.search(r'^COMPA_VERSION = "([^"]+)"$', (Path(__file__).resolve().parents[3] / "scripts" / "release_contract.py")
+                          .read_text(encoding="utf-8"), re.M).group(1)
 PREVIEW_CSP = (
     "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
@@ -85,7 +89,7 @@ class MockHost:
         self.csrf = "synthetic-csrf"
         self.tokens = {self.csrf}
         self.replay = []
-        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion="0.0.1")
+        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion=COMPA_VERSION)
         self.model = dict(configured=True, defaultModel="synthetic/synthetic-model",
                           summary="synthetic/synthetic-model", setupError="")
         self.roster = [dict(id=kind, label=label, defaultEndpoint=f"https://{kind}.invalid/v1",
@@ -469,7 +473,7 @@ class FrontendTests(BrowserCase):
     def test_boot_history_new_conversation_and_draft_preservation(self):
         self.open()
         expect(self.page.locator("#workspace")).to_have_text("Synthetic workspace")
-        expect(self.page.locator("#versions")).to_contain_text("Compa 0.0.1")
+        expect(self.page.locator("#versions")).to_contain_text(f"Compa {COMPA_VERSION}")
         expect(self.page.locator("#appNotice")).to_be_visible()
         expect(self.page.locator("#appNotice")).to_contain_text("this is not an OS sandbox")
         expect(self.page.locator("#skills")).to_contain_text("Understand source material")

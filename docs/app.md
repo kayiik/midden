@@ -6,7 +6,7 @@ with an assistant that writes findings, articles, presentations and
 long-form pieces into your files.
 
 `midden-ui` serves the page on 127.0.0.1. It uses Core (`midden`) to read
-your sessions, and runs `compa-kernel` 0.0.1, the agent runtime of
+your sessions, and runs `compa-kernel` 0.0.3, the agent runtime of
 [Compa](https://github.com/kayiik/compa), as the assistant. Both come with
 the App; see [Installing](install.md).
 
@@ -27,7 +27,7 @@ At start the App prints its address and opens it in your browser:
 ```
 Midden App <version>: http://127.0.0.1:18890/?key=...
 Your files: ...
-Powered by Compa 0.0.1
+Powered by Compa 0.0.3
 ```
 
 The key changes at every start, so an old bookmark shows "Open Midden from

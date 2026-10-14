@@ -117,11 +117,12 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 func TestTheAppDrivesTheRealKernel(t *testing.T) {
 	executable := os.Getenv("MIDDEN_TEST_KERNEL")
 	if executable == "" {
-		t.Skip("set MIDDEN_TEST_KERNEL to a compa-kernel 0.0.1 executable to run the App against it")
+		t.Skip("set MIDDEN_TEST_KERNEL to the pinned compa-kernel to run the App against it")
 	}
+	pinned := pinnedKernelVersion(t)
 	model, system := kernelModel(t)
 	opts := testOptions(t)
-	opts.Kernel, opts.KernelVersion = executable, "0.0.1"
+	opts.Kernel, opts.KernelVersion = executable, pinned
 	opts.Skills = filepath.Join(t.TempDir(), "skills")
 	writeTestFile(t, filepath.Join(opts.Skills, "midden-check", "SKILL.md"), "---\nname: midden-check\ndescription: Use when checking.\n---\n# Check\n")
 	app, err := NewApp(opts)
@@ -153,8 +154,8 @@ func TestTheAppDrivesTheRealKernel(t *testing.T) {
 	if err := kernel.waitReady(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if reported := kernel.reportedVersion(); reported != "0.0.1" {
-		t.Fatalf("the kernel's pid file names version %q", reported)
+	if reported := kernel.reportedVersion(); reported != pinned {
+		t.Fatalf("the kernel's pid file names version %q, want the pinned %s", reported, pinned)
 	}
 	events := watchEvents(app)
 

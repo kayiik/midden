@@ -45,6 +45,16 @@ class CompaPinTests(unittest.TestCase):
         self.assertIn("compa-kernel is distributed under the GPL-3.0", contract.COMPA_NOTICE)
         self.assertIn(f"Its source is the v{contract.COMPA_VERSION} tag of Compa's repository", contract.COMPA_NOTICE)
 
+    def test_the_app_compiles_the_kernels_versions_of_the_modules_they_share(self):
+        app = {("github.com/kayiik/llmgw-core", "v0.0.1", "a"), ("github.com/kayiik/llm-translate", "v0.0.1", "b"),
+               ("golang.org/x/sys", "v0.40.0", "c")}
+        kernel = {("github.com/kayiik/llmgw-core", "v0.0.1", "d"), ("github.com/kayiik/llm-translate", "v0.0.1", "e"),
+                  ("golang.org/x/sys", "v0.48.0", "f"), ("github.com/kayiik/llm-provider-auth", "v0.0.2", "g")}
+        # Other modules may differ; a module only one of them compiles in is not compared.
+        self.assertEqual(contract.kernel_version_skew(app, kernel), [])
+        kernel = {module for module in kernel if module[0] != "github.com/kayiik/llmgw-core"} | {("github.com/kayiik/llmgw-core", "v0.0.3", "d")}
+        self.assertEqual(contract.kernel_version_skew(app, kernel), [("github.com/kayiik/llmgw-core", "v0.0.1", "v0.0.3")])
+
 
 if __name__ == "__main__":
     unittest.main()

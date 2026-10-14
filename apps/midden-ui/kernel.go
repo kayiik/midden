@@ -658,7 +658,7 @@ func readOnlyPattern(dir string) string {
 	return strings.ReplaceAll(pattern, ",", `\x2c`)
 }
 
-// probeKernelVersion is the release a compa-kernel reports, such as "0.0.1".
+// probeKernelVersion is the release a compa-kernel reports, such as "0.0.3".
 func probeKernelVersion(executable, home string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
