@@ -51,6 +51,22 @@ class Driver:
         return code == 0
 
 
+def container_checkout(driver, source=ROOT):
+    """Create a self-contained Git checkout that a Linux container can inspect."""
+    expected = source_state(source)
+    if expected["dirty"]:
+        driver.blocked("linux-source-checkout", "Packaged Linux E2E requires a clean reviewed source checkout")
+        return None
+    checkout = driver.output / "container-source"
+    if not driver.run("linux-source-checkout", ["git", "clone", "--no-hardlinks", str(source), str(checkout)], timeout=180):
+        return None
+    actual = source_state(checkout)
+    if actual["dirty"] or actual["revision"] != expected["revision"]:
+        driver.blocked("linux-source-checkout", "Container source checkout differs from the reviewed source commit")
+        return None
+    return checkout
+
+
 def linux(driver, release=None):
     if not shutil.which("docker"):
         driver.blocked("linux", "Docker is required for Linux execution")
@@ -72,7 +88,11 @@ def linux(driver, release=None):
     kernel.chmod(0o755)
     extra_mounts=[]
     container_command=["python3","-B","/source/scripts/linux_checks.py"]
+    container_source = ROOT
     if release:
+        container_source = container_checkout(driver)
+        if container_source is None:
+            return
         spec=importlib.util.spec_from_file_location("midden_install_smoke",ROOT/"scripts/smoke-bootstrap.py")
         smoke=importlib.util.module_from_spec(spec);spec.loader.exec_module(smoke)
         offline=driver.output/"offline-products"
@@ -87,7 +107,7 @@ def linux(driver, release=None):
         if not driver.run("linux-image", ["docker", "build", "--tag", tag, str(context)], timeout=1200):
             return
         driver.run("linux-product-install" if release else "linux-suites", ["docker", "run", "--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp:exec",
-            "--mount", f"type=bind,source={ROOT},target=/source,readonly",
+            "--mount", f"type=bind,source={container_source},target=/source,readonly",
             "--mount", f"type=bind,source={driver.output},target=/evidence",
             "--mount", f"type=bind,source={kernel_dir},target=/kernel,readonly", *extra_mounts,tag,*container_command], timeout=2400)
     finally:

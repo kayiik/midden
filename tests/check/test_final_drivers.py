@@ -1,17 +1,34 @@
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
-from final_drivers import Driver, live, products, record_browser_tests
+from final_drivers import Driver, container_checkout, live, products, record_browser_tests
 from local_check import cleanup_driver_resources
 from local_check import reusable_checks
 
 
 class FinalDriverTests(unittest.TestCase):
+    def test_packaged_linux_e2e_clones_a_clean_independent_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            output.mkdir()
+            subprocess.run(["git", "init", "--quiet", str(source)], check=True)
+            (source / "tracked.txt").write_text("reviewed\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(source), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(source), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                            "commit", "--quiet", "-m", "fixture"], check=True)
+            checkout = container_checkout(Driver(output), source)
+            self.assertTrue((checkout / ".git").is_dir())
+            self.assertEqual((checkout / "tracked.txt").read_text(encoding="utf-8"), "reviewed\n")
+            self.assertEqual(subprocess.check_output(["git", "-C", str(checkout), "status", "--porcelain"]), b"")
+
     def test_focused_browser_container_requires_actual_selected_test_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
