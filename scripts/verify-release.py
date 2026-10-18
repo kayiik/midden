@@ -20,9 +20,13 @@ import urllib.request
 import zipfile
 
 sys.dont_write_bytecode = True
-from release_contract import (COMMIT, COMPA_NOTICE, COMPA_VERSION, INSTALLERS, PANDOC_NOTICE, PRODUCTS, TARGETS, KAYIIK_PREFIX,
-                              app_inputs, archive_name, bundle_inputs, compa_members, git_blob_bytes, pandoc_records,
-                              parse_release_tsv, release_version, safe_member, stray_kayiik_lines, validate_member_set)
+from release_contract import (
+    COMMIT, COMPA_NOTICE, COMPA_VERSION, INSTALLERS, PANDOC_NOTICE, PRODUCTS,
+    TARGETS, KAYIIK_PREFIX, SKILL_FOLDERS, app_inputs, archive_name,
+    bundle_inputs, compa_members, git_blob_bytes, pandoc_records,
+    parse_release_tsv, release_version, safe_member, stray_kayiik_lines,
+    validate_member_set,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -130,6 +134,12 @@ def process_alive(pid):
     return True
 
 
+def assert_shipped_app_skills(status):
+    expected = sorted(folder for folder in SKILL_FOLDERS.values() if folder != "midden-shared")
+    actual = [skill.get("name") for skill in status["skills"]]
+    assert actual == expected, "App skill inventory differs from the packaged Bundle: " + repr(actual)
+
+
 def ui_smoke(binary, version, stage, env):
     output = subprocess.check_output([str(binary), "--version"], env=env, text=True, timeout=15)
     assert output.strip() == "midden-ui " + version, "App version mismatch"
@@ -188,7 +198,8 @@ def ui_smoke(binary, version, stage, env):
         assert status["uiVersion"] == version and status["coreVersion"] == "midden " + version
         assert status["kernelName"] == "Compa" and status["kernelVersion"] == COMPA_VERSION
         assert status["kernel"]["state"] == "ready", "compa-kernel did not start: " + json.dumps(status["kernel"])
-        assert not status["model"]["configured"] and len(status["skills"]) == 4
+        assert not status["model"]["configured"]
+        assert_shipped_app_skills(status)
         workspace = Path(status["workspace"]).resolve()
         assert binary.parent.resolve() not in workspace.parents, "the person's files are inside installed binaries"
         kernels = list(data.glob("*/kernel/.compa.pid"))

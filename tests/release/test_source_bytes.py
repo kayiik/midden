@@ -13,6 +13,12 @@ import release_contract as contract
 
 
 class SourceByteTests(unittest.TestCase):
+    def verifier(self):
+        spec = importlib.util.spec_from_file_location("verify_release", ROOT / "scripts" / "verify-release.py")
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+        return verifier
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -37,9 +43,7 @@ class SourceByteTests(unittest.TestCase):
         self.assertEqual(materialized[0][1], "bundles/article/SKILL.md")
 
     def test_resealed_static_replacement_is_rejected_against_the_claimed_commit(self):
-        spec = importlib.util.spec_from_file_location("verify_release", ROOT / "scripts" / "verify-release.py")
-        verifier = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(verifier)
+        verifier = self.verifier()
         actual = {"bundles/article/SKILL.md": hashlib.sha256(b"Resealed altered guidance.\n").hexdigest()}
         with self.assertRaises(ValueError):
             verifier.verify_static_source(self.root, self.commit,
@@ -47,6 +51,13 @@ class SourceByteTests(unittest.TestCase):
         actual["bundles/article/SKILL.md"] = hashlib.sha256(b"Reviewed synthetic guidance.\n").hexdigest()
         verifier.verify_static_source(self.root, self.commit,
                                       [(self.source, "bundles/article/SKILL.md")], actual)
+
+    def test_native_app_smoke_requires_the_complete_shipped_skill_inventory(self):
+        verifier = self.verifier()
+        expected = sorted(folder for folder in contract.SKILL_FOLDERS.values() if folder != "midden-shared")
+        verifier.assert_shipped_app_skills({"skills": [{"name": name} for name in expected]})
+        with self.assertRaises(AssertionError):
+            verifier.assert_shipped_app_skills({"skills": [{"name": name} for name in expected[:4]]})
 
 
 if __name__ == "__main__":
