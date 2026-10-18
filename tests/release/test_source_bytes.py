@@ -3,8 +3,10 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +60,18 @@ class SourceByteTests(unittest.TestCase):
         verifier.assert_shipped_app_skills({"skills": [{"name": name} for name in expected]})
         with self.assertRaises(AssertionError):
             verifier.assert_shipped_app_skills({"skills": [{"name": name} for name in expected[:4]]})
+
+    def test_verified_tar_extraction_does_not_require_newer_python_extractall_filters(self):
+        verifier = self.verifier()
+        source = Path(self.temporary.name) / "midden-ui"
+        source.write_bytes(b"reviewed binary bytes")
+        archive = Path(self.temporary.name) / "app.tar.gz"
+        with tarfile.open(archive, "w:gz") as packed:
+            packed.add(source, arcname="midden-ui")
+        destination = Path(self.temporary.name) / "extracted"
+        with patch.object(tarfile.TarFile, "extractall", side_effect=AssertionError("extractall must not run")):
+            verifier.extract_verified(archive, destination)
+        self.assertEqual((destination / "midden-ui").read_bytes(), b"reviewed binary bytes")
 
 
 if __name__ == "__main__":

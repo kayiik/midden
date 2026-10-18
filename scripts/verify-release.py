@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import queue
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -87,13 +88,22 @@ def archive_bytes(path, name):
 
 
 def extract_verified(path, destination):
+    archive_inventory(path)
     destination.mkdir(parents=True, exist_ok=True)
     if path.suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
-            archive.extractall(destination)
+            for item in archive.infolist():
+                target = destination / item.filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(item) as source, target.open("wb") as output:
+                    shutil.copyfileobj(source, output)
     else:
         with tarfile.open(path) as archive:
-            archive.extractall(destination, filter="data")
+            for item in archive.getmembers():
+                target = destination / item.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(item) as source, target.open("wb") as output:
+                    shutil.copyfileobj(source, output)
 
 
 def verify_static_source(root, commit, inputs, actual):
