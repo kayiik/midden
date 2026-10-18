@@ -150,14 +150,17 @@ func extensionInstanceID(provider string) string {
 
 // extensionSupport returns a service provider's credential kind and the
 // sign-in methods Midden completes for it, and whether Midden can use it: it
-// must have a usable id, serve chat on a surface llmgw-core defines, declare
+// must have a usable id, serve chat or an implemented media operation, declare
 // its credential and, when it needs a sign-in, offer one Midden completes.
-// Providers that can't chat, such as text-to-speech, wait for a feature that
-// uses them.
 func extensionSupport(info extension.ProviderInfo) (kind string, methods []string, ok bool) {
 	kind, methods = string(info.CredentialKind()), []string{}
+	surfaces := extensionSurfaces(info)
+	usable := servesChat(surfaces)
+	for _, surface := range []core.ModelSurface{core.ModelSurfaceAudioTranscriptions, core.ModelSurfaceAudioSpeech, core.ModelSurfaceImages, core.ModelSurfaceVideos} {
+		usable = usable || slices.Contains(surfaces, string(surface))
+	}
 	if !extensionProviderIDPattern.MatchString(info.ID) || info.ID == "info" ||
-		extensionInstanceID(info.ID) == "" || extensionSurface(info) == "" || !servesChat(extensionSurfaces(info)) {
+		extensionInstanceID(info.ID) == "" || extensionSurface(info) == "" || !usable {
 		return kind, methods, false
 	}
 	switch extension.CredentialKind(kind) {

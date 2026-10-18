@@ -133,7 +133,10 @@ function connectDialog(entry) {
   const key = el("input", { attrs: { type: "password", autocomplete: "new-password", spellcheck: "false" } });
   const label = el("input", { attrs: { placeholder: entry.label } });
   const status = el("p", { class: "quiet", attrs: { role: "status" } });
-  const modal = dialog(`Connect ${entry.label}`, { onClose: () => { key.value = ""; } });
+  const modal = dialog(`Connect ${entry.label}`, { onClose: () => {
+    key.value = "";
+    requestAnimationFrame(() => [...root.querySelectorAll("[data-connect-provider]")].find(control => control.dataset.connectProvider === entry.id)?.focus({ preventScroll: true }));
+  } });
   modal.body.append(field(entry.requiresBaseUrl ? "Address" : "Address (optional)", endpoint),
     field(entry.requiresApiKey ? "API key" : "API key (optional)", key, "Saved in the App's data folder (kernel/auth.json) and never shown again."),
     field("Name (optional)", label), status);
@@ -161,8 +164,9 @@ function keySection(state) {
   return el("section", { class: "section" }, el("h2", { text: "With an API key or address" }),
     el("div", { class: "prov" }, ...entries.map(entry => {
       const connected = state.instances.some(instance => instance.providerKind === entry.id);
+      const connect = button("Connect", { small: true, onClick: () => connectDialog(entry) }); connect.dataset.connectProvider = entry.id;
       return el("div", { class: "card prov-card" }, el("span", { text: entry.label }),
-        connected ? chip("connected", "ok") : null, button("Connect", { small: true, onClick: () => connectDialog(entry) }));
+        connected ? chip("connected", "ok") : null, connect);
     })), status("keys"));
 }
 

@@ -17,10 +17,14 @@ import (
 // Only rows that carry a transcript path are useful here; stores that keep
 // their metadata in a database describe themselves cheaply already.
 func (d *DB) PeekCache() (map[string]adapter.PeekEntry, error) {
+	versionColumn, err := d.sessionVersionColumn()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := d.sql.Query(`
 		SELECT transcript, COALESCE(dir,''), COALESCE(title,''),
 		       COALESCE(created,0), COALESCE(bytes,0),
-		       COALESCE(updated,0), COALESCE(noise,0)
+		       COALESCE(updated,0), COALESCE(noise,0), ` + versionColumn + `
 		FROM sessions
 		WHERE COALESCE(transcript,'') != '' AND COALESCE(dir,'') != ''`)
 	if err != nil {
@@ -31,12 +35,12 @@ func (d *DB) PeekCache() (map[string]adapter.PeekEntry, error) {
 	out := map[string]adapter.PeekEntry{}
 	for rows.Next() {
 		var (
-			path, dir, title string
-			created, bytes   int64
-			updated          int64
-			noise            int
+			path, dir, title, version string
+			created, bytes            int64
+			updated                   int64
+			noise                     int
 		)
-		if err := rows.Scan(&path, &dir, &title, &created, &bytes, &updated, &noise); err != nil {
+		if err := rows.Scan(&path, &dir, &title, &created, &bytes, &updated, &noise, &version); err != nil {
 			return nil, err
 		}
 		e := adapter.PeekEntry{
@@ -45,6 +49,7 @@ func (d *DB) PeekCache() (map[string]adapter.PeekEntry, error) {
 			Noise:   noise == 1,
 			Size:    bytes,
 			ModUnix: updated,
+			Version: version,
 		}
 		if created > 0 {
 			e.Created = time.Unix(created, 0)

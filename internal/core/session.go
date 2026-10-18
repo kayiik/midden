@@ -49,7 +49,9 @@ type Session struct {
 
 	// Version is the version of the tool that wrote the session, when its
 	// records say; empty when they don't.
-	Version string `json:"version,omitempty"`
+	Version        string `json:"version,omitempty"`
+	VersionStatus  string `json:"version_status,omitempty"`
+	VersionWarning string `json:"version_warning,omitempty"`
 
 	// Live is non-nil when the session is currently open in a running process.
 	Live *Live `json:"live,omitempty"`

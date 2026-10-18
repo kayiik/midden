@@ -15,7 +15,7 @@ class ColdStartTests(unittest.TestCase):
             root = Path(temporary)
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ["build-release.py", "verify-release.py", "release_contract.py"]:
+            for name in ["build-release.py", "verify-release.py", "release_contract.py", "signing.py", "local_check.py", "check_registry.py"]:
                 shutil.copyfile(ROOT / "scripts" / name, scripts / name)
             subprocess.run(["git", "init", "--quiet", str(root)], check=True)
             subprocess.run(["git", "-C", str(root), "add", "."], check=True)

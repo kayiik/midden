@@ -77,3 +77,8 @@ The chosen working-project/workspace directory holds these delivery slots:
 Reopen final files there and return their paths. Session temp is scratch, not the
 sole final home. Label incomplete scope or unavailable format checks. Publication
 remains separate from local delivery.
+
+Follow the shared [creation workflow](../midden-shared/creation.md): load the
+active style, reuse the collection for other requested formats, include
+source notes and receipts for editable/rendered outputs, and run
+`midden share-safe` after the last render and file update.

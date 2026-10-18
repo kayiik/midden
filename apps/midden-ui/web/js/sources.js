@@ -1,4 +1,5 @@
 import { el, button, chip, emptyState, errorBox, loading, copyButton, shortId, recordRow, pager, dialog, field } from "/js/components.js";
+import { OUTCOMES as CREATION_OUTCOMES } from "/js/outcomes.js";
 
 let root, ctx;
 const view = { collections: null, error: "", focus: "", open: new Map(), verify: new Map(), message: "", request: 0 };
@@ -9,6 +10,7 @@ const OUTCOMES = [
   ["Presentation", "Make a short presentation from these sources, with editable slides and a self-contained HTML copy."],
   ["Long-form", "Continue the long-form work using these sources, keeping the existing chapters consistent."],
 ];
+for (const outcome of CREATION_OUTCOMES) if (!["article", "slides", "long-form", "investigation"].includes(outcome.id)) OUTCOMES.push([outcome.label, outcome.prompt]);
 
 function contextFor(info) {
   const status = view.verify.get(info.path);

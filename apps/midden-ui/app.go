@@ -202,7 +202,15 @@ func (a *App) attachKernel(kernel *kernelProcess) {
 
 // kernelSetup is how this App runs its kernel.
 func (a *App) kernelSetup(self string) kernelSetup {
-	return kernelSetup{Executable: a.opts.Kernel, Home: a.paths.Kernel, Workspace: a.paths.Workspace, Skills: a.opts.Skills,
+	env := map[string]string{}
+	for _, values := range []map[string]string{a.opts.SourceEnv, a.opts.CoreEnv} {
+		for _, key := range []string{"MIDDEN_HOME", "MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
+			if value, ok := values[key]; ok {
+				env[key] = value
+			}
+		}
+	}
+	return kernelSetup{Executable: a.opts.Kernel, Core: a.opts.Core, CoreEnv: env, Home: a.paths.Kernel, Workspace: a.paths.Workspace, Skills: a.opts.Skills,
 		Tools: a.opts.Tools, Install: a.opts.Install, Hook: []string{self, "kernel-hook"}, Log: filepath.Join(a.paths.App, "kernel.log")}
 }
 

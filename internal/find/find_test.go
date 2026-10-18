@@ -88,9 +88,8 @@ func TestBoundedScanReportsWhatItSkipped(t *testing.T) {
 	if len(res.Hits) != 2 {
 		t.Fatalf("got %d hits, want the 2 requested", len(res.Hits))
 	}
-	if res.Skipped == 0 {
-		t.Error("a bounded scan reported no skipped sessions; the result reads " +
-			"as complete when three sessions were never opened")
+	if res.Scanned != 5 || res.Skipped != 0 || res.Matched != 5 || res.Omitted != 3 {
+		t.Errorf("ranking must scan all candidates and report omitted hits accurately: %+v", res)
 	}
 }
 

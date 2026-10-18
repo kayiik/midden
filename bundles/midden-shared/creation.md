@@ -1,0 +1,96 @@
+# Shared creation workflow
+
+Use this with every Midden skill, in the existing CLI harness and in the
+App. Core stays model-free; your harness supplies interpretation, writing
+and available generation tools. Prefer the corresponding Midden MCP tools
+when offered, otherwise use Core's documented CLI with the host's shell.
+
+## Voice and scope
+
+Read `midden style show --json` before writing. It chooses an explicitly
+selected style, `midden-style.md` in this work area, user-level
+`~/.midden/style.md` (or the chosen state folder), then a useful default.
+The person's explicit request wins over defaults. Preserve their edits.
+`midden style init` creates a new editable work-area file; `--user` creates
+the user-level version. Neither overwrites an existing file.
+
+Use named writing samples or a team guide when supplied. Infer a proposed
+voice from those examples, explain the choices and preserve source facts;
+do not treat session transcripts as samples of the person's preferred prose.
+
+## One investigation, several outputs
+
+Inspect existing work and its collections first. Keep one shared `sources`
+collection for the supporting and contrary records. A request for several
+formats reuses that collection rather than repeating discovery or inventing
+a different account for each format. Follow [sources.md](sources.md).
+
+Keep each output independently editable and revise the requested file.
+Before changing a delivered revision, retain its editable/rendered files
+under a named `versions/` folder and create a receipt for that saved copy
+against the shared pack. Then revise the working output. This keeps older
+bytes inspectable rather than expecting an old checksum to match a new draft.
+Store a small `deliverables.json` next to a multi-output set:
+
+```json
+{
+  "schema": "midden.deliverables/v1",
+  "sources": "sources",
+  "outputs": [
+    {"path": "article.md", "kind": "article", "receipt": "article.receipt.json"},
+    {"path": "thread.md", "kind": "thread", "receipt": "thread.receipt.json"}
+  ]
+}
+```
+
+Only list files that actually exist. Paths are relative to this manifest.
+Update it as requested outputs change; preserve sibling outputs and human
+edits. State incomplete outputs instead of listing planned files as delivered.
+
+## Receipts and sources appendices
+
+Each output carries a Sources section linking the shared collection and the
+exact supporting record notes. For media/binary artifacts, save a neighbouring
+`ARTIFACT.sources.md` with those pointers and the inspected scope. Sources
+appendices and receipts are separate from raw evidence.
+
+After final artifact edits and rendering, create a receipt with the shared
+pack, using a new sidecar path:
+
+```text
+midden receipt article.md --sources sources --out article.receipt.json --json
+midden receipt verify article.receipt.json --json
+```
+
+A receipt verifies artifact bytes and collection integrity, not the truth
+of claims, valid quotations or privacy. Check quotes through collection
+verification too. After a revision, create a receipt for that revision or
+replace the old sidecar only as part of an explicitly requested file revision.
+Keep the artifact, sidecar and referenced evidence pack together on delivery.
+
+## Last step: share-safe check
+
+After every final write, render, receipt and manifest update, run:
+
+```text
+midden share-safe article.md article.receipt.json sources --json
+```
+
+Use the actual output paths, appendices and shared evidence pack. The report
+contains location, category and suggested fixes, never candidate values.
+Exit status 1 with JSON is a review verdict, not an empty result. Page with
+`--offset` if `next_offset` is present. Resolve credential/private-detail
+findings by revising the output or refining its selected evidence, then
+recheck. Keep original session stores and existing collections intact.
+
+The person can configure `midden-share-safe.json` in this work area or
+`share-safe.json` in their state folder. It holds `private_names` and explicit
+`allowed_hosts`, `allowed_emails`, `allowed_paths` for intended public examples.
+Never add an allow entry merely to make a failing check pass; credentials
+cannot be allowed through these lists.
+
+Uninspected binary media, inaccessible files or scan limits remain explicit
+review gaps. Report them; a pattern check is not an all-purpose clearance.
+Reopen delivered files and report the final check result and remaining gaps.
+For a chat-only answer with an explicit no-files boundary, honour it and
+state that the file-based publication check did not run.

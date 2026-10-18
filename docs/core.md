@@ -46,6 +46,12 @@ Midden read every session these versions wrote on the maintainer's computer
 other versions usually read too, but are untested; if one doesn't, report
 it with the agent's version. See [Testing](testing.md#supported-harness-versions).
 
+Session metadata includes the recorded writer `version`, a `version_status`
+of `tested`, `untested` or `unknown`, and a `version_warning` where needed.
+Core warns about untested versions while continuing to read the session.
+Missing or unrecognised writer metadata is unknown, not a supported-version
+claim. These fields refer to the session's writer, not the installed CLI.
+
 ## Commands
 
 ### Discover and measure
@@ -53,7 +59,7 @@ it with the agent's version. See [Testing](testing.md#supported-harness-versions
 | Command | What it does |
 |---|---|
 | `ls`, `list` | List sessions, newest first, 20 per page. Filter with `--tool`, `--days N`, `--workspace TEXT` and `--repo TEXT`; `--all` includes automated sessions; `--offset N` pages; `--group` groups by tool. |
-| `find TEXT` | Find Claude Code, Copilot CLI and Codex CLI sessions whose transcript contains TEXT, ignoring case. Opens up to 300 sessions (`--scan`) and reports up to 15 (`--limit`). |
+| `find TEXT` | Search all four stores, including OpenCode's text parts, ignoring case. Scans up to 300 sessions (`--scan`) before ranking by occurrence count, recency and stable source identity; pages with `--offset`/`--limit`, reports omissions and returns the matching record selector. JSON pages shrink to the inline bound. `--workspace`, `--repo` and `--all` control scope. |
 | `show ID` | One session: workspace, repository, times, turns, size, resume risk and the command that resumes it. ID may be a unique prefix, or use `--session ID`. |
 | `brief ID` | A short brief of a session: its goal, its last 10 turns (`--turns`) and its last answer. `--handoff` formats it as a prompt for a fresh session and saves it in `~/.midden/artifacts`. |
 | `doctor` | Sessions and bytes per tool, live sessions, sessions whose workspace is gone, and sessions at resume risk. |
@@ -76,6 +82,15 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `collection OP PATH` | Work with a collection; see [Collections](#collections). |
 | `assets` | List the images and files recorded in a view (`--view V`) or session (`--tool T --session ID`). With `--record R` and `--out DIR` it copies the available ones. Remote references are never downloaded. |
 | `usage --tool T --session ID` | Model usage the agent recorded: model, tokens, duration, and Copilot's AIU or OpenCode's cost when recorded. For Codex CLI, input tokens leave out the cached input, which is counted apart, as Claude Code records them. |
+| `usage summary` | Group recorded calls by project, UTC Monday week, model and tool. `--days 0` includes all dates; `--offset`/`--limit` page the result. Missing cost remains unknown, not zero; undated calls stay undated. |
+| `usage activity` | Group actual model-call timestamps into observed spans (`--gap-minutes 1..60`, default 5), with source-session pointers. These are not continuous attention or hours worked; undated calls are counted separately. |
+| `style show`, `style init` | Read effective editable writing guidance, or create a new work-area/user style file without overwriting it. |
+| `share-safe PATH...` | Review saved text, sidecars and exported evidence for credentials/private-detail patterns. Findings and uninspected media produce an explicit review verdict. |
+| `receipt ARTIFACT --sources DIR` | Link final artifact bytes to a verified evidence collection; `receipt verify SIDECAR` rechecks integrity, not truth or privacy. |
+| `replay` | Export selected evidence as asciinema v2, GIF or MP4, with exact source metadata. See [Media](media.md). |
+| `video plan`, `video render` | Validate a cited narrated-video manifest, or compose already-created local clips/audio through an explicitly selected toolkit. Core does not generate speech/images. See the [integration contract](media-pipeline.md). |
+| `mcp` | Serve these deterministic operations over MCP stdio, for an existing host or the App's kernel. |
+| `mcp-config --host HOST` | Print or save a native four-host setup fragment without replacing existing host settings; see [MCP setup](mcp.md). |
 
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded
@@ -148,7 +163,8 @@ Midden never overwrites.
 - On failure nothing is printed on standard output; the reason goes to
   standard error with a non-zero exit code. `collection verify` is the
   exception: it prints its report, then exits 1 when the collection is not
-  valid.
+  valid. Quote/receipt verification and `share-safe` likewise retain their
+  structured report with a non-zero review/failure verdict.
 - `ls` and the material commands keep a result under 16 KiB. A page shrinks
   to fit and gives `next_offset`; use `--out` for complete results.
 

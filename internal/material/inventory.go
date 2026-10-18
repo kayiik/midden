@@ -31,6 +31,8 @@ const listTitleRunes = 160
 func RedactSession(s core.Session) core.Session {
 	s.Title = redact.Text(s.Title).Text
 	s.Repo = redact.Text(s.Repo).Text
+	s.Version = redact.Text(s.Version).Text
+	s.VersionStatus, s.VersionWarning = s.Compatibility()
 	if s.Live != nil {
 		live := *s.Live
 		live.Name = redact.Text(live.Name).Text

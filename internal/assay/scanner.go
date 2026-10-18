@@ -109,6 +109,20 @@ func (s *Scanner) Observe(kind, role string, payload []byte, ts time.Time) {
 			}
 		}
 	}
+	if kind == "assistant" && class != Bookkeeping {
+		if prose, calls, found := claudeToolCalls(payload); found {
+			text = prose
+			if prose == "" {
+				class, role = Exhaust, "tool"
+			}
+			if s.selection.IncludeTools {
+				text = strings.TrimSpace(prose + "\n" + calls)
+			}
+		}
+	}
+	if class == Exhaust && s.selection.IncludeTools && text == "" {
+		text = toolCallText(kind, payload)
+	}
 	if text == "" && class != Bookkeeping && s.selection.MaxChars > 0 {
 		if reference := assetReference(kind, payload); reference != "" {
 			text = reference

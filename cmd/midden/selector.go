@@ -44,5 +44,12 @@ func selectSession(tool, id string, positional []string) (core.Session, error) {
 		return empty, fmt.Errorf("session is unavailable or ambiguous (matches=%d; source diagnostics=%s)", len(matches), strings.Join(messages, "; "))
 	}
 	reportErrs(errs)
+	warnVersion(matches[0])
 	return matches[0], nil
+}
+
+func warnVersion(s core.Session) {
+	if _, warning := s.Compatibility(); warning != "" {
+		reportErrs([]error{fmt.Errorf("%s", warning)})
+	}
 }

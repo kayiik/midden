@@ -175,7 +175,7 @@ mb_manifest() {
         function layout(p,s) {
             if(p=="core") return (s=="midden" || s=="midden.exe" || s=="LICENSE" || s=="THIRD_PARTY_NOTICES.txt")
             if(p=="app") return (s=="midden-ui" || s=="midden-ui.exe" || (s ~ /^app\// && s !~ /^app\/tools\//))
-            return (s ~ /^skills\/midden-(investigation|article|presentation|long-form|shared)\/./)
+            return (s ~ /^skills\/midden-(investigation|article|presentation|long-form|short-form|report|lessons|teaching|media|shared)\/./)
         }
         NR==1 {if($0!="format\tmidden-release-v2") reject()}
         $1=="format" {if(NF!=2 || $2!="midden-release-v2" || format++) reject(); next}
@@ -247,6 +247,11 @@ mb_manifest() {
             for(full in files) {
                 key=fileKeys[full]; name=fileNames[full]
                 if(!(key in archives)) exit 1
+                if(products[key]=="bundle" && name ~ /^skills\/midden-(short-form|report|lessons|teaching|media)\//) {
+                    split(name, pieces, "/")
+                    if(!files[key SUBSEP "skills/" pieces[2] "/SKILL.md"] || !files[key SUBSEP "skills/midden-shared/creation.md"]) exit 1
+                }
+                if(products[key]=="bundle" && name ~ /^skills\/midden-media\// && !files[key SUBSEP "skills/midden-shared/media.md"]) exit 1
                 while(sub(/\/[^\/]+$/,"",name)) if(seen[key SUBSEP tolower(name)]) exit 1
             }
         }
@@ -870,7 +875,7 @@ midden_install_main() (
                     'Usage: sh install.sh [--mode app|core|bundle] [--harness NAME] [--project DIR] [--version latest|VERSION]' \
                     '  --mode app (default)    Core, the skills and the App, with a Start entry and its own Pandoc' \
                     '  --mode core             Core only' \
-                    '  --mode bundle           Core, and the skills in each --harness copilot|claude|agents folder' \
+                    '  --mode bundle           Core, and skills for --harness copilot|claude|codex|agents (codex aliases agents)' \
                     '  --project DIR           Put the skills in this project instead of the person'\''s folders' \
                     '  --install-dir DIR       Default: $HOME/.local/lib/midden' \
                     '  --distribution-dir DIR  Use a local verified release; never download' \
@@ -886,15 +891,15 @@ midden_install_main() (
     done
     case "$mb_mode" in ''|app|core|bundle) ;; *) mb_fail "Unsupported mode: $mb_mode (use app, core or bundle)" ;; esac
     mb_harnesses=$(printf '%s\n' "$mb_harness_args" | awk -F ',' '{
-        for (i = 1; i <= NF; i++) { gsub(/^ +| +$/, "", $i); if ($i != "" && !seen[$i]++) out = out (out == "" ? "" : " ") $i }
+        for (i = 1; i <= NF; i++) { gsub(/^ +| +$/, "", $i); if ($i == "codex") $i = "agents"; if ($i != "" && !seen[$i]++) out = out (out == "" ? "" : " ") $i }
         print out
     }')
     for mb_name in $mb_harnesses; do
-        case "$mb_name" in copilot|claude|agents) ;; *) mb_fail "Unknown harness '$mb_name'; use copilot, claude or agents" ;; esac
+        case "$mb_name" in copilot|claude|agents) ;; *) mb_fail "Unknown harness '$mb_name'; use copilot, claude, codex or agents" ;; esac
     done
     case "$mb_operation" in
         install|upgrade)
-            [ "$mb_mode" != bundle ] || [ -n "$mb_harnesses" ] || mb_fail "--mode bundle needs --harness copilot, claude or agents"
+            [ "$mb_mode" != bundle ] || [ -n "$mb_harnesses" ] || mb_fail "--mode bundle needs --harness copilot, claude, codex or agents"
             [ -z "$mb_harnesses" ] || [ "$mb_mode" = bundle ] || mb_fail "--harness goes with --mode bundle" ;;
         verify)
             [ -z "$mb_harnesses" ] && [ -z "$mb_project" ] ||

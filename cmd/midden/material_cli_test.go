@@ -18,6 +18,9 @@ func TestOrdinaryCLIReadsAndCollectsWithoutModuleEnvelope(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
 	t.Setenv("MIDDEN_HOME", filepath.Join(home, "state"))
+	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_CODEX_ROOT", "MIDDEN_OPENCODE_DB"} {
+		t.Setenv(key, "")
+	}
 	file, err := os.Create(filepath.Join(project, "session-fixture.jsonl"))
 	if err != nil {
 		t.Fatal(err)

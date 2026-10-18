@@ -1,0 +1,10 @@
+{
+  "securityLevel": "strict",
+  "startOnLoad": false,
+  "htmlLabels": false,
+  "flowchart": {"htmlLabels": false},
+  "maxTextSize": 32000,
+  "maxEdges": 200,
+  "secure": ["secure", "securityLevel", "startOnLoad", "htmlLabels", "flowchart", "maxTextSize", "maxEdges"],
+  "fontFamily": "sans-serif"
+}

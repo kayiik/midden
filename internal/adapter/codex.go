@@ -100,6 +100,9 @@ func (c *Codex) Sessions(sc core.Scope) ([]core.Session, error) {
 		var p codexPeek
 		if e, hit := cachedPeek(path, fi.Size(), updated); hit {
 			p = codexPeek{cwd: e.Cwd, title: e.Title, created: e.Created, version: e.Version, noise: e.Noise}
+			if p.version == "" {
+				p.version = peekCodex(path).version
+			}
 		} else {
 			read++
 			reportProgress(fmt.Sprintf("reading codex rollout %d (%s)", read, byteCount(fi.Size())))

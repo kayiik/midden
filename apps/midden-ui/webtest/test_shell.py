@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 from test_frontend import COMPA_VERSION, BrowserCase
 
 
-VIEWS = ("sessions", "evidence", "sources", "files", "assistant", "models")
+VIEWS = ("studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models")
 COLLECTION = dict(path="sources/synthetic", record_count=3, source_count=1, asset_count=0,
                   records_digest="c" * 64, warnings=[])
 ARTICLE = "Write an article from these sources. Ask me about the audience and length first if they're unclear."
@@ -29,13 +29,13 @@ class ShellTests(BrowserCase):
             else:
                 expect(section).to_be_hidden()
 
-    def test_default_route_shows_sessions(self):
+    def test_default_route_shows_the_outcome_first_studio(self):
         self.open("")
-        self.shows_only("sessions")
-        expect(self.page.get_by_role("heading", name="Sessions", level=1)).to_be_visible()
-        expect(self.nav("Sessions")).to_have_attribute("aria-current", "page")
+        self.shows_only("studio")
+        expect(self.page.get_by_role("heading", name="Create from your recorded work", level=1)).to_be_visible()
+        expect(self.nav("Create")).to_have_attribute("aria-current", "page")
         self.page.evaluate("location.hash = '#/not-a-view'")
-        self.shows_only("sessions")
+        self.shows_only("studio")
         self.assert_no_api_calls()
 
     def test_navigation_marks_only_the_current_view(self):

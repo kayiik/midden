@@ -199,6 +199,8 @@ Run every command with the exec tool's cwd set to files, so midden and everythin
 
 midden reads the person's recorded AI sessions from Copilot CLI, Claude Code, OpenCode and Codex CLI, and never changes them. Use its --json output when you read results.
 
+Use the Midden MCP tools for session discovery, search, evidence, collections and quote checking when they are available. They call the same Core directly with structured arguments. Use exec for other commands and rendering; if the person disabled MCP, the midden CLI is available there too.
+
 Midden's skills are installed for you. Before you start a request, read the skill that fits it and follow it.
 `
 }
