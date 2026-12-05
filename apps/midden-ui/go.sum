@@ -1,10 +1,12 @@
-github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
-github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITjLJoJqbV90S0YRaG8LNAsICH6fp6MApC0=
+github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
 github.com/kayiik/llm-provider-auth v0.0.1 h1:IYq32OeyWQy7ftsbn/phztxM/NpQeY+z2RB6V9izi3c=
 github.com/kayiik/llm-provider-auth v0.0.1/go.mod h1:jfxFEG/xTTyc0XiTgRwq+vr1/0Ch5YXcbps99sfvw2g=
 github.com/kayiik/llm-translate v0.0.1 h1:FCVotcIcyasIR2pKOAn1sHSXkSzMqmcl2PJmHbAmkaY=
 github.com/kayiik/llm-translate v0.0.1/go.mod h1:Rx7xCIpHjGEDLV82zV07BvZc+qxUL1dLKYm9K9TzVUM=
 github.com/kayiik/llmgw-core v0.0.1 h1:vbvF7DI/EbAAmI+y0wFZKc7pd8+hB/ZhtMEwg5aB8Ao=
 github.com/kayiik/llmgw-core v0.0.1/go.mod h1:ayW4G+lMOGVc+07dQKdsaRf+4dtygOad6A1vuODKQGY=
-golang.org/x/sys v0.46.0 h1:noSf2Fq6F8DBgS+LysIkx7rIExoNHJsxOAtPp4rthXw=
-golang.org/x/sys v0.46.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=
+golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
+golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
