@@ -16,7 +16,7 @@
 
 ## Toolchain
 
-- **Go** 1.26.6, the version in `apps/midden-ui/go.mod`, which CI uses for
+- **Go** 1.27.3, the version in `apps/midden-ui/go.mod`, which CI uses for
   both modules. Builds need no cgo.
 - **Python** 3.12 with only the standard library, for the scripts and tests.
   Run it with `-B`, as CI does: entry points must not write bytecode.
