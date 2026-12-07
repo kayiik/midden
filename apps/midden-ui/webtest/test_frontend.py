@@ -814,6 +814,7 @@ class FrontendTests(BrowserCase):
         self.page.keyboard.press("Enter")
         connect = self.page.locator(".prov-card").filter(has_text="OpenAI").get_by_role("button", name="Connect", exact=True)
         connect.focus()
+        expect(connect).to_be_focused()
         self.page.keyboard.press("Enter")
         expect(self.page.get_by_role("dialog", name="Connect OpenAI").get_by_label("API key")).to_be_focused()
         self.page.keyboard.press("Escape")

@@ -936,8 +936,13 @@ function applyRoute() {
   if (next.name === "files" && next.params[0] && next.params[0] !== state.selectedFile && state.files.some(file => file.path === next.params[0])) run(() => selectFile(next.params[0]), "filesError");
   if ((previous && previous !== next.name) || state.focusComposer) requestAnimationFrame(() => {
     if (route.name !== next.name) return;
+    // Move focus to the new view only if it has not already moved there. A fast
+    // keyboard user can focus a control before this frame runs, and that focus
+    // must not be taken away.
+    const active = document.activeElement;
+    const inView = active && active !== document.body && active.closest?.(`[data-view="${next.name}"]`);
     if (next.name === "assistant" && state.focusComposer && !$("message").disabled) { state.focusComposer = false; $("message").focus({ preventScroll: true }); }
-    else $("main").focus({ preventScroll: true });
+    else if (!inView) $("main").focus({ preventScroll: true });
   });
 }
 async function refreshWorkspace() {

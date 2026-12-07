@@ -135,7 +135,14 @@ function connectDialog(entry) {
   const status = el("p", { class: "quiet", attrs: { role: "status" } });
   const modal = dialog(`Connect ${entry.label}`, { onClose: () => {
     key.value = "";
-    requestAnimationFrame(() => [...root.querySelectorAll("[data-connect-provider]")].find(control => control.dataset.connectProvider === entry.id)?.focus({ preventScroll: true }));
+    // Closing restores focus natively when the Connect button still exists.
+    // Only hand focus back when the card was re-rendered, and never take it
+    // from a control the person has already moved to.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      [...root.querySelectorAll("[data-connect-provider]")].find(control => control.dataset.connectProvider === entry.id)?.focus({ preventScroll: true });
+    });
   } });
   modal.body.append(field(entry.requiresBaseUrl ? "Address" : "Address (optional)", endpoint),
     field(entry.requiresApiKey ? "API key" : "API key (optional)", key, "Saved in the App's data folder (kernel/auth.json) and never shown again."),
