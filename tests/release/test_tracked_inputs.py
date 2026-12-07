@@ -67,6 +67,26 @@ class TrackedInputTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     BUILD.bundle_inputs(root, "HEAD")
 
+    @staticmethod
+    def tracked_bytecode_files(root):
+        raw = subprocess.check_output(["git", "-C", str(root), "ls-files"], text=True)
+        return [
+            line for line in raw.splitlines()
+            if line.endswith((".pyc", ".pyo")) or "/__pycache__/" in f"/{line}/"
+        ]
+
+    def test_repository_tracks_no_python_bytecode(self):
+        self.assertEqual(self.tracked_bytecode_files(ROOT), [])
+
+    def test_tracked_bytecode_check_flags_committed_pyc(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commit_fixture(root, {"scripts/__pycache__/sample.cpython-312.pyc": "fake bytecode\n"})
+            self.assertEqual(
+                self.tracked_bytecode_files(root),
+                ["scripts/__pycache__/sample.cpython-312.pyc"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
