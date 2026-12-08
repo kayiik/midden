@@ -12,7 +12,8 @@ func EnvironmentRoots() Roots {
 		Copilot:  strings.TrimSpace(os.Getenv("MIDDEN_COPILOT_ROOT")),
 		Claude:   strings.TrimSpace(os.Getenv("MIDDEN_CLAUDE_ROOT")),
 		Opencode: strings.TrimSpace(os.Getenv("MIDDEN_OPENCODE_DB")),
+		Codex:    strings.TrimSpace(os.Getenv("MIDDEN_CODEX_ROOT")),
 	}
-	roots.Strict = roots.Copilot != "" || roots.Claude != "" || roots.Opencode != ""
+	roots.Strict = roots.Copilot != "" || roots.Claude != "" || roots.Opencode != "" || roots.Codex != ""
 	return roots
 }

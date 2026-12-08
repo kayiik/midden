@@ -1,19 +1,24 @@
 # Midden
 
 Midden reads the AI sessions already recorded on your computer by Claude
-Code, GitHub Copilot CLI and OpenCode, and helps you turn that work into
-findings, articles, tutorials, presentations and longer pieces that point
-back to the records they came from. It is tested with sessions from Claude
-Code 2.1.233 to 2.1.272, Copilot CLI 1.0.63 to 1.0.96 and OpenCode 1.17.11
-to 1.19.0 ([supported versions](docs/core.md#supported-versions)).
+Code, GitHub Copilot CLI, OpenCode and Codex CLI, and helps you turn that
+work into findings, articles, short form, reports, teaching, lessons and media
+that point back to the records they came from. It is tested with sessions
+from Claude Code 2.1.233 to 2.1.272, Copilot CLI 1.0.63 to 1.0.96, OpenCode
+1.17.11 to 1.19.0 and Codex CLI 0.147.0 to 0.162.1
+([supported versions](docs/core.md#supported-versions)).
+
+This development branch contains the local studio programme described in
+[NEXT-RELEASE.md](NEXT-RELEASE.md). The published installer still serves the
+0.0.4 baseline; the local programme has not authorised a new release.
 
 It has three parts, installed together or separately by one installer:
 
 | Part | What it is |
 |---|---|
 | **Core** | The `midden` command. It lists, reads, searches and collects records from your sessions. It opens them read-only, never calls a model and makes no network connections. |
-| **The skills** | Four skills for the AI agent you already use (Claude Code, GitHub Copilot CLI, or an agent that reads `~/.agents/skills`): investigation, article, presentation and long-form. They run `midden` and write the result as files. |
-| **The App** | A web page on your computer with its own assistant, if you don't work in a terminal agent. It shows your sessions, collections and files, and its assistant uses the same skills with a model you choose. |
+| **The skills** | Nine shared workflows for your existing agent: investigation, article, presentation, long-form, short-form, report, teaching, lessons and media. They use Core for evidence and the host's available authoring/generation tools. |
+| **The App** | A local studio with outcome/source selection, project associations, previews/revisions, recorded usage, declared capabilities, voice and kernel-managed reports. Its assistant uses the same Core and skills with a model you choose. |
 
 ## Install
 
@@ -44,15 +49,16 @@ To install the skills for your agent, with Core:
 curl -fsSL https://kayiik.github.io/midden/install.sh | sh -s -- --mode bundle --harness claude
 ```
 
-Use `claude`, `copilot` or `agents` for the harness, or `core` as the mode
+Use `claude`, `copilot`, `codex` or `agents` for the harness, or `core` as the mode
 for Core alone. On macOS and Linux the commands are linked into
 `~/.local/bin`, which must be on your PATH. [Installing](docs/install.md)
 covers every option, updates and removal.
 
 ## Use it
 
-**The App** opens on your sessions. Open one to read it, pin its evidence
-and collect records into your files. For the assistant, connect a model in
+**The App** opens on Create: choose an outcome and source collection, then
+prepare a conversation. Sessions and Sources let you read, pin and collect
+the evidence first. For the assistant, connect a model in
 Models: free models, a local server such as Ollama, or a provider with an
 API key. Then ask, for example, "What did I work on in this repository last
 week?" What it writes appears in Files.
@@ -64,6 +70,8 @@ week?" What it writes appears in Files.
 - "Write a tutorial from the sessions where I set up the release pipeline."
 - "Make a 10-minute presentation about the release as HTML slides."
 - "Start a handbook about our release process; write the first chapter."
+- "Find repeated corrections across these sessions and propose a reusable skill."
+- "Reuse this investigation for an article, thread and weekly digest."
 
 **In a terminal**, Core works on its own:
 
@@ -80,6 +88,8 @@ midden read --tool claude --session SESSION_ID
 - [The App](docs/app.md)
 - [The skills](docs/skills.md)
 - [The `midden` command](docs/core.md)
+- [MCP setup for four hosts](docs/mcp.md)
+- [Replay and media contracts](docs/media.md)
 - [Development and releases](docs/development.md)
 - [Testing](docs/testing.md)
 
@@ -92,6 +102,8 @@ midden read --tool claude --session SESSION_ID
   key it prints at each start. What you send to its assistant goes to the
   model provider you connect, and the assistant's web tools can reach the
   internet.
+- Voice requests send the selected audio/text to the declared media service
+  you choose; review transcription before adding it to an assistant request.
 - Midden sends no telemetry.
 - Core hides recognisable credentials in what it shows. That is not a
   privacy review: check what you share.

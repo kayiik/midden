@@ -57,10 +57,10 @@ func newFakeExtensionService(t *testing.T) *fakeExtensionService {
 		{ID: "provider-b", Name: "Provider B", Surfaces: chat, Credential: extension.CredentialNone},
 		{ID: "provider-c", Surfaces: chat, Credential: extension.CredentialToken},
 		// Midden cannot use these: a browser-only sign-in, no surface
-		// llmgw-core defines, and no chat.
+		// llmgw-core defines, and an operation outside this creation surface.
 		{ID: "provider-d", Surfaces: chat, HasOAuth: true, Credential: extension.CredentialOAuth, OAuthMethods: []oauthflow.Method{oauthflow.MethodBrowser}},
 		{ID: "provider-e", Surfaces: []core.ModelSurface{"smell"}, Credential: extension.CredentialNone},
-		{ID: "provider-f", Name: "Provider F", Surfaces: []core.ModelSurface{core.ModelSurfaceAudioSpeech}, Credential: extension.CredentialNone},
+		{ID: "provider-f", Name: "Provider F", Surfaces: []core.ModelSurface{core.ModelSurfaceEmbeddings}, Credential: extension.CredentialNone},
 	}}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.Close)
@@ -649,10 +649,9 @@ func TestExtensionServiceSaysWhyItRefusedTheConnection(t *testing.T) {
 	}
 }
 
-// A provider that can't chat, such as text-to-speech, is neither connected
-// nor listed. One an earlier Midden connected is hidden, and goes with its
-// model list when the service is connected again.
-func TestExtensionProvidersThatCannotChatAreLeftOut(t *testing.T) {
+// An operation outside chat/media creation is left out. An earlier media
+// instance is removed if its service now offers only that unsupported surface.
+func TestExtensionProvidersOutsideCreationSurfacesAreLeftOut(t *testing.T) {
 	app := extensionTestApp(t)
 	fake := newFakeExtensionService(t)
 	speech := string(core.ModelSurfaceAudioSpeech)

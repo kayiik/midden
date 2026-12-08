@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-17T05:57:46.132238+00:00",
+  "title": "Design System: Midden",
+  "extensions": {
+    "colorMeta": {
+      "green": {
+        "role": "primary",
+        "displayName": "Workspace Green",
+        "tonalRamp": ["oklch(15% 0.06605 167.47)", "oklch(25% 0.06605 167.47)", "oklch(35% 0.06605 167.47)", "oklch(45% 0.06605 167.47)", "oklch(60% 0.06605 167.47)", "oklch(75% 0.06605 167.47)", "oklch(85% 0.06605 167.47)", "oklch(95% 0.06605 167.47)"]
+      },
+      "green-hover": {
+        "role": "primary",
+        "displayName": "Pressed-depth Green",
+        "tonalRamp": ["oklch(15% 0.06099 161.63)", "oklch(25% 0.06099 161.63)", "oklch(35% 0.06099 161.63)", "oklch(45% 0.06099 161.63)", "oklch(60% 0.06099 161.63)", "oklch(75% 0.06099 161.63)", "oklch(85% 0.06099 161.63)", "oklch(95% 0.06099 161.63)"]
+      },
+      "green-soft": {
+        "role": "primary",
+        "displayName": "Soft Green",
+        "tonalRamp": ["oklch(15% 0.01244 156.99)", "oklch(25% 0.01244 156.99)", "oklch(35% 0.01244 156.99)", "oklch(45% 0.01244 156.99)", "oklch(60% 0.01244 156.99)", "oklch(75% 0.01244 156.99)", "oklch(85% 0.01244 156.99)", "oklch(95% 0.01244 156.99)"]
+      },
+      "positive-line": {
+        "role": "primary",
+        "displayName": "Positive Border",
+        "tonalRamp": ["oklch(15% 0.03389 162.14)", "oklch(25% 0.03389 162.14)", "oklch(35% 0.03389 162.14)", "oklch(45% 0.03389 162.14)", "oklch(60% 0.03389 162.14)", "oklch(75% 0.03389 162.14)", "oklch(85% 0.03389 162.14)", "oklch(95% 0.03389 162.14)"]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "tonalRamp": ["oklch(15% 0.00537 95.10)", "oklch(25% 0.00537 95.10)", "oklch(35% 0.00537 95.10)", "oklch(45% 0.00537 95.10)", "oklch(60% 0.00537 95.10)", "oklch(75% 0.00537 95.10)", "oklch(85% 0.00537 95.10)", "oklch(95% 0.00537 95.10)"]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "tonalRamp": ["oklch(15% 0.00000 0.00)", "oklch(25% 0.00000 0.00)", "oklch(35% 0.00000 0.00)", "oklch(45% 0.00000 0.00)", "oklch(60% 0.00000 0.00)", "oklch(75% 0.00000 0.00)", "oklch(85% 0.00000 0.00)", "oklch(95% 0.00000 0.00)"]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail Paper",
+        "tonalRamp": ["oklch(15% 0.00658 106.52)", "oklch(25% 0.00658 106.52)", "oklch(35% 0.00658 106.52)", "oklch(45% 0.00658 106.52)", "oklch(60% 0.00658 106.52)", "oklch(75% 0.00658 106.52)", "oklch(85% 0.00658 106.52)", "oklch(95% 0.00658 106.52)"]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft Surface",
+        "tonalRamp": ["oklch(15% 0.00693 124.45)", "oklch(25% 0.00693 124.45)", "oklch(35% 0.00693 124.45)", "oklch(45% 0.00693 124.45)", "oklch(60% 0.00693 124.45)", "oklch(75% 0.00693 124.45)", "oklch(85% 0.00693 124.45)", "oklch(95% 0.00693 124.45)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Green-black Ink",
+        "tonalRamp": ["oklch(15% 0.01885 160.99)", "oklch(25% 0.01885 160.99)", "oklch(35% 0.01885 160.99)", "oklch(45% 0.01885 160.99)", "oklch(60% 0.01885 160.99)", "oklch(75% 0.01885 160.99)", "oklch(85% 0.01885 160.99)", "oklch(95% 0.01885 160.99)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Green-grey",
+        "tonalRamp": ["oklch(15% 0.02108 160.56)", "oklch(25% 0.02108 160.56)", "oklch(35% 0.02108 160.56)", "oklch(45% 0.02108 160.56)", "oklch(60% 0.02108 160.56)", "oklch(75% 0.02108 160.56)", "oklch(85% 0.02108 160.56)", "oklch(95% 0.02108 160.56)"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider Line",
+        "tonalRamp": ["oklch(15% 0.01031 131.37)", "oklch(25% 0.01031 131.37)", "oklch(35% 0.01031 131.37)", "oklch(45% 0.01031 131.37)", "oklch(60% 0.01031 131.37)", "oklch(75% 0.01031 131.37)", "oklch(85% 0.01031 131.37)", "oklch(95% 0.01031 131.37)"]
+      },
+      "field-line": {
+        "role": "neutral",
+        "displayName": "Field Line",
+        "tonalRamp": ["oklch(15% 0.02256 149.65)", "oklch(25% 0.02256 149.65)", "oklch(35% 0.02256 149.65)", "oklch(45% 0.02256 149.65)", "oklch(60% 0.02256 149.65)", "oklch(75% 0.02256 149.65)", "oklch(85% 0.02256 149.65)", "oklch(95% 0.02256 149.65)"]
+      },
+      "row-line": {
+        "role": "neutral",
+        "displayName": "Row Line",
+        "tonalRamp": ["oklch(15% 0.00823 121.63)", "oklch(25% 0.00823 121.63)", "oklch(35% 0.00823 121.63)", "oklch(45% 0.00823 121.63)", "oklch(60% 0.00823 121.63)", "oklch(75% 0.00823 121.63)", "oklch(85% 0.00823 121.63)", "oklch(95% 0.00823 121.63)"]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "tonalRamp": ["oklch(15% 0.01237 137.78)", "oklch(25% 0.01237 137.78)", "oklch(35% 0.01237 137.78)", "oklch(45% 0.01237 137.78)", "oklch(60% 0.01237 137.78)", "oklch(75% 0.01237 137.78)", "oklch(85% 0.01237 137.78)", "oklch(95% 0.01237 137.78)"]
+      },
+      "hover-line": {
+        "role": "neutral",
+        "displayName": "Hover Edge",
+        "tonalRamp": ["oklch(15% 0.02663 148.97)", "oklch(25% 0.02663 148.97)", "oklch(35% 0.02663 148.97)", "oklch(45% 0.02663 148.97)", "oklch(60% 0.02663 148.97)", "oklch(75% 0.02663 148.97)", "oklch(85% 0.02663 148.97)", "oklch(95% 0.02663 148.97)"]
+      },
+      "amber": {
+        "role": "secondary",
+        "displayName": "Focus Amber",
+        "tonalRamp": ["oklch(15% 0.12479 70.45)", "oklch(25% 0.12479 70.45)", "oklch(35% 0.12479 70.45)", "oklch(45% 0.12479 70.45)", "oklch(60% 0.12479 70.45)", "oklch(75% 0.12479 70.45)", "oklch(85% 0.12479 70.45)", "oklch(95% 0.12479 70.45)"]
+      },
+      "warn-bg": {
+        "role": "secondary",
+        "displayName": "Warning Paper",
+        "tonalRamp": ["oklch(15% 0.03204 87.29)", "oklch(25% 0.03204 87.29)", "oklch(35% 0.03204 87.29)", "oklch(45% 0.03204 87.29)", "oklch(60% 0.03204 87.29)", "oklch(75% 0.03204 87.29)", "oklch(85% 0.03204 87.29)", "oklch(95% 0.03204 87.29)"]
+      },
+      "warn-ink": {
+        "role": "secondary",
+        "displayName": "Warning Ink",
+        "tonalRamp": ["oklch(15% 0.09236 76.76)", "oklch(25% 0.09236 76.76)", "oklch(35% 0.09236 76.76)", "oklch(45% 0.09236 76.76)", "oklch(60% 0.09236 76.76)", "oklch(75% 0.09236 76.76)", "oklch(85% 0.09236 76.76)", "oklch(95% 0.09236 76.76)"]
+      },
+      "warn-line": {
+        "role": "secondary",
+        "displayName": "Warning Line",
+        "tonalRamp": ["oklch(15% 0.07744 86.64)", "oklch(25% 0.07744 86.64)", "oklch(35% 0.07744 86.64)", "oklch(45% 0.07744 86.64)", "oklch(60% 0.07744 86.64)", "oklch(75% 0.07744 86.64)", "oklch(85% 0.07744 86.64)", "oklch(95% 0.07744 86.64)"]
+      },
+      "error-bg": {
+        "role": "secondary",
+        "displayName": "Error Paper",
+        "tonalRamp": ["oklch(15% 0.01880 46.81)", "oklch(25% 0.01880 46.81)", "oklch(35% 0.01880 46.81)", "oklch(45% 0.01880 46.81)", "oklch(60% 0.01880 46.81)", "oklch(75% 0.01880 46.81)", "oklch(85% 0.01880 46.81)", "oklch(95% 0.01880 46.81)"]
+      },
+      "error-ink": {
+        "role": "secondary",
+        "displayName": "Error Ink",
+        "tonalRamp": ["oklch(15% 0.11959 32.08)", "oklch(25% 0.11959 32.08)", "oklch(35% 0.11959 32.08)", "oklch(45% 0.11959 32.08)", "oklch(60% 0.11959 32.08)", "oklch(75% 0.11959 32.08)", "oklch(85% 0.11959 32.08)", "oklch(95% 0.11959 32.08)"]
+      },
+      "error-line": {
+        "role": "secondary",
+        "displayName": "Error Line",
+        "tonalRamp": ["oklch(15% 0.05575 40.94)", "oklch(25% 0.05575 40.94)", "oklch(35% 0.05575 40.94)", "oklch(45% 0.05575 40.94)", "oklch(60% 0.05575 40.94)", "oklch(75% 0.05575 40.94)", "oklch(85% 0.05575 40.94)", "oklch(95% 0.05575 40.94)"]
+      }
+    },
+    "typographyMeta": {
+      "route-heading": { "displayName": "Route heading", "purpose": "Regular Georgia orientation headings in the main work area." },
+      "section-heading": { "displayName": "Section heading", "purpose": "Semibold system text for working sections." },
+      "body": { "displayName": "Body", "purpose": "Local system text for prose and the base control context." },
+      "studio-label": { "displayName": "Studio label", "purpose": "Visible semibold labels above studio fields." },
+      "supporting": { "displayName": "Supporting text", "purpose": "Muted route descriptions beneath the heading." },
+      "metadata": { "displayName": "Metadata", "purpose": "Muted facts and helper text; excludes inherited tiny eyebrows and footer sizing." },
+      "code": { "displayName": "Code and evidence", "purpose": "Plain source, receipts and revision comparison content." }
+    },
+    "shadows": [
+      { "name": "dialog", "value": "0 22px 80px #152b3033", "purpose": "Existing modal-only shadow; ordinary work surfaces stay flat." },
+      { "name": "collection-selection", "value": "0 0 0 2px var(--green-soft)", "purpose": "Existing selected-collection ring, not ambient elevation." }
+    ],
+    "motion": [
+      { "name": "button-state", "value": "background-color .12s, border-color .12s", "purpose": "The incumbent button transition, applied only under prefers-reduced-motion: no-preference; CSS default easing applies." }
+    ],
+    "breakpoints": [
+      { "name": "secondary-column", "value": "1200px" },
+      { "name": "rail-and-stack", "value": "960px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Native green action button with the incumbent hover, keyboard-focus and disabled states.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Prepare conversation</button>",
+      "css": ".ds-button-primary { font: 15px/1.5 'Segoe UI', system-ui, sans-serif; min-height: 44px; padding: 8px 14px; border: 1px solid var(--green, #265c49); border-radius: 9px; color: #fff; background: var(--green, #265c49); cursor: pointer; } .ds-button-primary:hover:not(:disabled) { background: #194632; border-color: #a2b2a4; } .ds-button-primary:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } .ds-button-primary:disabled { cursor: not-allowed; opacity: .55; } @media (prefers-reduced-motion: no-preference) { .ds-button-primary { transition: background-color .12s, border-color .12s; } }"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "White bordered action with the existing compact modifier shown alongside the standard size.",
+      "html": "<button class=\"ds-button-default\" type=\"button\">Save revision snapshot</button> <button class=\"ds-button-default ds-button-compact\" type=\"button\">Refresh jobs</button>",
+      "css": ".ds-button-default { font: 15px/1.5 'Segoe UI', system-ui, sans-serif; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line, #dfe3dc); border-radius: 9px; color: var(--ink, #1f2a24); background: #fff; cursor: pointer; } .ds-button-default:hover:not(:disabled) { background: #eaf0e8; border-color: #a2b2a4; } .ds-button-default:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } .ds-button-default:disabled { cursor: not-allowed; opacity: .55; } .ds-button-compact { min-height: 32px; padding: 3px 10px; font-size: .85rem; } @media (prefers-reduced-motion: no-preference) { .ds-button-default { transition: background-color .12s, border-color .12s; } }"
+    },
+    {
+      "name": "Link button",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "Low-emphasis native action, distinct from an ordinary navigation link.",
+      "html": "<button class=\"ds-button-link\" type=\"button\">Preview what's sent</button>",
+      "css": ".ds-button-link { font: 15px/1.5 'Segoe UI', system-ui, sans-serif; min-height: 32px; padding: 3px 6px; border: 1px solid transparent; border-radius: 9px; color: var(--green, #265c49); background: transparent; cursor: pointer; } .ds-button-link:hover:not(:disabled) { background: var(--green-soft, #e6efe9); border-color: #a2b2a4; } .ds-button-link:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } .ds-button-link:disabled { cursor: not-allowed; opacity: .55; } @media (prefers-reduced-motion: no-preference) { .ds-button-link { transition: background-color .12s, border-color .12s; } }"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "The incumbent rust-text destructive-action treatment; its label states the action.",
+      "html": "<button class=\"ds-button-danger\" type=\"button\">Delete conversation</button>",
+      "css": ".ds-button-danger { font: 15px/1.5 'Segoe UI', system-ui, sans-serif; min-height: 44px; padding: 8px 14px; border: 1px solid #c7a99f; border-radius: 9px; color: #923b2d; background: #fff; cursor: pointer; } .ds-button-danger:hover:not(:disabled) { background: #eaf0e8; border-color: #a2b2a4; } .ds-button-danger:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } .ds-button-danger:disabled { cursor: not-allowed; opacity: .55; } @media (prefers-reduced-motion: no-preference) { .ds-button-danger { transition: background-color .12s, border-color .12s; } }"
+    },
+    {
+      "name": "Labelled studio input",
+      "kind": "input",
+      "refersTo": "studio-input",
+      "description": "A native text field with a visible label, explicit accessible name and associated helper text.",
+      "html": "<label class=\"ds-studio-field\"><span>New output in the workspace</span><input aria-label=\"New output in the workspace\" aria-describedby=\"ds-output-help\" value=\"replay.cast\" spellcheck=\"false\"><small id=\"ds-output-help\">Existing files are never overwritten.</small></label>",
+      "css": ".ds-studio-field { display: flex; flex-direction: column; gap: 6px; font-family: 'Segoe UI', system-ui, sans-serif; font-size: .9rem; line-height: 1.5; color: var(--muted, #5d6b63); } .ds-studio-field > span { font-weight: 600; } .ds-studio-field input { font: inherit; color: inherit; width: 100%; min-height: 44px; padding: 8px 10px; background: #fff; border: 1px solid #b9c7bb; border-radius: 8px; caret-color: var(--green, #265c49); } .ds-studio-field small { font-size: .82rem; } .ds-studio-field input::placeholder { color: #68766c; } .ds-studio-field input:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } @media (max-width: 960px) { .ds-studio-field input { font-size: 16px; } }"
+    },
+    {
+      "name": "Main navigation",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "The compact rail becomes a horizontally scrollable row at the incumbent narrow breakpoint.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Example main navigation\"><a href=\"#/studio\" aria-current=\"page\">Create</a><a href=\"#/project\">Project</a><a href=\"#/files\">Files</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 190px; padding: 14px 10px; border-right: 1px solid var(--line, #dfe3dc); background: #fbfbf6; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; } .ds-nav a { display: block; padding: 9px 12px; border-radius: 8px; color: var(--ink, #1f2a24); text-decoration: none; } .ds-nav a:hover { background: var(--soft, #f4f6f1); } .ds-nav a[aria-current='page'] { background: var(--green-soft, #e6efe9); color: var(--green, #265c49); font-weight: 600; } .ds-nav a:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } @media (max-width: 960px) { .ds-nav { flex-direction: row; width: auto; overflow-x: auto; scrollbar-width: thin; border-right: 0; border-bottom: 1px solid var(--line, #dfe3dc); padding: 6px 8px; gap: 2px; flex-shrink: 0; } .ds-nav a { white-space: nowrap; padding: 8px 10px; } }"
+    },
+    {
+      "name": "State and context chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Neutral, positive/attached-context and warning pills retain text as well as colour.",
+      "html": "<a class=\"ds-chip\" href=\"#/models\">Model connection</a> <span class=\"ds-chip ds-chip-ok\">sources/example</span> <span class=\"ds-chip ds-chip-warn\">Partial</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font: .8rem/1.5 'Segoe UI', system-ui, sans-serif; border: 1px solid var(--line, #dfe3dc); background: #fff; white-space: nowrap; text-decoration: none; color: var(--ink, #1f2a24); max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .ds-chip-ok { border-color: #b9d3c5; background: var(--green-soft, #e6efe9); color: var(--green, #265c49); } .ds-chip-warn { border-color: var(--warn-line, #ecd39b); background: var(--warn-bg, #fdf3dc); color: var(--warn-ink, #7a5512); } .ds-chip:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; }"
+    },
+    {
+      "name": "Flat card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A lightly bordered white grouping surface; ordinary studio sections may remain unboxed.",
+      "html": "<section class=\"ds-card\"><h2>Source collection</h2><p class=\"ds-card-quiet\">12 records in saved evidence.</p><a href=\"#/sources\">Inspect collections</a></section>",
+      "css": ".ds-card { border: 1px solid var(--line, #dfe3dc); border-radius: 10px; background: #fff; color: var(--ink, #1f2a24); padding: 14px; min-width: 0; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; } .ds-card h2, .ds-card p { margin: 0; } .ds-card h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; } .ds-card > * + * { margin-top: 8px; } .ds-card-quiet { color: var(--muted, #5d6b63); font-size: .82rem; } .ds-card a { color: var(--green, #265c49); } .ds-card a:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; }"
+    },
+    {
+      "name": "Native dialog",
+      "kind": "custom",
+      "refersTo": "dialog",
+      "description": "The base modal surface, shown open for inspection; expanded file previews use the existing wider variant. The sample close control uses native dialog-form behaviour.",
+      "html": "<dialog class=\"ds-dialog\" open aria-labelledby=\"ds-dialog-title\"><div class=\"ds-dialog-heading\"><h2 id=\"ds-dialog-title\">Source details</h2><form method=\"dialog\"><button type=\"submit\">Close</button></form></div><pre>Saved evidence remains an ordinary file.</pre></dialog>",
+      "css": ".ds-dialog { border: 1px solid var(--line, #dfe3dc); border-radius: 14px; color: var(--ink, #1f2a24); background: var(--paper, #fffefa); width: min(520px, calc(100% - 32px)); padding: 22px; max-height: calc(100dvh - 32px); box-shadow: 0 22px 80px #152b3033; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; } .ds-dialog::backdrop { background: #1c2c2a80; } .ds-dialog-heading { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 14px; } .ds-dialog h2 { margin: 0; font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; } .ds-dialog button { font: inherit; color: inherit; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line, #dfe3dc); border-radius: 9px; background: #fff; cursor: pointer; } .ds-dialog button:hover:not(:disabled) { background: #eaf0e8; border-color: #a2b2a4; } .ds-dialog button:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } .ds-dialog pre { margin: 0; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: .86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; } @media (prefers-reduced-motion: no-preference) { .ds-dialog button { transition: background-color .12s, border-color .12s; } }"
+    },
+    {
+      "name": "Revision comparison",
+      "kind": "custom",
+      "refersTo": "comparison-source",
+      "description": "Saved editable files, wrapping fingerprints and focusable source panes; two desktop columns stack at the narrow breakpoint.",
+      "html": "<div class=\"ds-revision-grid\"><section><h3>article.md</h3><p class=\"ds-revision-quiet\">SHA-256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><pre tabindex=\"0\" aria-label=\"Source of article.md\"># Current draft\n\nThe source records a correction.</pre></section><section><h3>versions/saved/article.md</h3><p class=\"ds-revision-quiet\">SHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</p><pre tabindex=\"0\" aria-label=\"Source of versions/saved/article.md\"># Earlier draft\n\nInspect the saved source before delivery.</pre></section></div>",
+      "css": ".ds-revision-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; color: var(--ink, #1f2a24); } .ds-revision-grid > section { min-width: 0; } .ds-revision-grid h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; } .ds-revision-quiet { margin: 0; color: var(--muted, #5d6b63); font-size: .82rem; overflow-wrap: anywhere; } .ds-revision-grid pre { margin: 0; padding: 12px; border: 1px solid var(--line, #dfe3dc); max-height: 52dvh; overflow: auto; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: .86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; } .ds-revision-grid pre:focus-visible { outline: 3px solid var(--amber, #b7791f); outline-offset: 2px; } @media (max-width: 960px) { .ds-revision-grid { grid-template-columns: minmax(0, 1fr); } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Ordinary-file workspace",
+    "overview": "Midden's incumbent interface is a quiet paper-and-green workspace: recorded evidence, editable outputs and their provenance carry the emphasis. Warm paper, dark green actions, serif route headings and a local system body stack give the application a practical, familiar character. This is an established-system extension; the existing identity remains the authority.\n\nThe shell is compact and the work area is predominantly flat. Labelled native controls, direct file links, light dividers and readable lists and tables provide structure. Space opens around a short form or an artifact rather than around decorative imagery. Preserve the ordinary-file model and the existing flat vanilla-JavaScript modules and Go service structure when extending the interface.",
+    "keyCharacteristics": [
+      "Paper surfaces with a restrained green interaction vocabulary.",
+      "Serif orientation headings paired with system text and monospace evidence.",
+      "Native, explicitly labelled controls and visible keyboard focus.",
+      "Flat sections, local scrolling and inspectable ordinary files."
+    ],
+    "rules": [
+      { "name": "The State in Words Rule", "body": "Pair state colour with a label or nearby explanation; green alone never establishes successful generation, execution or verification.", "section": "colors" },
+      { "name": "The Serif for Orientation Rule", "body": "Keep serif route headings and system-text working sections; retain the existing conversation-title exception rather than making every heading a display treatment.", "section": "typography" },
+      { "name": "The Flat at Rest Rule", "body": "Separate ordinary surfaces with tone, whitespace and one-pixel rules; reserve the existing modal shadow for dialogs.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do extend the paper/green palette, Georgia route headings and local system body stack.",
+      "Do use labelled native controls, visible focus and nearby textual status.",
+      "Do keep workspace paths, receipts, missing values and partial evidence readable.",
+      "Do preserve per-conversation drafts and context through preparation, sending and navigation.",
+      "Do contain wide tables in named, keyboard-focusable scroll regions and wrap long fingerprints.",
+      "Do keep new UI in the existing flat JavaScript modules and Go service structure."
+    ],
+    "donts": [
+      "Don't replace the incumbent interface with a new visual identity during an extension.",
+      "Don't use colour alone to imply readiness, successful execution or verification.",
+      "Don't turn missing usage into zero, or treat recorded usage as hours worked.",
+      "Don't keep a check or comparison looking current after its files or inputs change.",
+      "Don't reuse the inherited tiny eyebrows, undersized footer, advisory stripe or thick quotation borders as design-system patterns.",
+      "Don't turn synthetic captures, declared capabilities or the scoped ship verdict into whole-product or live-generation acceptance."
+    ]
+  }
+}

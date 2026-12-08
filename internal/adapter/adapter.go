@@ -22,9 +22,11 @@ import (
 // human-facing CLI has always done. Each field is independent: supplying one
 // root does not change how the others resolve.
 type Roots struct {
-	// Copilot and Claude are store ROOT DIRECTORIES (~/.copilot, ~/.claude).
+	// Copilot, Claude and Codex are store ROOT DIRECTORIES (~/.copilot,
+	// ~/.claude, ~/.codex).
 	Copilot string
 	Claude  string
+	Codex   string
 	// Opencode is the DATABASE FILE, not a directory, because that is what
 	// the adapter opens.
 	Opencode string
@@ -53,6 +55,11 @@ func AllWithRoots(r Roots) []core.Adapter {
 			o.DB = r.Opencode
 			out = append(out, o)
 		}
+		if r.Codex != "" {
+			c := NewCodex()
+			c.Root = r.Codex
+			out = append(out, c)
+		}
 		return out
 	}
 	copilot := NewCopilot()
@@ -67,7 +74,11 @@ func AllWithRoots(r Roots) []core.Adapter {
 	if r.Opencode != "" {
 		opencode.DB = r.Opencode
 	}
-	return []core.Adapter{copilot, claude, opencode}
+	codex := NewCodex()
+	if r.Codex != "" {
+		codex.Root = r.Codex
+	}
+	return []core.Adapter{copilot, claude, opencode, codex}
 }
 
 // FindWithRoots resolves one adapter using explicit roots.
@@ -135,7 +146,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			return nil, []error{fmt.Errorf("invalid exact session key %q", key)}
 		}
 		tool := core.Tool(parts[0])
-		if tool != core.ToolCopilot && tool != core.ToolClaude && tool != core.ToolOpencode {
+		if !core.KnownTool(tool) {
 			return nil, []error{fmt.Errorf("unknown session tool %q", parts[0])}
 		}
 		if wanted[tool] == nil {

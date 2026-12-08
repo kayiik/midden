@@ -152,6 +152,7 @@ func (c *Claude) Sessions(sc core.Scope) ([]core.Session, error) {
 			s.Live = l
 		}
 		s.Noise = noise
+		s.Version = transcriptVersion(path)
 
 		if sc.Match(s) {
 			out = append(out, s)

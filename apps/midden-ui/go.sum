@@ -1,5 +1,9 @@
+github.com/adhocore/gronx v1.20.0 h1:PD13Mo0wekkZ7ZZR9yb1TqeqTfybs7/K3ez9DmjQwEs=
+github.com/adhocore/gronx v1.20.0/go.mod h1:7oUY1WAU8rEJWmAxXR2DN0JaO4gi9khSgKjiRypqteg=
 github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITjLJoJqbV90S0YRaG8LNAsICH6fp6MApC0=
 github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
+github.com/kayiik/compa v0.0.3 h1:lylClnD8SlPAt6ViUwe1YsA/NE2AuHL/nIEFj5lPgk0=
+github.com/kayiik/compa v0.0.3/go.mod h1:HEIkrp0FTDZLeIUy0SKk3h15UzDR7lN+zoKZAdiy+B0=
 github.com/kayiik/llm-provider-auth v0.0.1 h1:IYq32OeyWQy7ftsbn/phztxM/NpQeY+z2RB6V9izi3c=
 github.com/kayiik/llm-provider-auth v0.0.1/go.mod h1:jfxFEG/xTTyc0XiTgRwq+vr1/0Ch5YXcbps99sfvw2g=
 github.com/kayiik/llm-translate v0.0.1 h1:FCVotcIcyasIR2pKOAn1sHSXkSzMqmcl2PJmHbAmkaY=

@@ -61,6 +61,8 @@ func ToolColour(t core.Tool) string {
 		return c(magenta, string(t))
 	case core.ToolOpencode:
 		return c(green, string(t))
+	case core.ToolCodex:
+		return c(blue, string(t))
 	}
 	return string(t)
 }

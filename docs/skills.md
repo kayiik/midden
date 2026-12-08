@@ -1,6 +1,6 @@
 # The skills
 
-The Bundle is four skills that teach your AI agent to work from your recorded
+The development Bundle has nine skills that teach your agent to work from recorded
 sessions with Core. You ask for an outcome; the agent reads the skill that
 fits and follows it.
 
@@ -10,11 +10,19 @@ fits and follows it.
 | `midden-article` | An article, tutorial, case study or explanatory post, or a revision of one | A Markdown file, or another format you ask for, with citations to session records |
 | `midden-presentation` | A talk, slide deck or briefing | `slides.md` and self-contained HTML slides; PDF or PowerPoint when you ask; screenshots of the rendered slides |
 | `midden-long-form` | A handbook, book, multi-chapter guide or long report, written a part at a time | Markdown chapters, an outline and notes, and an HTML reading copy, or EPUB when you ask |
+| `midden-short-form` | Threads, posts, newsletters, release summaries and README/static-site pieces | Ordered editable short-form output with traceable claims |
+| `midden-report` | Status/client reports, digests, standups, decisions, postmortems and handoffs | Cited reports, uncertainty and activity-based drafts without invented hours |
+| `midden-teaching` | Tutorials, exercises and multi-session course outlines | Supported prerequisites, steps and meaningful checks |
+| `midden-lessons` | Repeated workflows, corrections, reversals and loops | Evidence-backed reusable practices and draft skills/instruction proposals with failure/success checks |
+| `midden-media` | Replay, GIF/MP4, narration, illustrations and Mermaid diagrams | Editable assets, local/provider capability checks, rendered media and separate sources notes |
 
-A fifth folder, `midden-shared`, holds the guidance the four share: how to
+`midden-shared` holds the guidance they share: how to
 read and cite sources (`sources.md`), which tools each format needs
 (`dependencies.md`), and how to check rendered HTML (`html-inspection.md`
-and `inspect_html.py`). The skills link to it, so keep it beside them.
+and `inspect_html.py`), plus style/multi-output/receipt/final-sharing workflow
+(`creation.md`) and the local media integration (`media.md`). Keep it beside
+the skills. A useful built-in style works immediately; `midden style init`
+creates editable guidance and preserves existing edits.
 
 ## Install
 
@@ -34,6 +42,8 @@ for it.
 - "Write a tutorial from the sessions where I set up the release pipeline."
 - "Turn the investigation into a 10-minute talk as HTML slides."
 - "Start a handbook about our release process; write the first chapter."
+- "Identify the repeated failed alternative and corrected procedure across
+  these sessions, with counterevidence and a draft SKILL.md."
 
 ## How they work
 
@@ -59,6 +69,12 @@ for it.
 - **Care with what you share.** Core hides recognisable credentials, but
   the skills still keep secrets and unneeded personal details out of what
   they write.
+- **One source, many outputs.** Reuse a shared collection and keep ordinary
+  deliverables/revisions together. Final artifact receipts bind bytes to the
+  pack; quote checks and factual review are distinct.
+- **Last output change, then review.** Every workflow runs `midden share-safe`
+  on final editable outputs, sidecars and exported evidence, and retains
+  uninspected binary media as a visual/listening review gap.
 
 ## Tools for each format
 
@@ -71,6 +87,10 @@ for it.
 | Screenshots of HTML | A Chromium-family browser, such as Edge or Chrome. Python with Playwright 1.48 or later adds a structural report. |
 | PDF | A browser that can print to PDF |
 | PowerPoint | Pandoc's `pptx` writer, and a viewer or converter to check the result |
+| Asciinema replay | Core; a compatible player for actual playback |
+| GIF/MP4 replay | Local FFmpeg and a monospace font |
+| Narrated video | Editable slides/clips, actual speech from a declared host/service and the documented local toolkit contract |
+| Illustration / Mermaid | A declared image-generation tool / available local diagram renderer; inspect decoded/rendered output |
 
 The skills check for a tool before promising a format. When one is missing
 they say which format is affected and what they can still deliver, and they

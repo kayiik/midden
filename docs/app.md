@@ -63,12 +63,62 @@ App stops with an error: use another port, such as
 Sessions, Sources and Files work without a model. The assistant needs one;
 see [Models](#models).
 
+### Create
+
+The development App starts with an outcome and source collection. Choose
+article, short form, report/digest, teaching, slides, lessons/skill proposal,
+replay, narrated video, illustration/diagram, long-form or investigation.
+Preparation creates a fresh conversation with the selected evidence and an
+editable request; review it before sending. Each conversation keeps its own
+draft and pending source context. Replay export uses Core directly without
+a chat model and retains its timing/source metadata.
+
+### Project
+
+Filter recorded sessions by repository and follow explicit source IDs into
+collections and `midden.deliverables/v1` manifests. Only existing declared
+outputs appear; unrelated/unassociated files remain in Files. Bounded
+snapshots and unchecked collection/receipt integrity are stated separately.
+
+### Usage
+
+Recorded call-time summaries by project, UTC Monday week, model and harness.
+Unknown costs remain unknown, recorded zero remains zero, and AIU is separate
+from USD. Undated calls remain undated. These summaries are not hours worked.
+
+### Capabilities and voice
+
+See the operations stored service catalogs actually declare, including chat,
+transcription, speech, images and video. Connection readiness and declarations
+are not proof of successful generation. Audio/image chat input is not inferred
+to be an independent transcription, speech or image-generation endpoint.
+
+Select a ready transcription model, record/upload audio and review the text
+before appending it to your request. Microphone access is a browser choice;
+leaving the view stops recording. Speech synthesis sends the selected text
+to the selected declared service and supplies a player/download. Listen to
+check the result. Missing device/service capability stays actionable.
+
+### Scheduled jobs
+
+Create/edit recurring digest/report requests, choose an existing conversation
+for delivery, enable/disable/remove jobs and queue a one-time run. Schedules
+are stored through the same pinned Compa scheduler SDK and lock as the kernel;
+the App does not start another scheduler. Runs use the currently configured
+assistant/model and can create files and send later replies into that conversation.
+
+The kernel notices external store changes within one minute. Scheduling runs
+while the App/kernel runs; stopping the App stops it. Cron slots missed while
+stopped are not replayed; recent one-time jobs may run after restart. Review
+actual run/error state and delivered artifacts rather than treating a saved
+schedule as successful generation. Every repeat is at least one minute.
+
 ### Sessions
 
-Your sessions from Copilot CLI, Claude Code and OpenCode, newest first. Filter
-by tool, age and workspace, and choose whether to include automated
-sessions. **Find text across sessions** searches Copilot CLI and Claude Code
-sessions; OpenCode sessions aren't text-searched.
+Your sessions from Copilot CLI, Claude Code, OpenCode and Codex CLI, newest
+first. Filter by tool, age and workspace, and choose whether to include
+automated sessions. **Find text across sessions** searches all four stores,
+including OpenCode's visible text parts, with bounded deterministic ranking.
 
 A session shows its workspace, times, size, recorded model usage and a brief:
 its goal, its recent turns and its last answer. From there you can open its
@@ -91,16 +141,19 @@ The collections in your files: folders with `manifest.json`, `records.jsonl`
 and `assets/`, as made by Collect. Each shows its records, source sessions,
 assets and integrity. You can read, search and verify a collection, export it
 as a folder, JSON Lines or Markdown, merge collections into a new one, or
-start the assistant on it with an investigation, article, presentation or
-long-form request.
+start any of the shared creation/learning workflows from it.
 
 ### Files
 
 Everything in your files folder. Markdown files preview formatted, and **Show
 source** shows their text; other text files preview as plain text. HTML files
 preview in an isolated frame that runs their scripts but blocks the network.
-Other files can be downloaded. **Ask for a revision** hands a file to the
-assistant.
+Images/diagrams, local audio/video and browser-supported PDF documents have
+native previews/players; other files can be downloaded. **Ask for a revision**
+hands a file to the assistant. **Revisions, receipts and sharing review**
+retains editable snapshots, optionally binds them to a selected evidence pack,
+compares source files side by side and runs the current receipt/sharing checks.
+Results become outdated when files or check inputs change.
 
 **Check a quote against a source record** confirms that quoted words appear
 in a record of a collection. It checks the text, not whether the quote is
@@ -155,8 +208,9 @@ The assistant needs a model you connect here:
   lists the provider's models with your key and makes the first one the
   default if you have none.
 - **From an extension service** connects the providers of a separate service
-  you run, including providers you sign in to. Midden lists the ones that can
-  chat; others, such as text-to-speech, are left out for now. Whenever the
+  you run, including providers you sign in to. Midden connects declared chat
+  and creation/media operations; only chat models enter the chat picker, and
+  media declarations appear in Capabilities. Whenever the
   service is connected, Models shows its providers as the service declares
   them, with what each needs: nothing, a token you paste, or a sign-in. If
   the service doesn't answer, it shows the providers as Midden last saw them,
@@ -176,7 +230,7 @@ Model settings can't change while a turn runs.
 
 - It is Compa's agent, named Midden. For each request it reads the skill
   that fits and follows it: investigation, article, presentation or
-  long-form. See [the skills](skills.md).
+  long-form and the other shared creation/learning/media workflows. See [the skills](skills.md).
 - Its model must support tool calling. If the model refuses tools, the turn
   fails with a message saying so instead of answering without them; in a
   route, the next model takes the turn.

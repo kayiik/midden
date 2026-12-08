@@ -94,6 +94,7 @@ func newContractFixture(t *testing.T, populate bool) contractFixture {
 	t.Setenv("MIDDEN_CLAUDE_ROOT", store)
 	t.Setenv("MIDDEN_COPILOT_ROOT", "")
 	t.Setenv("MIDDEN_OPENCODE_DB", "")
+	t.Setenv("MIDDEN_CODEX_ROOT", "")
 	t.Setenv("NO_COLOR", "1")
 	if !populate {
 		return contractFixture{home: home, work: work}

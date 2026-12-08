@@ -77,6 +77,27 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 		asks := len(results) == 0 && len(request.Tools) > 0
 		_, path, reads := strings.Cut(user, "READ:")
 		switch {
+		case strings.Contains(user, "SCHEDULED-REPORT") && asks:
+			toolCall("call-scheduled-report", "write_file", map[string]any{"path": "files/reports/scheduled-fixture.md", "content": "# Synthetic scheduled report\n\nLocal kernel-delivery fixture; not model content-quality acceptance.\n"})
+		case strings.Contains(user, "SCHEDULED-REPORT"):
+			message["content"] = "Saved reports/scheduled-fixture.md."
+		case strings.Contains(user, "COREMCP") && asks:
+			offered := []string{}
+			found := ""
+			for _, raw := range request.Tools {
+				entry, _ := raw.(map[string]any)
+				function, _ := entry["function"].(map[string]any)
+				name, _ := function["name"].(string)
+				offered = append(offered, name)
+				if strings.Contains(name, "midden_list") {
+					found = name
+				}
+			}
+			if found != "" {
+				toolCall("call-midden-list", found, map[string]any{"tool": "claude", "all": true, "limit": 5})
+			} else {
+				message["content"] = "Core MCP tool missing. Offered: " + strings.Join(offered, ", ")
+			}
 		case strings.Contains(user, "LATER-REMINDER"):
 			message["content"] = "Reminder done."
 		case strings.Contains(user, "NOTE") && asks:

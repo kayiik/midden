@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   bytes          INTEGER,
   noise          INTEGER DEFAULT 0,
   transcript     TEXT,
+  agent_version  TEXT NOT NULL DEFAULT '',
   seen_at        INTEGER NOT NULL,
   scan_gen       INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tool, id)
@@ -228,6 +229,10 @@ func (d *DB) migrate() error {
 	}
 	if err := d.ensureSessionGeneration(); err != nil {
 		return err
+	}
+	if _, err := d.sql.Exec(`ALTER TABLE sessions ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("add sessions.agent_version: %w", err)
 	}
 	return nil
 }
@@ -402,8 +407,8 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 	defer clearTombstone.Close()
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen)
-		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?
+		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen,agent_version)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
 		WHERE NOT EXISTS (
 		  SELECT 1 FROM session_tombstones
 		  WHERE tool = ? AND id = ? AND scan_gen > ?
@@ -412,7 +417,7 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		  dir=excluded.dir, title=excluded.title, repo=excluded.repo,
 		  created=excluded.created, updated=excluded.updated, turns=excluded.turns,
 		  bytes=excluded.bytes, noise=excluded.noise, transcript=excluded.transcript,
-		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen
+		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen, agent_version=excluded.agent_version
 		WHERE excluded.scan_gen >= sessions.scan_gen`)
 	if err != nil {
 		return err
@@ -444,7 +449,7 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		}
 		if _, err := stmt.Exec(string(s.Tool), s.ID, s.Dir, s.Title, s.Repo,
 			unixSeconds(s.Created), unixSeconds(s.Updated), s.Turns, s.Bytes, noise,
-			s.TranscriptPath, now, generation,
+			s.TranscriptPath, now, generation, s.Version,
 			string(s.Tool), s.ID, generation); err != nil {
 			return err
 		}

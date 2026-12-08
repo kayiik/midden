@@ -82,14 +82,16 @@ func (a *App) coreEnv() []string {
 
 var (
 	coreCommands = map[string]bool{"ls": true, "list": true, "find": true, "show": true, "read": true, "search": true, "collect": true,
-		"collection": true, "assets": true, "brief": true, "assay": true, "usage": true, "resume": true, "help": true, "--help": true, "version": true}
+		"collection": true, "assets": true, "brief": true, "assay": true, "usage": true, "resume": true, "help": true, "--help": true, "version": true,
+		"style": true, "share-safe": true, "receipt": true, "replay": true, "video": true}
 	coreOperations = map[string]bool{"inspect": true, "read": true, "search": true, "select": true, "merge": true, "verify": true, "export": true}
 	coreSwitches   = map[string]bool{"--json": true, "--all": true, "--live": true, "--assets": true, "--include-tools": true, "--help": true,
 		"--h": true, "--group": true, "--sizes": true, "--handoff": true}
 	coreValueFlags = map[string]bool{"--tool": true, "--session": true, "--query": true, "--record": true, "--view": true, "--limit": true,
 		"--offset": true, "--chars": true, "--before": true, "--after": true, "--format": true, "--out": true, "--days": true,
-		"--workspace": true, "--repo": true, "--top": true, "--turns": true, "--clip": true, "--scan": true, "--quote": true}
-	coreAppFlags = map[string]bool{"--state": true, "--copilot-root": true, "--claude-root": true, "--opencode-db": true, "--sources-only": true}
+		"--workspace": true, "--repo": true, "--top": true, "--turns": true, "--clip": true, "--scan": true, "--quote": true,
+		"--collection": true, "--sources": true, "--video-out": true}
+	coreAppFlags = map[string]bool{"--state": true, "--copilot-root": true, "--claude-root": true, "--opencode-db": true, "--codex-root": true, "--sources-only": true}
 )
 
 // coreCall is a parsed core argument list.
@@ -131,6 +133,15 @@ func parseCoreArgs(args []string) (coreCall, error) {
 		if !coreOperations[call.operation] && call.operation != "--help" && call.operation != "-h" {
 			return coreCall{}, fmt.Errorf("collection operation must be inspect, read, search, select, merge, verify or export")
 		}
+	}
+	operations := map[string]map[string]bool{
+		"style": {"show": true, "init": true}, "receipt": {"verify": true}, "usage": {"summary": true}, "video": {"plan": true},
+	}
+	if allowed := operations[call.command]; len(rest) > 0 && allowed[rest[0]] {
+		call.operation, rest = rest[0], rest[1:]
+	}
+	if call.command == "video" && call.operation != "plan" {
+		return coreCall{}, fmt.Errorf("the App's structured Core interface supports video planning; rendering uses the configured media workflow")
 	}
 	for i := 0; i < len(rest); i++ {
 		arg := rest[i]
@@ -176,12 +187,41 @@ func (a *App) validateCoreArgs(args []string) error {
 			return err
 		}
 	}
-	if call.command == "collection" {
+	for _, out := range call.flags["--video-out"] {
+		if err := a.newDestination(out); err != nil {
+			return err
+		}
+	}
+	for _, flag := range []string{"--sources", "--collection"} {
+		for _, path := range call.flags[flag] {
+			if err := a.writePath(path); err != nil {
+				return err
+			}
+		}
+	}
+	if call.command == "replay" {
+		for _, out := range call.flags["--out"] {
+			if err := a.newDestination(out + ".replay.json"); err != nil {
+				return err
+			}
+		}
+	}
+	if call.command == "video" {
+		for _, out := range call.flags["--out"] {
+			if err := a.newDestination(out + ".video.json"); err != nil {
+				return err
+			}
+		}
+	}
+	if call.command == "collection" || call.command == "receipt" || call.command == "share-safe" || call.command == "video" {
 		for _, path := range call.positional {
 			if err := a.writePath(path); err != nil {
 				return err
 			}
 		}
+	}
+	if call.command == "style" && call.operation == "init" && !call.has("--out") {
+		return fmt.Errorf("style init requires an explicit new workspace destination")
 	}
 	return nil
 }

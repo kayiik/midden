@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -80,15 +81,21 @@ func watchEvents(app *App) chan Event {
 
 func waitEvent(t *testing.T, events chan Event, match func(Event) bool) Event {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	recent := []string{}
 	for {
 		select {
 		case event := <-events:
 			if match(event) {
 				return event
 			}
-		case <-deadline:
-			t.Fatal("the expected event did not come")
+			recent = append(recent, fmt.Sprintf("%s tool=%s status=%s", event.Type, event.Tool, event.Status))
+			if len(recent) > 16 {
+				recent = recent[1:]
+			}
+		case <-deadline.C:
+			t.Fatalf("the expected event did not come; recent event kinds: %v", recent)
 		}
 	}
 }
@@ -275,6 +282,10 @@ func TestApprovalAsksThePersonAndAnswersWithTheDecision(t *testing.T) {
 	if answer := chat.kernelApproval(context.Background(), request); answer.Approved || !strings.Contains(answer.Reason, "in time") {
 		t.Fatalf("an unanswered ask = %+v", answer)
 	}
+	// Consume that timed-out ask's own events before waiting for a new ask;
+	// otherwise a fast scheduler can return the old permission as the new one.
+	waitEvent(t, events, func(e Event) bool { return e.Type == "permission" })
+	waitEvent(t, events, func(e Event) bool { return e.Type == "permission_result" })
 	app.kernel.mu.Lock()
 	app.kernel.approvalTimeout = time.Minute
 	app.kernel.mu.Unlock()

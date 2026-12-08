@@ -403,6 +403,13 @@ func ReadCollection(name string) ([]Record, error) {
 	return snapshot.records, err
 }
 
+// ReadCollectionWithManifest returns provenance from the same verified read as
+// its records, rather than reopening a potentially changed manifest afterward.
+func ReadCollectionWithManifest(name string) ([]Record, CollectionManifest, error) {
+	snapshot, err := verifiedCollection(name)
+	return snapshot.records, snapshot.manifest, err
+}
+
 func Verify(name string) (Verification, error) {
 	_, report, err := readCollectionSnapshot(name)
 	return report, err

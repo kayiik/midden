@@ -13,7 +13,7 @@ func selectSession(tool, id string, positional []string) (core.Session, error) {
 	scope := core.Scope{IncludeNoise: true}
 	if tool != "" {
 		kind := core.Tool(tool)
-		if kind != core.ToolCopilot && kind != core.ToolClaude && kind != core.ToolOpencode {
+		if !core.KnownTool(kind) {
 			return empty, fmt.Errorf("unknown source tool")
 		}
 		scope.Tools = []core.Tool{kind}
@@ -44,5 +44,12 @@ func selectSession(tool, id string, positional []string) (core.Session, error) {
 		return empty, fmt.Errorf("session is unavailable or ambiguous (matches=%d; source diagnostics=%s)", len(matches), strings.Join(messages, "; "))
 	}
 	reportErrs(errs)
+	warnVersion(matches[0])
 	return matches[0], nil
+}
+
+func warnVersion(s core.Session) {
+	if _, warning := s.Compatibility(); warning != "" {
+		reportErrs([]error{fmt.Errorf("%s", warning)})
+	}
 }

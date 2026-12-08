@@ -2,13 +2,20 @@ import sessionsView from "/js/sessions.js";
 import evidenceView from "/js/evidence.js";
 import sourcesView from "/js/sources.js";
 import modelsView from "/js/models.js";
+import studioView from "/js/studio.js";
+import projectView from "/js/project.js";
+import usageView from "/js/usage.js";
+import capabilitiesView from "/js/capabilities.js";
+import jobsView from "/js/jobs.js";
+import { revisionPanel } from "/js/revisions.js";
 import { quoteCheck } from "/js/quote.js";
 import { markdown, renderMarkdown } from "/js/markdown.js";
 
 const $ = id => document.getElementById(id);
-const ROUTES = ["sessions", "evidence", "sources", "files", "assistant", "models"];
+const ROUTES = ["studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models"];
 const NAV = { evidence: "sessions" };
-const views = { sessions: sessionsView, evidence: evidenceView, sources: sourcesView, models: modelsView };
+const views = { studio: studioView, project: projectView, usage: usageView, capabilities: capabilitiesView, jobs: jobsView,
+  sessions: sessionsView, evidence: evidenceView, sources: sourcesView, models: modelsView };
 const route = { name: "", params: [] };
 const listeners = new Map();
 const bus = {
@@ -19,7 +26,7 @@ const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map
   completed: new Set(), seq: 0, revision: 0, connected: false, sending: false, creating: false,
   canceling: false, interrupted: false, source: null, selectedFile: null, fileRequest: 0, filesRequest: 0, statusRequest: 0,
   workspaceId: "", scope: 0, booting: true, selectionMade: false, modelConfigured: false, modelSetupError: "", drafts: new Map(), visiblePermission: null,
-  questionInView: null, status: null, context: [], contextOpen: false, stopped: false, fileSource: false };
+  questionInView: null, status: null, context: [], contexts: new Map(), contextOpen: false, focusComposer: false, stopped: false, fileSource: false };
 const entry = (id = state.current) => {
   if (!state.cache.has(id)) state.cache.set(id, { messages: [], outcomes: [], activity: [], questions: [], live: null, loaded: false, loading: false, request: 0 });
   return state.cache.get(id);
@@ -110,7 +117,8 @@ function bindWorkspace(id) {
   state.current = null; state.cache = new Map(); state.sessions = []; state.files = [];
   state.active = null; state.completed.clear(); state.seq = 0; state.revision++;
   state.sending = false; state.creating = false; state.canceling = false; state.visiblePermission = null; state.questionInView = null;
-  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.context = []; renderContext();
+  state.focusComposer = false;
+  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.contexts = new Map(); state.context = []; renderContext();
   $("previewDialog").close(); $("fileFrame").removeAttribute("src");
   $("filePreview").hidden = true; $("fileEmpty").hidden = false; clearError("notice");
   $("message").value = draft(null).text;
@@ -336,15 +344,17 @@ async function loadSession(id) {
   }
 }
 async function choose(id, load = true) {
+  if (state.current === null || state.sessions.some(session => session.id === state.current)) state.contexts.set(state.current, state.context);
   state.current = id; state.selectionMade = true; state.visiblePermission = null;
+  state.context = state.contexts.get(id) || []; renderContext();
   if (route.name === "assistant") history.replaceState(null, "", id === null ? "#/assistant" : `#/assistant/${encodeURIComponent(id)}`);
   $("message").value = draft(id).text;
   renderSessions(); renderChat(); renderActivity();
   if (load && id !== null) await loadSession(id);
 }
-async function createSession() {
+async function createSession(title = "") {
   const scope = state.scope;
-  const data = await api("/api/sessions", "POST", {});
+  const data = await api("/api/sessions", "POST", title ? { title } : {});
   if (scope !== state.scope) return null;
   if (!data?.id) throw new Error("Midden did not return a conversation ID.");
   if (!state.sessions.some(session => session.id === data.id)) state.sessions.unshift(data);
@@ -363,6 +373,7 @@ async function newSession() {
 async function forgetSession(id) {
   state.sessions = state.sessions.filter(session => session.id !== id);
   state.cache.delete(id);
+  state.contexts.delete(id);
   const record = draft(id); setDraft(record, ""); state.drafts.delete(record.key);
   if (state.current === id) await choose(state.sessions[0]?.id ?? null);
   else renderSessions();
@@ -393,6 +404,7 @@ function contextBlock() {
   return ["Context selected in Midden:", ...state.context.map(chip => `- ${chip.text}`)].join("\n");
 }
 function renderContext() {
+  state.contexts.set(state.current, state.context);
   const chips = $("contextChips");
   chips.replaceChildren(...state.context.map((chip, index) => {
     const element = node("span", "chip ok"), remove = node("button", "chip-remove", "✕");
@@ -414,7 +426,7 @@ function addContext(chip) {
 }
 async function send() {
   if ($("send").disabled) return;
-  const typed = $("message").value, block = contextBlock(), scope = state.scope, workspace = state.workspaceId;
+  const typed = $("message").value, block = contextBlock(), sentContext = [...state.context], scope = state.scope, workspace = state.workspaceId;
   const text = block ? `${typed}\n\n${block}` : typed;
   const sourceDraft = state.current === null ? draft(null, workspace) : null;
   state.sending = true; controls(); clearError("notice");
@@ -425,6 +437,7 @@ async function send() {
       if (scope !== state.scope) return;
       const moved = draft(id, workspace); setDraft(moved, typed);
       if (!moved.dirty) clearMatchingDraft(draft(null, workspace), typed);
+      state.contexts.set(id, state.context); state.context = []; renderContext();
       await choose(id, false);
     }
     const item = entry(id), before = item.messages.length, savedDraft = draft(id, workspace);
@@ -433,7 +446,11 @@ async function send() {
     clearMatchingDraft(savedDraft, typed);
     if (sourceDraft) clearMatchingDraft(sourceDraft, typed);
     if (scope !== state.scope) return;
-    if (block) { state.context = []; state.contextOpen = false; renderContext(); }
+    if (block) {
+      const remaining = (state.contexts.get(id) || []).filter(chip => !sentContext.includes(chip));
+      state.contexts.set(id, remaining);
+      if (state.current === id) { state.context = remaining; state.contextOpen = false; renderContext(); }
+    }
     // SSE may finish the turn and refresh history before the HTTP acknowledgement.
     if (!item.messages.slice(before).some(record => record.role === "user" && record.content === text)) item.messages.push({ role: "user", content: text });
     if (item.live?.turnId !== data.turnId) item.live = null;
@@ -674,6 +691,7 @@ function receive(event) {
   state.seq = event.seq;
   if (event.type === "status") { run(async () => { if (await loadStatus()) await refreshWorkspace(); }); return; }
   if (event.type === "files_changed") { run(loadFiles, "filesError"); bus.emit("files-changed"); return; }
+  if (event.type === "jobs_changed") { bus.emit("jobs-changed"); return; }
   if (event.type === "conversations_changed") {
     run(async () => {
       await loadSessions();
@@ -683,7 +701,7 @@ function receive(event) {
   }
   if (event.type === "reply") {
     // A reply the assistant gave on its own, such as a scheduled task's.
-    run(() => loadSession(event.sessionId)); run(loadSessions);
+    run(() => loadSession(event.sessionId)); run(loadSessions); run(loadFiles, "filesError"); bus.emit("jobs-changed"); bus.emit("files-changed");
     if (event.sessionId === state.current) $("announcement").textContent = "New reply from Midden.";
     return;
   }
@@ -777,6 +795,10 @@ function renderFiles() {
   }));
   if (!state.files.length) $("fileList").append(node("li", "quiet", "No workspace files yet."));
 }
+function clearMedia(element) {
+  element.querySelectorAll("audio, video").forEach(player => { player.pause(); player.removeAttribute("src"); player.load(); });
+  element.replaceChildren();
+}
 async function loadFiles() {
   const version = ++state.filesRequest, scope = state.scope;
   $("refreshFiles").disabled = true; clearError("filesError");
@@ -804,10 +826,27 @@ async function selectFile(path) {
   $("fileName").textContent = path; $("fileContent").hidden = false; $("fileContent").textContent = "Loading file...";
   $("fileMarkdown").hidden = true; $("fileMarkdown").replaceChildren(); $("toggleSource").hidden = true;
   $("fileFrame").hidden = true; $("fileFrame").removeAttribute("src"); $("fileHash").textContent = "";
+  clearMedia($("fileMedia")); $("fileMedia").hidden = true;
+  revisions.select(path);
   $("expandPreview").disabled = true; $("previewHint").textContent = "";
   const file = state.files.find(record => record.path === path);
   $("fileMeta").textContent = `${size(file?.size)} - ${date(file?.modified)}`;
   try {
+    const image = /\.(png|jpe?g|gif|webp|svg)$/i.test(path), video = /\.(mp4|webm|mov)$/i.test(path), audio = /\.(mp3|wav|ogg|m4a|flac|opus)$/i.test(path), pdf = /\.pdf$/i.test(path);
+    if (image || video || audio || pdf) {
+      const element = node(image ? "img" : video ? "video" : audio ? "audio" : "iframe");
+      element.src = `/preview?path=${encodeURIComponent(path)}`;
+      if (image) element.alt = `Artifact preview: ${path}`;
+      else if (video || audio) { element.controls = true; element.preload = "metadata"; element.setAttribute("aria-label", path); }
+      else { element.title = `Document preview: ${path}`; element.setAttribute("sandbox", "allow-scripts"); element.referrerPolicy = "no-referrer"; }
+      element.addEventListener("error", () => { if (version === state.fileRequest) error("This browser could not decode the artifact. Download it and inspect it in a compatible viewer.", "filesError"); });
+      $("fileMedia").append(element); $("fileMedia").hidden = false; $("fileContent").hidden = true;
+      $("fileHash").textContent = "Use the artifact's saved receipt to check its bytes and sources.";
+      $("previewHint").textContent = pdf ? "Browser document viewer. Download if this browser cannot preview the document." : "Local artifact playback. Inspect the actual frames/audio; a saved filename is not proof of correctness.";
+      $("expandPreview").disabled = false;
+      if ($("previewDialog").open) updateExpandedPreview();
+      return;
+    }
     const data = await api(`/api/file?path=${encodeURIComponent(path)}`);
     if (version !== state.fileRequest) return;
     if (typeof data?.content !== "string") throw new Error("Midden did not return text content. You can still download this file.");
@@ -857,6 +896,7 @@ function updateExpandedPreview() {
   $("expandedFrame").hidden = $("fileFrame").hidden;
   if (!$("fileFrame").hidden) $("expandedFrame").src = $("fileFrame").src;
   else $("expandedFrame").removeAttribute("src");
+  $("expandedMedia").replaceChildren(...$("fileMedia").cloneNode(true).childNodes); $("expandedMedia").hidden = $("fileMedia").hidden;
 }
 function expandPreview() {
   clearError("previewError"); updateExpandedPreview();
@@ -864,7 +904,7 @@ function expandPreview() {
 }
 function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return ""; } });
-  const name = ROUTES.includes(parts[0]) ? parts[0] : "sessions";
+  const name = ROUTES.includes(parts[0]) ? parts[0] : "studio";
   return { name, params: name === parts[0] ? parts.slice(1) : [] };
 }
 function applyRoute() {
@@ -873,10 +913,14 @@ function applyRoute() {
   document.body.dataset.route = next.name;
   document.querySelectorAll("main > [data-view]").forEach(section => { section.hidden = section.dataset.view !== next.name; });
   const navName = NAV[next.name] || next.name;
+  let activeLink;
   document.querySelectorAll("nav.side a").forEach(link => {
-    if (link.dataset.nav === navName) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    if (link.dataset.nav === navName) { link.setAttribute("aria-current", "page"); activeLink = link; } else link.removeAttribute("aria-current");
   });
+  if (previous !== next.name) $("main").scrollTop = 0;
+  activeLink?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (previous && previous !== next.name) views[previous]?.hide?.();
+  if (previous === "files" && next.name !== "files") $("fileMedia").querySelectorAll("audio, video").forEach(player => player.pause());
   const view = views[next.name];
   if (view) {
     if (!view.mounted) { view.mount($(`view-${next.name}`), ctx); view.mounted = true; }
@@ -890,6 +934,16 @@ function applyRoute() {
   }
   if (next.name === "files" && previous && previous !== "files") run(loadFiles, "filesError");
   if (next.name === "files" && next.params[0] && next.params[0] !== state.selectedFile && state.files.some(file => file.path === next.params[0])) run(() => selectFile(next.params[0]), "filesError");
+  if ((previous && previous !== next.name) || state.focusComposer) requestAnimationFrame(() => {
+    if (route.name !== next.name) return;
+    // Move focus to the new view only if it has not already moved there. A fast
+    // keyboard user can focus a control before this frame runs, and that focus
+    // must not be taken away.
+    const active = document.activeElement;
+    const inView = active && active !== document.body && active.closest?.(`[data-view="${next.name}"]`);
+    if (next.name === "assistant" && state.focusComposer && !$("message").disabled) { state.focusComposer = false; $("message").focus({ preventScroll: true }); }
+    else if (!inView) $("main").focus({ preventScroll: true });
+  });
 }
 async function refreshWorkspace() {
   const scope = state.scope;
@@ -902,7 +956,7 @@ async function refreshWorkspace() {
       if (state.current) await loadSession(state.current);
       else if (!state.selectionMade) {
         const selected = state.sessions.find(session => session.id === requested)?.id;
-        await choose(selected || (draft(null).text ? null : state.sessions[0]?.id) || null);
+        await choose(selected || (draft(null).text || state.contexts.get(null)?.length ? null : state.sessions[0]?.id) || null);
       }
     }), run(async () => {
       await loadFiles();
@@ -920,13 +974,34 @@ const ctx = {
   notify: reason => error(reason),
   refreshStatus: () => loadStatus(),
   files: () => state.files,
+  conversations: () => state.sessions,
+  refreshFiles: () => loadFiles(),
   assistant: {
     addContext,
-    open: () => ctx.navigate(state.current ? `#/assistant/${encodeURIComponent(state.current)}` : "#/assistant"),
+    open: () => { state.focusComposer = true; ctx.navigate(state.current ? `#/assistant/${encodeURIComponent(state.current)}` : "#/assistant"); },
     // Fills an empty composer only; never overwrites what the person typed.
     prefill: text => {
       if ($("message").value.trim() || typeof text !== "string") return;
       $("message").value = text; setDraft(draft(), text); controls();
+    },
+    appendDraft: text => {
+      if (typeof text !== "string" || !text.trim()) return;
+      const next = [$("message").value, text].filter(Boolean).join("\n\n");
+      if (next.length > 64000) throw new Error("The request would exceed 64,000 characters. Shorten it first.");
+      $("message").value = next; setDraft(draft(), next); controls();
+    },
+    latestReply: () => entry().messages.filter(message => message.role === "assistant").at(-1)?.content || "",
+    prepare: async (text, context, title) => {
+      if (!state.modelConfigured || !state.csrf || state.booting || state.creating || state.sending) throw new Error("Wait for Midden to finish loading and connect a model before preparing a conversation.");
+      const scope = state.scope;
+      state.creating = true; controls();
+      try {
+        const id = await createSession(title);
+        if (scope !== state.scope || !id) return;
+        await choose(id, false);
+        setDraft(draft(id), text); $("message").value = text;
+        addContext(context); ctx.assistant.open();
+      } finally { if (scope === state.scope) { state.creating = false; controls(); } }
     },
   },
 };
@@ -953,7 +1028,7 @@ $("contextPreviewToggle").addEventListener("click", () => { state.contextOpen = 
 $("expandPreview").addEventListener("click", expandPreview);
 $("toggleSource").addEventListener("click", () => { state.fileSource = !state.fileSource; showSource(); if ($("previewDialog").open) updateExpandedPreview(); });
 $("closePreview").addEventListener("click", () => $("previewDialog").close());
-$("previewDialog").addEventListener("close", () => $("expandedFrame").removeAttribute("src"));
+$("previewDialog").addEventListener("close", () => { $("expandedFrame").removeAttribute("src"); clearMedia($("expandedMedia")); });
 $("downloadFile").addEventListener("click", () => run(download, "filesError"));
 $("reviseFile").addEventListener("click", () => {
   if (!state.selectedFile) return;
@@ -963,5 +1038,6 @@ $("reviseFile").addEventListener("click", () => {
 });
 window.addEventListener("hashchange", applyRoute);
 quoteCheck($("quoteCheck"), ctx);
+const revisions = revisionPanel($("revisionPanel"), ctx);
 applyRoute();
 run(refresh);

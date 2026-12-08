@@ -45,6 +45,20 @@ func main() {
 		err = runMaterial(os.Args[1], os.Args[2:], os.Stdout)
 	case "usage":
 		err = runUsage(os.Args[2:], os.Stdout)
+	case "mcp":
+		err = cmdMCP(os.Args[2:])
+	case "mcp-config":
+		err = runMCPConfig(os.Args[2:], os.Stdout)
+	case "style":
+		err = runStyle(os.Args[2:], os.Stdout)
+	case "share-safe":
+		err = runShareSafe(os.Args[2:], os.Stdout)
+	case "receipt":
+		err = runReceipt(os.Args[2:], os.Stdout)
+	case "replay":
+		err = runReplay(os.Args[2:], os.Stdout)
+	case "video":
+		err = runVideo(os.Args[2:], os.Stdout)
 	case "show":
 		err = cmdShow(os.Args[2:])
 	case "resume":
@@ -108,6 +122,15 @@ WORK WITH MATERIAL
   collection     Inspect, read, search, select, merge, verify or export
   assets         List/extract recorded assets without fetching remote URLs
   usage          Read a source session's recorded model usage
+  usage summary  Group recorded calls by project, UTC week, model and harness
+  usage activity Group recorded call timestamps into explicitly bounded spans
+  mcp            Serve deterministic tools over MCP stdio
+  mcp-config     Print/save a setup fragment for one of the four MCP hosts
+  style          Show writing guidance or create an editable style file
+  share-safe     Check output files and evidence packs before sharing
+  receipt        Link an artifact's bytes to a verified shared evidence pack
+  replay         Export selected evidence as asciinema, GIF or MP4
+  video          Plan/render evidence-linked narrated video with a local toolkit
 
 EXPLICIT SOURCE MAINTENANCE
   prune          Preview cleanup; source changes require explicit execution
@@ -132,7 +155,7 @@ work.
 // scopeFlags registers the shared scope filters on a flag set.
 func scopeFlags(fs *flag.FlagSet) (*core.Scope, *bool, *bool) {
 	sc := &core.Scope{}
-	tool := fs.String("tool", "", "limit to one tool (copilot|claude|opencode)")
+	tool := fs.String("tool", "", "limit to one tool ("+core.ToolNames()+")")
 	fs.IntVar(&sc.Days, "days", 0, "only sessions touched in the last n days")
 	fs.StringVar(&sc.Workspace, "workspace", "", "match session directory")
 	fs.StringVar(&sc.Repo, "repo", "", "match repository")
@@ -171,9 +194,11 @@ func reorderArgs(fs *flag.FlagSet, args []string) []string {
 	}
 
 	var flags, positional []string
+	terminated := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
+			terminated = true
 			positional = append(positional, args[i+1:]...)
 			break
 		}
@@ -193,6 +218,9 @@ func reorderArgs(fs *flag.FlagSet, args []string) []string {
 			i++
 		}
 	}
+	if terminated {
+		flags = append(flags, "--")
+	}
 	return append(flags, positional...)
 }
 
@@ -201,12 +229,11 @@ func resolveTool(sc *core.Scope) error {
 		return nil
 	}
 	t := core.Tool(strings.ToLower(*scopeToolPtr))
-	switch t {
-	case core.ToolCopilot, core.ToolClaude, core.ToolOpencode:
+	if core.KnownTool(t) {
 		sc.Tools = []core.Tool{t}
 		return nil
 	}
-	return fmt.Errorf("unknown tool %q (want copilot, claude or opencode)", *scopeToolPtr)
+	return fmt.Errorf("unknown tool %q (want %s)", *scopeToolPtr, core.ToolNames())
 }
 
 func cmdLs(args []string) error {
@@ -292,7 +319,7 @@ func printHeader(sessions []core.Session, sc *core.Scope, hidden int) {
 	}
 
 	var parts []string
-	for _, t := range []core.Tool{core.ToolCopilot, core.ToolClaude, core.ToolOpencode} {
+	for _, t := range core.Tools {
 		if n := counts[t]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%s %d", render.ToolColour(t), n))
 		}
@@ -311,6 +338,7 @@ func printHeader(sessions []core.Session, sc *core.Scope, hidden int) {
 }
 
 func printSession(n int, s core.Session) {
+	warnVersion(s)
 	fmt.Printf("  %s %s  %-9s %-11s %s%s\n",
 		render.Bold(fmt.Sprintf("[%d]", n)),
 		render.ToolColour(s.Tool),
@@ -360,6 +388,7 @@ func cmdShow(args []string) error {
 		}
 	}
 	row("workspace", s.Dir)
+	row("writer version", s.Version)
 	if !s.DirExists() {
 		row("", render.Flags(core.Session{Dir: s.Dir}))
 	}
@@ -488,7 +517,7 @@ func cmdDoctor(args []string) error {
 
 	fmt.Printf("  %s  %s across %d sessions\n",
 		render.Dim("on disk  "), render.Bytes(rep.Footprint), rep.Total)
-	for _, t := range []core.Tool{core.ToolCopilot, core.ToolClaude, core.ToolOpencode} {
+	for _, t := range core.Tools {
 		if n := rep.ByTool[string(t)]; n > 0 {
 			fmt.Printf("             %-10s %4d sessions  %10s store  %10s tracked\n",
 				render.ToolColour(t), n,
@@ -547,12 +576,14 @@ func findOne(idOrPrefix string) (core.Session, error) {
 	case 0:
 		return core.Session{}, fmt.Errorf("no session matches %q", idOrPrefix)
 	case 1:
+		warnVersion(matches[0])
 		return matches[0], nil
 	}
 
 	// An exact id always wins over a shared prefix.
 	for _, m := range matches {
 		if m.ID == idOrPrefix {
+			warnVersion(m)
 			return m, nil
 		}
 	}

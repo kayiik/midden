@@ -21,6 +21,10 @@ import (
 // to prevent, and which went unnoticed because the commands tested always
 // passed a narrow scope.
 func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
+	versionColumn, err := d.sessionVersionColumn()
+	if err != nil {
+		return nil, err
+	}
 	var (
 		where []string
 		args  []any
@@ -65,7 +69,7 @@ func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
 
 	q := `SELECT tool,id,dir,COALESCE(title,''),COALESCE(repo,''),
 	      COALESCE(created,0),COALESCE(updated,0),COALESCE(turns,0),
-	      COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,'')
+	      COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `
 	      FROM sessions`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -90,7 +94,7 @@ func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
 			noise            int
 		)
 		if err := rows.Scan(&tool, &s.ID, &s.Dir, &s.Title, &s.Repo,
-			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath); err != nil {
+			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version); err != nil {
 			return nil, err
 		}
 		s.Tool = core.Tool(tool)
@@ -120,6 +124,10 @@ type SessionSnapshot struct {
 // ones) and its freshness markers from one read-only transaction.
 func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 	var snap SessionSnapshot
+	versionColumn, err := d.sessionVersionColumn()
+	if err != nil {
+		return snap, err
+	}
 	tx, err := d.sql.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return snap, err
@@ -129,7 +137,7 @@ func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 	rows, err := tx.Query(`
 		SELECT tool,id,dir,COALESCE(title,''),COALESCE(repo,''),
 		       COALESCE(created,0),COALESCE(updated,0),COALESCE(turns,0),
-		       COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,'')
+		       COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `
 		FROM sessions ORDER BY updated DESC`)
 	if err != nil {
 		return snap, err
@@ -142,7 +150,7 @@ func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 			noise            int
 		)
 		if err := rows.Scan(&tool, &s.ID, &s.Dir, &s.Title, &s.Repo,
-			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath); err != nil {
+			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version); err != nil {
 			rows.Close()
 			return snap, err
 		}

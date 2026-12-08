@@ -1,7 +1,7 @@
 // Shared, CSP-safe DOM builders. Text always goes through textContent.
 
-export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode" };
-const toolShort = { copilot: "CP", claude: "CC", opencode: "OC" };
+export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode", codex: "Codex CLI" };
+const toolShort = { copilot: "CP", claude: "CC", opencode: "OC", codex: "CX" };
 
 export function el(tag, options = {}, ...children) {
   const element = document.createElement(tag);
@@ -80,8 +80,14 @@ export function loading(text = "Loading...") {
   return el("p", { class: "quiet loading", text, attrs: { role: "status" } });
 }
 
+let fieldHint = 0;
 export function field(label, input, hint = "") {
-  return el("label", { class: "field" }, el("span", { text: label }), input, hint ? el("small", { class: "quiet", text: hint }) : null);
+  // An explicit control name excludes option text and inline help from an
+  // implicit wrapping label's accessible name.
+  if (!input.hasAttribute("aria-label") && !input.hasAttribute("aria-labelledby")) input.setAttribute("aria-label", label);
+  const help = hint ? el("small", { class: "quiet", text: hint, attrs: { id: `field-hint-${++fieldHint}` } }) : null;
+  if (help) input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), help.id].filter(Boolean).join(" "));
+  return el("label", { class: "field" }, el("span", { text: label }), input, help);
 }
 
 export function copyButton(text, label = "Copy") {

@@ -3,6 +3,7 @@ package core
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,7 +15,23 @@ const (
 	ToolCopilot  Tool = "copilot"
 	ToolClaude   Tool = "claude"
 	ToolOpencode Tool = "opencode"
+	ToolCodex    Tool = "codex"
 )
+
+// Tools are the tools Midden reads, in the order it lists them.
+var Tools = []Tool{ToolCopilot, ToolClaude, ToolOpencode, ToolCodex}
+
+// KnownTool reports whether Midden reads t's sessions.
+func KnownTool(t Tool) bool { return slices.Contains(Tools, t) }
+
+// ToolNames names the tools for a message: "copilot, claude, opencode or codex".
+func ToolNames() string {
+	names := make([]string, len(Tools))
+	for i, t := range Tools {
+		names[i] = string(t)
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
 
 // Session is one resumable conversation, normalised across tools.
 type Session struct {
@@ -29,6 +46,12 @@ type Session struct {
 	// Turns is the message/turn count. Bytes is on-disk transcript size.
 	Turns int   `json:"turns"`
 	Bytes int64 `json:"bytes"`
+
+	// Version is the version of the tool that wrote the session, when its
+	// records say; empty when they don't.
+	Version        string `json:"version,omitempty"`
+	VersionStatus  string `json:"version_status,omitempty"`
+	VersionWarning string `json:"version_warning,omitempty"`
 
 	// Live is non-nil when the session is currently open in a running process.
 	Live *Live `json:"live,omitempty"`

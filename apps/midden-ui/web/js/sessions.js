@@ -49,7 +49,7 @@ function filterForm() {
     el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), query),
     button("Find", { type: "submit" }),
     view.query ? button("Clear", { small: true, link: true, onClick: () => { view.query = ""; view.hits = null; load(); } }) : null);
-  return [form, find, el("p", { class: "quiet", text: "Text find covers Copilot CLI and Claude Code transcripts. OpenCode sessions aren't text-searched." })];
+  return [form, find, el("p", { class: "quiet", text: "Text find covers all four tools, including OpenCode. Results are ranked across the sessions scanned; scan limits are reported." })];
 }
 
 function sessionRows(sessions) {
@@ -75,7 +75,7 @@ function sessionRows(sessions) {
 function results() {
   if (view.hits) {
     const hits = view.hits.hits || [];
-    const box = el("div", { class: "hits" }, el("p", { class: "quiet", text: `${hits.length} session${hits.length === 1 ? "" : "s"} matched “${view.query}”. Scanned ${view.hits.scanned}${view.hits.truncated ? ", stopped early" : ""}.` }));
+    const box = el("div", { class: "hits" }, el("p", { class: "quiet", text: `${hits.length} ranked session${hits.length === 1 ? "" : "s"} matched “${view.query}”. Scanned ${view.hits.scanned}${view.hits.truncated ? ", read in part" : ""}${view.hits.skipped ? `; ${view.hits.skipped} not opened` : ""}${view.hits.omitted ? `; ${view.hits.omitted} additional matches omitted` : ""}.` }));
     if (!hits.length) box.append(emptyState("No matches", "Try other words or a wider time range."));
     for (const hit of hits) {
       const session = hit.session;
@@ -104,8 +104,9 @@ function detailPanel() {
   if (detail.error) return el("aside", { class: "stack detail" }, errorBox(detail.error));
   const session = detail.session;
   if (!session) return el("aside", { class: "stack detail" }, loading("Loading session..."));
-  const facts = el("dl", { class: "facts" },
+	  const facts = el("dl", { class: "facts" },
     el("dt", { text: "Tool" }), el("dd", { text: toolNames[session.tool] || session.tool }, session.live ? el("span", { class: "live" }) : null, session.live ? " live" : ""),
+    el("dt", { text: "Writer version" }), el("dd", { text: session.version || "not recorded" }),
     el("dt", { text: "Session" }), el("dd", { class: "mono" }, session.id, " ", copyButton(session.id)),
     el("dt", { text: "Workspace" }), el("dd", { class: "mono", text: session.dir || "not recorded" }),
     session.repo ? el("dt", { text: "Repository" }) : null, session.repo ? el("dd", { class: "mono", text: session.repo }) : null,
@@ -144,6 +145,7 @@ function detailPanel() {
   }
   return el("aside", { class: "stack detail" },
     el("div", { class: "card" }, el("h2", { text: session.title || "Untitled session" }), facts,
+      session.version_warning ? el("p", { class: "setup-notice", text: session.version_warning, attrs: { role: "note" } }) : null,
       el("div", { class: "row" }, open, resume), ask, detail.message ? el("p", { class: "quiet", text: detail.message, attrs: { role: "status" } }) : null),
     usageCard, briefCard);
 }
@@ -193,6 +195,8 @@ async function runFind() {
   const params = new URLSearchParams({ q: view.query, limit: "15" });
   if (view.filters.tool) params.set("tool", view.filters.tool);
   if (view.filters.days !== "0") params.set("days", view.filters.days);
+  if (view.filters.workspace) params.set("workspace", view.filters.workspace);
+  if (view.filters.all) params.set("all", "1");
   try {
     const hits = await ctx.api(`/api/core/find?${params}`);
     if (request !== view.request) return;
@@ -227,7 +231,7 @@ function render() {
   root.replaceChildren(banner() || "",
     el("div", { class: "grid2" },
       el("div", {}, el("div", { class: "view-heading" }, el("h1", { text: "Sessions" }),
-        el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code and OpenCode on this computer. Read-only." })),
+        el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code, OpenCode and Codex CLI on this computer. Read-only." })),
         ...filterForm(), results()),
       detailPanel()));
 }

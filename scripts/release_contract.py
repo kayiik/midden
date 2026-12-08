@@ -9,7 +9,7 @@ import urllib.request
 import zipfile
 
 
-BUNDLE_SUFFIXES = {".md", ".py", ".json", ".yaml", ".yml", ".css", ".svg", ".png", ".lua"}
+BUNDLE_SUFFIXES = {".md", ".py", ".mjs", ".json", ".yaml", ".yml", ".css", ".svg", ".png", ".lua"}
 TARGETS = ("windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64")
 PRODUCTS = ("core", "bundle", "app")
 INSTALLERS = ("install.ps1", "install.sh")
@@ -20,6 +20,9 @@ COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SKILL_FOLDERS = {
     "investigation": "midden-investigation", "article": "midden-article",
     "presentation": "midden-presentation", "long-form": "midden-long-form",
+    "short-form": "midden-short-form", "report": "midden-report",
+    "lessons": "midden-lessons", "teaching": "midden-teaching",
+    "media": "midden-media",
     "midden-shared": "midden-shared",
 }
 # The app mode fetches Pandoc from its own release; Midden does not redistribute it.

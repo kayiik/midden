@@ -32,6 +32,46 @@ type Finding struct {
 	Count int    `json:"count"`
 }
 
+// Location identifies a credential candidate without retaining its value.
+// Offsets refer to the original text, before any replacement.
+type Location struct {
+	Rule        string `json:"rule"`
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	Placeholder string `json:"placeholder"`
+}
+
+func Locations(text string) []Location {
+	result := []Location{}
+	for _, rule := range rules {
+		for _, match := range rule.Pattern.FindAllStringSubmatchIndex(text, 200) {
+			if len(result) >= 200 {
+				return result
+			}
+			group := rule.Group * 2
+			if group+1 >= len(match) || match[group] < 0 {
+				continue
+			}
+			start, end := match[group], match[group+1]
+			if placeholderPattern.MatchString(text[start:end]) {
+				continue
+			}
+			overlaps := false
+			for _, previous := range result {
+				if start < previous.End && end > previous.Start {
+					overlaps = true
+					break
+				}
+			}
+			if !overlaps {
+				result = append(result, Location{rule.Name, start, end, rule.Placeholder})
+			}
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Start < result[j].Start })
+	return result
+}
+
 // Result is the outcome of redacting a text.
 type Result struct {
 	Text     string    `json:"text"`

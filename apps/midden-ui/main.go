@@ -116,7 +116,7 @@ func runArgs(args []string, output io.Writer) error {
 		return fmt.Errorf("not a Midden core executable")
 	}
 	opts.SourceEnv = map[string]string{}
-	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB"} {
+	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
 		if value := os.Getenv(key); value != "" {
 			opts.SourceEnv[key] = value
 		}

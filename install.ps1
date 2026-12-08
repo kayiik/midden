@@ -31,7 +31,8 @@ Windows publisher warnings. Checksums prove integrity, not authenticity.
 app (the default): Core, the skills and the App. core: Core only. bundle: Core,
 and the skills in the harness folders named by -Harness.
 .PARAMETER Harness
-copilot, claude or agents; one or more. Required with -Mode bundle. With
+copilot, claude, codex or agents; one or more. codex is an alias of agents.
+Required with -Mode bundle. With
 -Uninstall, removes only those copies of the skills.
 .PARAMETER Project
 Copies the skills into this project's harness folder instead of the person's.
@@ -105,7 +106,8 @@ param(
     $startName = 'Midden.lnk'
     $pandocPrefix = 'https://github.com/jgm/pandoc/releases/download/'
     $products = @('core', 'bundle', 'app')
-    $skillFolders = @('midden-investigation', 'midden-article', 'midden-presentation', 'midden-long-form', 'midden-shared')
+    $requiredSkillFolders = @('midden-investigation', 'midden-article', 'midden-presentation', 'midden-long-form', 'midden-shared')
+    $skillFolders = @($requiredSkillFolders) + @('midden-short-form', 'midden-report', 'midden-lessons', 'midden-teaching', 'midden-media')
     $userSkillDirs = @{ copilot = '.copilot\skills'; claude = '.claude\skills'; agents = '.agents\skills' }
     $projectSkillDirs = @{ copilot = '.github\skills'; claude = '.claude\skills'; agents = '.agents\skills' }
     $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
@@ -589,7 +591,7 @@ public static class MiddenEnvironmentNotification {
                 }
             }
             'bundle' {
-                foreach ($folder in $skillFolders) {
+                foreach ($folder in $requiredSkillFolders) {
                     $required = if ($folder -eq 'midden-shared') { 'sources.md' } else { 'SKILL.md' }
                     if ("skills/$folder/$required" -cnotin $names) { throw "Missing skill file: skills/$folder/$required" }
                 }
@@ -597,6 +599,14 @@ public static class MiddenEnvironmentNotification {
                     $parts = $name.Split('/')
                     if ($parts.Count -lt 3 -or $parts[0] -cne 'skills' -or $parts[1] -cnotin $skillFolders) {
                         throw "Unsupported bundle file: $name"
+                    }
+                    if ($parts[1] -cnotin $requiredSkillFolders) {
+                        if ("skills/$($parts[1])/SKILL.md" -cnotin $names -or 'skills/midden-shared/creation.md' -cnotin $names) {
+                            throw 'New outcome skills require their SKILL.md and shared creation guidance'
+                        }
+                    }
+                    if ($parts[1] -ceq 'midden-media' -and 'skills/midden-shared/media.md' -cnotin $names) {
+                        throw 'Media skills require their shared media contract'
                     }
                 }
             }
@@ -1194,13 +1204,16 @@ public static class MiddenEnvironmentNotification {
             throw 'Upgrade, Verify and Uninstall are mutually exclusive'
         }
         $operation = if ($Options.Verify) { 'verify' } elseif ($Options.Uninstall) { 'uninstall' } elseif ($Options.Upgrade) { 'upgrade' } else { 'install' }
-        $harnesses = @($Options.Harness | ForEach-Object { "$_".Split(',') } | ForEach-Object { $_.Trim() } |
+        $harnesses = @($Options.Harness | ForEach-Object { "$_".Split(',') } | ForEach-Object {
+            $name = $_.Trim()
+            if ($name -ceq 'codex') { 'agents' } else { $name }
+        } |
             Where-Object { $_ } | Select-Object -Unique)
         foreach ($name in $harnesses) {
-            if ($name -cnotin @('copilot', 'claude', 'agents')) { throw "Unknown harness '$name'; use copilot, claude or agents" }
+            if ($name -cnotin @('copilot', 'claude', 'agents')) { throw "Unknown harness '$name'; use copilot, claude, codex or agents" }
         }
         if ($operation -in @('install', 'upgrade')) {
-            if ($Options.Mode -eq 'bundle' -and -not $harnesses.Count) { throw '-Mode bundle needs -Harness copilot, claude or agents' }
+            if ($Options.Mode -eq 'bundle' -and -not $harnesses.Count) { throw '-Mode bundle needs -Harness copilot, claude, codex or agents' }
             if ($harnesses.Count -and $Options.Mode -ne 'bundle') { throw '-Harness goes with -Mode bundle' }
         } elseif ($operation -eq 'verify' -and ($harnesses.Count -or $Options.Project)) {
             throw '-Verify checks the whole installation; leave out -Harness and -Project'
@@ -1225,8 +1238,8 @@ public static class MiddenEnvironmentNotification {
         if ($distribution -and -not [IO.Directory]::Exists($distribution)) { throw 'DistributionDir must be a local directory' }
         $protectedPaths = @($installRoot, (Join-Path $homePath '.midden'),
             (Join-Path $homePath 'AppData\Local\Midden'), (Join-Path $localAppData 'Midden'),
-            (Join-Path $homePath '.copilot'), (Join-Path $homePath '.claude'), (Join-Path $homePath '.local\share\opencode'))
-        foreach ($variable in @('MIDDEN_HOME', 'COMPA_HOME', 'MIDDEN_CLAUDE_ROOT', 'MIDDEN_COPILOT_ROOT', 'MIDDEN_OPENCODE_DB')) {
+            (Join-Path $homePath '.copilot'), (Join-Path $homePath '.claude'), (Join-Path $homePath '.codex'), (Join-Path $homePath '.local\share\opencode'))
+        foreach ($variable in @('MIDDEN_HOME', 'COMPA_HOME', 'MIDDEN_CLAUDE_ROOT', 'MIDDEN_COPILOT_ROOT', 'MIDDEN_CODEX_ROOT', 'MIDDEN_OPENCODE_DB')) {
             $value = [Environment]::GetEnvironmentVariable($variable)
             if ($value) { $protectedPaths += Get-SafePath $value }
         }

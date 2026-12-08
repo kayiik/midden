@@ -6,7 +6,7 @@
 |---|---|
 | `cmd/midden/`, `internal/` | Core, the `midden` command (root Go module `github.com/kayiik/midden`). |
 | `apps/midden-ui/` | The App, a separate Go module. `web/` is the browser UI (plain ES modules, embedded in the binary); `webtest/` tests it with Playwright against a mock server. |
-| `bundles/` | The skills: `investigation`, `article`, `presentation`, `long-form` and `midden-shared`, installed as `midden-*`. |
+| `bundles/` | Nine shared skills plus `midden-shared`, installed using `SKILL_FOLDERS` in the release contract. |
 | `install.ps1`, `install.sh` | The installers. |
 | `scripts/` | Release tooling: `release_contract.py` (targets, pins, manifest and notices), `build-release.py`, `verify-release.py`, `smoke-bootstrap.py`, `fetch-compa.py`, `stage-site.py`. |
 | `tests/` | `release/` (release tooling), `bootstrap/` (installers), `bundles/` (rendering and HTML inspection). |
@@ -25,6 +25,12 @@
   `python -m playwright install --with-deps chromium --only-shell`.
 - **Pandoc** 3.1 or later, for the bundle tests.
 - **Git** on PATH.
+
+Core and the App backend are Go; the embedded browser frontend is JavaScript.
+Python is development/release tooling: it runs the installer contracts and
+Playwright fixtures and coordinates builds. An installed Core or App does not
+need Python. The synthetic Python HTTP server in browser tests stands in for
+the App API; Go integration tests exercise the actual backend and pinned kernel.
 
 Set `GOWORK=off` when you work in `apps/midden-ui`, as CI and the scripts
 do. All Go modules come from the public Go proxy.
@@ -52,6 +58,22 @@ keeps the downloaded Compa archives between runs.
 
 ## Test
 
+During a feature, use its named check rather than the complete release matrix:
+
+```text
+python -B scripts/check-local.py feature codex-host --out ABSOLUTE_NEW_REPORT
+python -B scripts/check-local.py feature studio --kernel PINNED_KERNEL --out ABSOLUTE_NEW_REPORT
+python -B scripts/check-local.py suites --kernel PINNED_KERNEL --out ABSOLUTE_NEW_REPORT
+```
+
+`suites` runs native Go/backend, tooling/skill, MCP and Chromium checks. `matrix`
+adds the complete installer, four-host setup, Linux, Firefox/WebKit, local-media
+and six-target build coverage. `full` includes both, then packaging/E2E and an
+explicitly configured live round. The safe default is `--jobs 1`; select two to
+four independent check workers when the machine has CPU/memory headroom.
+Docker-backed checks share one resource slot even with more workers.
+Packaging/live/E2E stages retain their dependency order.
+
 | Suite | Command |
 |---|---|
 | Core | `go test ./... -count=1` and `go vet ./...` |
@@ -66,6 +88,15 @@ keeps the downloaded Compa archives between runs.
 The installer tests use synthetic releases and isolated profiles. The test
 suites need no network; the build scripts download Compa, and
 `smoke-bootstrap.py` downloads Pandoc.
+
+The local runner builds one hash-bound Core test executable for its consumers.
+Plain `go test` and standalone Python test commands can still build their own.
+Python checks through the runner retain per-test and shared-fixture timings;
+Go logs retain package/test timing detail. Browser cases share a browser process
+but keep a fresh context, mock server and state for every case. The fast Codex
+host check exercises alias normalisation with this OS's native installer. The
+full upgrade/removal lifecycle in both PowerShell versions, and native Unix
+installer coverage in Linux, remain in `matrix`/`full`.
 
 [Testing](testing.md) says what each kind of test is for and when the slow
 runs are needed.
@@ -134,8 +165,10 @@ it into `main`, then run `gh workflow run pages.yml`.
   kernel (`MIDDEN_TEST_KERNEL`) and a release dry run. The App's tests read
   the version they expect from `COMPA_VERSION`. Keep the App's `llmgw-core`
   at the version that `compa-kernel` is built with (`go version -m`), so a
-  connection Midden checks behaves as the kernel's does. Compa is not a Go
-  dependency, so `go.mod` doesn't change for Compa itself.
+  connection Midden checks behaves as the kernel's does. The App also imports
+  Compa 0.0.3's lightweight scheduler package so store updates use the same
+  validation and cross-process lock as the gateway; its SDK pin must match
+  the shipped kernel. That SDK requires Go 1.26.9.
 - **Pandoc:** `PANDOC_VERSION` and the archives in `release_contract.py`,
   with `tests/release/test_manifest.py` and the installer test fixtures.
 
@@ -151,3 +184,12 @@ including the modules inside `compa-kernel`; none are committed. See
 - Never commit real session data; tests use synthetic sessions.
 - A new skill folder needs changes in `release_contract.py`, both
   installers and the installer tests.
+
+## Local readiness and distribution preparation
+
+Use `scripts/check-local.py feature NAME --out ABSOLUTE_NEW_DIR` during a
+slice, and the separate `suites`, `e2e`, `live` and `full` stages at the end.
+Required missing tools, unexecuted cases and dirty-source packaging remain
+blocked. See [testing plan](testing-plan.md) and [distribution preparation](distribution.md).
+Signing hooks, package-definition generation and local checking do not publish
+anything or authorise main merges/tags.

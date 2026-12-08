@@ -37,6 +37,8 @@ SKILL_NAMES = (
     "midden-shared/html-inspection.md", "midden-shared/LICENSE", "midden-presentation/SKILL.md",
     "midden-presentation/templates/slides.css", "midden-presentation/templates/html.yaml",
     "midden-presentation/templates/explicit-slides.lua",
+    "midden-short-form/SKILL.md", "midden-report/SKILL.md",
+    "midden-lessons/SKILL.md", "midden-teaching/SKILL.md", "midden-media/SKILL.md", "midden-shared/creation.md", "midden-shared/media.md",
 )
 PANDOC_RELEASE = "https://github.com/jgm/pandoc/releases/download/3.12/"
 
@@ -369,6 +371,31 @@ exec cat "$MIDDEN_TEST_DIST/${url##*/}"
         self.assertEqual(list(project_skills.iterdir()), [])
         self.assert_absent(self.install)
         self.assertFalse(self.log.read_text().count("forbidden"), "Python, Node, Go or jq were used")
+
+    def test_codex_alias_normalizes_one_installation(self):
+        # Fast feature check; upgrade, project and removal coverage stays below.
+        self.run_installer("--mode", "bundle", "--harness", "codex,agents", "--no-path")
+        self.assertEqual(self.files(self.home / ".agents" / "skills"), set(self.skills))
+        places = [row for row in self.records() if row[0] == "place" and row[2] == "skills"]
+        self.assertEqual([(row[3], row[4]) for row in places], [("agents", "user")])
+        self.assertFalse((self.home / ".codex").exists())
+
+    def test_codex_alias_uses_one_agents_receipt_for_install_upgrade_and_removal(self):
+        self.run_installer("--mode", "bundle", "--harness", "codex,agents", "--no-path")
+        user = self.home / ".agents" / "skills"
+        self.assertEqual(self.files(user), set(self.skills))
+        places = [r for r in self.records() if r[0] == "place" and r[2] == "skills"]
+        self.assertEqual([(r[3], r[4]) for r in places], [("agents", "user")])
+        self.assertFalse((self.home / ".codex").exists())
+        self.run_installer("--mode", "bundle", "--harness", "agents", "--harness", "codex", "--project", unix_path(self.project), "--no-path")
+        places = [r for r in self.records() if r[0] == "place" and r[2] == "skills"]
+        self.assertEqual(len(places), 2)
+        self.run_installer("--upgrade", "--no-path", "--no-launch")
+        self.run_installer("--verify", local=False)
+        self.run_installer("--uninstall", "--harness", "codex", local=False)
+        self.assertFalse((user / "midden-article").exists())
+        self.assertTrue((self.project / ".agents" / "skills" / "midden-article").exists())
+        self.run_installer("--uninstall", local=False)
 
     def test_products_add_up_and_a_newer_release_needs_upgrade(self):
         self.run_installer("--mode", "core", "--no-path")
