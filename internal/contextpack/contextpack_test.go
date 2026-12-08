@@ -73,4 +73,10 @@ func TestContextPackBudgetPrivacyAndEvalDelta(t *testing.T) {
 	if !delta.Measurable || delta.SavedTokens <= 0 {
 		t.Fatalf("context pack eval had no measurable delta: %+v", delta)
 	}
+	for _, rec := range manifest.Records {
+		prefix := rec.SourceTool + ":" + rec.SourceSession + ":"
+		if strings.HasPrefix(rec.ID, prefix+prefix) {
+			t.Fatalf("context pack record id doubled tool:session prefix: %s", rec.ID)
+		}
+	}
 }

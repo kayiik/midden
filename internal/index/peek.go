@@ -24,7 +24,7 @@ func (d *DB) PeekCache() (map[string]adapter.PeekEntry, error) {
 	rows, err := d.sql.Query(`
 		SELECT transcript, COALESCE(dir,''), COALESCE(title,''),
 		       COALESCE(created,0), COALESCE(bytes,0),
-		       COALESCE(updated,0), COALESCE(noise,0), ` + versionColumn + `
+		       COALESCE(updated,0), COALESCE(turns,0), COALESCE(noise,0), ` + versionColumn + `
 		FROM sessions
 		WHERE COALESCE(transcript,'') != '' AND COALESCE(dir,'') != ''`)
 	if err != nil {
@@ -38,14 +38,15 @@ func (d *DB) PeekCache() (map[string]adapter.PeekEntry, error) {
 			path, dir, title, version string
 			created, bytes            int64
 			updated                   int64
-			noise                     int
+			turns, noise              int
 		)
-		if err := rows.Scan(&path, &dir, &title, &created, &bytes, &updated, &noise, &version); err != nil {
+		if err := rows.Scan(&path, &dir, &title, &created, &bytes, &updated, &turns, &noise, &version); err != nil {
 			return nil, err
 		}
 		e := adapter.PeekEntry{
 			Cwd:     dir,
 			Title:   title,
+			Turns:   turns,
 			Noise:   noise == 1,
 			Size:    bytes,
 			ModUnix: updated,
