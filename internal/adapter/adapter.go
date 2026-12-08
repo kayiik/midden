@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/kayiik/midden/internal/core"
+	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
 
 // Roots names the source-store locations explicitly, so a caller can supply
@@ -22,9 +23,11 @@ import (
 // human-facing CLI has always done. Each field is independent: supplying one
 // root does not change how the others resolve.
 type Roots struct {
-	// Copilot and Claude are store ROOT DIRECTORIES (~/.copilot, ~/.claude).
+	// Copilot, Claude and Codex are store ROOT DIRECTORIES (~/.copilot,
+	// ~/.claude, ~/.codex).
 	Copilot string
 	Claude  string
+	Codex   string
 	// Opencode is the DATABASE FILE, not a directory, because that is what
 	// the adapter opens.
 	Opencode string
@@ -36,38 +39,45 @@ type Roots struct {
 // AllWithRoots returns every adapter, using explicit roots where supplied and
 // falling back to user-profile resolution where not.
 func AllWithRoots(r Roots) []core.Adapter {
-	if r.Strict {
-		var out []core.Adapter
-		if r.Copilot != "" {
-			c := NewCopilot()
-			c.Root = r.Copilot
-			out = append(out, c)
+	config := map[string]string{
+		"copilot":  r.Copilot,
+		"claude":   r.Claude,
+		"opencode": r.Opencode,
+		"codex":    r.Codex,
+		"strict":   fmt.Sprintf("%t", r.Strict),
+	}
+	var out []core.Adapter
+	for _, source := range middenplugin.All() {
+		if r.Strict {
+			switch source.Tool() {
+			case core.ToolCopilot:
+				if r.Copilot == "" {
+					continue
+				}
+			case core.ToolClaude:
+				if r.Claude == "" {
+					continue
+				}
+			case core.ToolOpencode:
+				if r.Opencode == "" {
+					continue
+				}
+			case core.ToolCodex:
+				if r.Codex == "" {
+					continue
+				}
+			default:
+				config[string(source.Tool())] = ""
+			}
 		}
-		if r.Claude != "" {
-			c := NewClaude()
-			c.Root = r.Claude
-			out = append(out, c)
+		if source.Provider() == nil {
+			continue
 		}
-		if r.Opencode != "" {
-			o := NewOpencode()
-			o.DB = r.Opencode
-			out = append(out, o)
+		if a := source.Provider().New(config); a != nil {
+			out = append(out, a)
 		}
-		return out
 	}
-	copilot := NewCopilot()
-	if r.Copilot != "" {
-		copilot.Root = r.Copilot
-	}
-	claude := NewClaude()
-	if r.Claude != "" {
-		claude.Root = r.Claude
-	}
-	opencode := NewOpencode()
-	if r.Opencode != "" {
-		opencode.DB = r.Opencode
-	}
-	return []core.Adapter{copilot, claude, opencode}
+	return out
 }
 
 // FindWithRoots resolves one adapter using explicit roots.
@@ -135,7 +145,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			return nil, []error{fmt.Errorf("invalid exact session key %q", key)}
 		}
 		tool := core.Tool(parts[0])
-		if tool != core.ToolCopilot && tool != core.ToolClaude && tool != core.ToolOpencode {
+		if !core.KnownTool(tool) {
 			return nil, []error{fmt.Errorf("unknown session tool %q", parts[0])}
 		}
 		if wanted[tool] == nil {
@@ -193,6 +203,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			}
 		}
 	}
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out, errs
 }
@@ -292,6 +303,7 @@ func collectFrom(sc core.Scope, adapters []core.Adapter) ([]core.Session, Collec
 	}
 	reportProgress("")
 
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 
 	if sc.Limit > 0 && len(out) > sc.Limit {

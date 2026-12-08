@@ -2,13 +2,20 @@ import sessionsView from "/js/sessions.js";
 import evidenceView from "/js/evidence.js";
 import sourcesView from "/js/sources.js";
 import modelsView from "/js/models.js";
+import studioView from "/js/studio.js";
+import projectView from "/js/project.js";
+import usageView from "/js/usage.js";
+import capabilitiesView from "/js/capabilities.js";
+import jobsView from "/js/jobs.js";
+import { revisionPanel } from "/js/revisions.js";
 import { quoteCheck } from "/js/quote.js";
 import { markdown, renderMarkdown } from "/js/markdown.js";
 
 const $ = id => document.getElementById(id);
-const ROUTES = ["sessions", "evidence", "sources", "files", "assistant", "models"];
+const ROUTES = ["studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models"];
 const NAV = { evidence: "sessions" };
-const views = { sessions: sessionsView, evidence: evidenceView, sources: sourcesView, models: modelsView };
+const views = { studio: studioView, project: projectView, usage: usageView, capabilities: capabilitiesView, jobs: jobsView,
+  sessions: sessionsView, evidence: evidenceView, sources: sourcesView, models: modelsView };
 const route = { name: "", params: [] };
 const listeners = new Map();
 const bus = {
@@ -19,9 +26,9 @@ const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map
   completed: new Set(), seq: 0, revision: 0, connected: false, sending: false, creating: false,
   canceling: false, interrupted: false, source: null, selectedFile: null, fileRequest: 0, filesRequest: 0, statusRequest: 0,
   workspaceId: "", scope: 0, booting: true, selectionMade: false, modelConfigured: false, modelSetupError: "", drafts: new Map(), visiblePermission: null,
-  status: null, context: [], contextOpen: false, stopped: false, fileSource: false };
+  questionInView: null, status: null, context: [], contexts: new Map(), contextOpen: false, focusComposer: false, stopped: false, fileSource: false };
 const entry = (id = state.current) => {
-  if (!state.cache.has(id)) state.cache.set(id, { messages: [], outcomes: [], activity: [], live: null, loaded: false, loading: false, request: 0 });
+  if (!state.cache.has(id)) state.cache.set(id, { messages: [], outcomes: [], activity: [], questions: [], live: null, loaded: false, loading: false, request: 0 });
   return state.cache.get(id);
 };
 function node(tag, className = "", text = "") {
@@ -109,8 +116,9 @@ function bindWorkspace(id) {
   state.source?.close(); state.source = null; state.connected = false; state.interrupted = false;
   state.current = null; state.cache = new Map(); state.sessions = []; state.files = [];
   state.active = null; state.completed.clear(); state.seq = 0; state.revision++;
-  state.sending = false; state.creating = false; state.canceling = false; state.visiblePermission = null;
-  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.context = []; renderContext();
+  state.sending = false; state.creating = false; state.canceling = false; state.visiblePermission = null; state.questionInView = null;
+  state.focusComposer = false;
+  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.contexts = new Map(); state.context = []; renderContext();
   $("previewDialog").close(); $("fileFrame").removeAttribute("src");
   $("filePreview").hidden = true; $("fileEmpty").hidden = false; clearError("notice");
   $("message").value = draft(null).text;
@@ -140,6 +148,8 @@ const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(val
 const size = value => Number.isFinite(value) ? (value < 1024 ? `${value} B` : value < 1048576 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1048576).toFixed(1)} MB`) : "Size not reported";
 const args = value => typeof value === "string" ? value : JSON.stringify(value ?? {}, null, 2);
 const pending = item => item.activity.filter(event => event.type === "permission" && !event.result);
+// The assistant's questions that still wait for the person's answer.
+const asking = item => item.questions.filter(card => !card.result);
 function active(raw, sessionId) {
   const turnId = typeof raw === "string" ? raw : raw?.turnId || raw?.id;
   return turnId && !state.completed.has(turnId) ? { turnId, sessionId: raw?.sessionId || sessionId } : null;
@@ -152,7 +162,8 @@ function controls() {
   $("newSession").disabled = !state.csrf || state.booting || !state.modelConfigured || state.creating || state.sending;
   $("stop").hidden = !state.active;
   $("stop").disabled = state.canceling || !state.csrf;
-  $("turnStatus").textContent = state.active ? (state.canceling ? "Stopping..." : pending(entry(state.active.sessionId)).length ? "Permission needed" :
+  $("turnStatus").textContent = state.active ? (state.canceling ? "Stopping..." : asking(entry(state.active.sessionId)).length ? "Your answer needed" :
+    pending(entry(state.active.sessionId)).length ? "Permission needed" :
     state.active.sessionId && state.active.sessionId !== state.current ? "Running in another conversation" : "Working...") :
     state.booting ? "Loading workspace..." : state.creating ? "Creating conversation..." : state.sending ? "Starting turn..." : item.loading ? "Loading conversation..." : item.error ? "Conversation unavailable" : state.modelSetupError ? "Model setup needed" : !state.modelConfigured ? "Set up model to send" : state.csrf ? "Ready" : "Midden not loaded";
   if (state.interrupted) $("turnStatus").textContent = state.source?.readyState === EventSource.CLOSED ? "Live updates stopped. Reload Midden to reconnect." :
@@ -163,6 +174,8 @@ function controls() {
   $("quitApp").disabled = !state.csrf;
   $("setupModel").hidden = !state.csrf || state.modelConfigured;
   document.body.classList.toggle("has-permissions", pending(item).length > 0);
+  document.body.classList.toggle("has-questions", asking(item).length > 0);
+  for (const card of item.questions) updateQuestionCard(card);
   renderDraftStatus();
 }
 function renderModel(model) {
@@ -204,8 +217,9 @@ async function loadStatus() {
     state.active = next;
     for (const item of state.cache.values()) {
       pending(item).filter(event => event.turnId !== next?.turnId).forEach(event => { event.result = "No longer pending"; });
+      asking(item).filter(card => card.turnId !== next?.turnId).forEach(card => { card.result = QUESTION_OUTCOMES.ended; });
     }
-    renderActivity(); renderSessions();
+    renderActivity(); renderQuestions(); renderSessions();
   }
   controls();
   bus.emit("status", data);
@@ -216,9 +230,9 @@ function renderSessions() {
   $("sessionCount").textContent = state.sessions.length ? String(state.sessions.length) : "";
   $("sessionList").replaceChildren(...state.sessions.map(session => {
     const button = node("button"); button.type = "button"; button.dataset.session = session.id; button.setAttribute("aria-current", String(session.id === state.current));
-    const needs = pending(entry(session.id)).length;
+    const needs = pending(entry(session.id)).length, asked = asking(entry(session.id)).length;
     button.append(node("strong", "", session.title || "Untitled conversation"),
-      node("small", "", needs ? `${needs} permission decision${needs === 1 ? "" : "s"} needed` : date(session.updated)));
+      node("small", "", asked ? "Midden asks you a question" : needs ? `${needs} permission decision${needs === 1 ? "" : "s"} needed` : date(session.updated)));
     button.addEventListener("click", () => run(async () => { await choose(session.id); if (state.current === session.id) $("message").focus(); }));
     return button;
   }));
@@ -292,6 +306,7 @@ function renderChat() {
   $("sessionLoading").hidden = item.loaded || (!item.loading && !item.error);
   $("sessionLoading").textContent = item.error || "Loading conversation...";
   renderLive();
+  renderQuestions();
   if (!hasMessages) $("chatScroll").scrollTop = 0;
   else if (pinned) scrollBottom();
   controls();
@@ -310,6 +325,13 @@ async function loadSession(id) {
     outcomes.filter(outcome => outcome.status !== "running").forEach(outcome => state.completed.add(outcome.turnId));
     if (state.active && state.completed.has(state.active.turnId)) { state.active = null; state.canceling = false; }
     if (data.activeTurn && revision === state.revision) state.active = active(data.activeTurn, id);
+    // Questions Midden reports waiting join those the page has; a question
+    // asked while this request ran is not lost. A card goes once its turn has
+    // ended, since the turn's reply keeps what was asked and answered.
+    for (const raw of data.questions === undefined ? [] : list(data, "questions")) {
+      if (!item.questions.some(card => card.questionId === raw?.questionId)) item.questions.push(questionCard(raw, id));
+    }
+    item.questions = item.questions.filter(card => !state.completed.has(card.turnId) && (!card.result || card.turnId === state.active?.turnId));
   } catch (reason) {
     if (scope !== state.scope) return;
     if (version === item.request) item.error = reason.message;
@@ -322,15 +344,17 @@ async function loadSession(id) {
   }
 }
 async function choose(id, load = true) {
+  if (state.current === null || state.sessions.some(session => session.id === state.current)) state.contexts.set(state.current, state.context);
   state.current = id; state.selectionMade = true; state.visiblePermission = null;
+  state.context = state.contexts.get(id) || []; renderContext();
   if (route.name === "assistant") history.replaceState(null, "", id === null ? "#/assistant" : `#/assistant/${encodeURIComponent(id)}`);
   $("message").value = draft(id).text;
   renderSessions(); renderChat(); renderActivity();
   if (load && id !== null) await loadSession(id);
 }
-async function createSession() {
+async function createSession(title = "") {
   const scope = state.scope;
-  const data = await api("/api/sessions", "POST", {});
+  const data = await api("/api/sessions", "POST", title ? { title } : {});
   if (scope !== state.scope) return null;
   if (!data?.id) throw new Error("Midden did not return a conversation ID.");
   if (!state.sessions.some(session => session.id === data.id)) state.sessions.unshift(data);
@@ -349,6 +373,7 @@ async function newSession() {
 async function forgetSession(id) {
   state.sessions = state.sessions.filter(session => session.id !== id);
   state.cache.delete(id);
+  state.contexts.delete(id);
   const record = draft(id); setDraft(record, ""); state.drafts.delete(record.key);
   if (state.current === id) await choose(state.sessions[0]?.id ?? null);
   else renderSessions();
@@ -379,6 +404,7 @@ function contextBlock() {
   return ["Context selected in Midden:", ...state.context.map(chip => `- ${chip.text}`)].join("\n");
 }
 function renderContext() {
+  state.contexts.set(state.current, state.context);
   const chips = $("contextChips");
   chips.replaceChildren(...state.context.map((chip, index) => {
     const element = node("span", "chip ok"), remove = node("button", "chip-remove", "✕");
@@ -400,7 +426,7 @@ function addContext(chip) {
 }
 async function send() {
   if ($("send").disabled) return;
-  const typed = $("message").value, block = contextBlock(), scope = state.scope, workspace = state.workspaceId;
+  const typed = $("message").value, block = contextBlock(), sentContext = [...state.context], scope = state.scope, workspace = state.workspaceId;
   const text = block ? `${typed}\n\n${block}` : typed;
   const sourceDraft = state.current === null ? draft(null, workspace) : null;
   state.sending = true; controls(); clearError("notice");
@@ -411,6 +437,7 @@ async function send() {
       if (scope !== state.scope) return;
       const moved = draft(id, workspace); setDraft(moved, typed);
       if (!moved.dirty) clearMatchingDraft(draft(null, workspace), typed);
+      state.contexts.set(id, state.context); state.context = []; renderContext();
       await choose(id, false);
     }
     const item = entry(id), before = item.messages.length, savedDraft = draft(id, workspace);
@@ -419,7 +446,11 @@ async function send() {
     clearMatchingDraft(savedDraft, typed);
     if (sourceDraft) clearMatchingDraft(sourceDraft, typed);
     if (scope !== state.scope) return;
-    if (block) { state.context = []; state.contextOpen = false; renderContext(); }
+    if (block) {
+      const remaining = (state.contexts.get(id) || []).filter(chip => !sentContext.includes(chip));
+      state.contexts.set(id, remaining);
+      if (state.current === id) { state.context = remaining; state.contextOpen = false; renderContext(); }
+    }
     // SSE may finish the turn and refresh history before the HTTP acknowledgement.
     if (!item.messages.slice(before).some(record => record.role === "user" && record.content === text)) item.messages.push({ role: "user", content: text });
     if (item.live?.turnId !== data.turnId) item.live = null;
@@ -541,6 +572,112 @@ async function decide(event, allow) {
     if (event.sessionId === state.current) ($("activityList").querySelector("button:not(:disabled)") || $("message")).focus();
   }
 }
+// Questions the assistant asks with choices. A card is built once and then
+// updated, so what the person chose and typed survives every render.
+const QUESTION_OUTCOMES = { answered: "Answered.", cancelled: "You cancelled the question.",
+  expired: "Not answered in time; the assistant went on without it.", ended: "No longer waiting: the turn ended." };
+function questionCard(raw, sessionId) {
+  if (typeof raw?.questionId !== "string" || !raw.questionId || !Array.isArray(raw.questions) || !raw.questions.length ||
+      raw.questions.some(question => typeof question?.question !== "string" || !Array.isArray(question.options))) {
+    throw new Error("Midden returned an invalid question.");
+  }
+  return { questionId: raw.questionId, turnId: raw.turnId, sessionId, expiresAt: raw.expiresAt || "", questions: raw.questions,
+    drafts: raw.questions.map(() => ({ selected: [], text: "" })), busy: false, error: "", result: "", element: null, parts: null };
+}
+const answered = card => card.drafts.every(draft => draft.selected.length || draft.text.trim());
+function questionElement(card) {
+  const prefix = `question-${card.questionId.replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const section = node("section", "question-card"), header = node("header"), form = node("form");
+  section.setAttribute("aria-labelledby", `${prefix}-title`);
+  const title = node("strong", "", card.questions.length === 1 ? "Midden asks" : `Midden asks ${card.questions.length} questions`);
+  title.id = `${prefix}-title`;
+  const until = Date.parse(card.expiresAt), waiting = node("small", "", Number.isFinite(until) ?
+    `Waiting for your answer until ${new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for your answer");
+  header.append(title, waiting);
+  card.questions.forEach((question, index) => {
+    const fieldset = node("fieldset"), legend = node("legend"), draft = card.drafts[index];
+    if (question.header) legend.append(node("span", "question-header", question.header));
+    legend.append(document.createTextNode(question.question));
+    if (question.multiple) legend.append(node("span", "quiet", " (choose any)"));
+    fieldset.append(legend);
+    question.options.forEach((option, number) => {
+      const label = node("label", "question-option"), input = node("input"), text = node("span");
+      input.type = question.multiple ? "checkbox" : "radio"; input.name = `${prefix}-${index}`; input.value = String(option.label);
+      text.append(node("strong", "", String(option.label)));
+      if (option.recommended) text.append(node("span", "recommended", "Recommended"));
+      if (option.description) { const describe = node("small", "", option.description); describe.id = `${prefix}-${index}-${number}`; text.append(describe); input.setAttribute("aria-describedby", describe.id); }
+      input.addEventListener("click", () => {
+        if (question.multiple) draft.selected = input.checked ? [...new Set([...draft.selected, input.value])] : draft.selected.filter(value => value !== input.value);
+        // A second click on the chosen option clears it, for an answer in one's own words.
+        else if (draft.selected[0] === input.value) { input.checked = false; draft.selected = []; }
+        else draft.selected = [input.value];
+        card.error = ""; updateQuestionCard(card);
+      });
+      label.append(input, text); fieldset.append(label);
+    });
+    const own = node("label", "question-own", question.options.length ? "Or in your own words" : "Your answer"), words = node("textarea");
+    words.rows = 2; words.maxLength = 2000;
+    words.addEventListener("input", () => { draft.text = words.value; card.error = ""; updateQuestionCard(card); });
+    own.append(words); fieldset.append(own); form.append(fieldset);
+  });
+  const actions = node("div", "question-actions"), send = node("button", "primary", "Send answer"), cancel = node("button", "", "Cancel question");
+  const status = node("p", "quiet"), failure = node("p", "error");
+  send.type = "submit"; cancel.type = "button"; status.setAttribute("role", "status"); failure.hidden = true;
+  cancel.addEventListener("click", () => run(() => answerQuestion(card, true)));
+  form.addEventListener("submit", event => { event.preventDefault(); run(() => answerQuestion(card, false)); });
+  actions.append(send, cancel, status); form.append(actions);
+  section.append(header, form, failure);
+  card.parts = { form, send, cancel, status, failure, waiting, until: waiting.textContent };
+  return section;
+}
+function updateQuestionCard(card) {
+  const parts = card.parts;
+  if (!parts) return;
+  const done = !!card.result, locked = done || card.busy;
+  for (const control of parts.form.querySelectorAll("input, textarea")) control.disabled = locked;
+  parts.send.disabled = locked || !answered(card) || !state.csrf;
+  parts.cancel.disabled = locked || !state.csrf;
+  parts.send.hidden = parts.cancel.hidden = parts.status.hidden = done;
+  parts.waiting.textContent = card.result || parts.until;
+  parts.status.textContent = card.result || (card.busy ? "Sending your answer..." : answered(card) ? "Ready to send." :
+    `Choose an option or write your own answer${card.questions.length > 1 ? " for each question" : ""}.`);
+  parts.failure.textContent = card.error; parts.failure.hidden = !card.error;
+  card.element.dataset.state = done ? "done" : "waiting";
+}
+function renderQuestions() {
+  const item = entry(), container = $("questions");
+  const cards = item.questions.map(card => { card.element ||= questionElement(card); updateQuestionCard(card); return card.element; });
+  // Cards already shown stay in place, so focus and typing aren't disturbed.
+  if (cards.length !== container.children.length || cards.some((element, index) => container.children[index] !== element)) container.replaceChildren(...cards);
+  container.hidden = !cards.length;
+  const shown = state.questionInView && item.questions.find(card => card.questionId === state.questionInView);
+  if (shown?.element && item.loaded && $("chatScroll").clientHeight) {
+    state.questionInView = null;
+    requestAnimationFrame(() => { if (shown.element.isConnected) shown.element.scrollIntoView({ block: "nearest" }); });
+  }
+}
+async function answerQuestion(card, cancel) {
+  if (card.busy || card.result || (!cancel && !answered(card))) return;
+  card.busy = true; card.error = ""; updateQuestionCard(card);
+  try {
+    const answers = card.drafts.map(draft => {
+      const answer = {};
+      if (draft.selected.length) answer.selected = draft.selected;
+      if (draft.text.trim()) answer.text = draft.text.trim();
+      return answer;
+    });
+    await api(`/api/questions/${encodeURIComponent(card.questionId)}`, "POST", cancel ? { cancel: true } : { answers });
+    card.result ||= cancel ? QUESTION_OUTCOMES.cancelled : "Answer sent. Midden goes on with it.";
+    $("announcement").textContent = cancel ? "Question cancelled." : "Answer sent.";
+  } catch (reason) { card.error = reason.message; }
+  finally {
+    card.busy = false; updateQuestionCard(card); renderSessions(); controls();
+    if (card.sessionId === state.current) {
+      if (!card.error) $("message").focus();
+      else (card.parts.send.disabled ? card.parts.form.querySelector("input, textarea") : card.parts.send)?.focus();
+    }
+  }
+}
 async function stop() {
   if (!state.active || state.canceling) return;
   const turnId = state.active.turnId;
@@ -554,6 +691,7 @@ function receive(event) {
   state.seq = event.seq;
   if (event.type === "status") { run(async () => { if (await loadStatus()) await refreshWorkspace(); }); return; }
   if (event.type === "files_changed") { run(loadFiles, "filesError"); bus.emit("files-changed"); return; }
+  if (event.type === "jobs_changed") { bus.emit("jobs-changed"); return; }
   if (event.type === "conversations_changed") {
     run(async () => {
       await loadSessions();
@@ -563,11 +701,11 @@ function receive(event) {
   }
   if (event.type === "reply") {
     // A reply the assistant gave on its own, such as a scheduled task's.
-    run(() => loadSession(event.sessionId)); run(loadSessions);
+    run(() => loadSession(event.sessionId)); run(loadSessions); run(loadFiles, "filesError"); bus.emit("jobs-changed"); bus.emit("files-changed");
     if (event.sessionId === state.current) $("announcement").textContent = "New reply from Midden.";
     return;
   }
-  if (state.completed.has(event.turnId) && event.type !== "permission_result") return;
+  if (state.completed.has(event.turnId) && !["permission_result", "question_result"].includes(event.type)) return;
   if (!event.sessionId || !event.turnId) {
     if (event.type === "error") { error(event.error || event.text || "Midden error."); return; }
     throw new Error("Live turn event is missing its conversation or turn ID.");
@@ -575,8 +713,8 @@ function receive(event) {
   const item = entry(event.sessionId);
   const otherTurn = state.active && state.active.turnId !== event.turnId;
   // Historical replays must not replace the active turn Midden reported.
-  if (otherTurn && ["delta", "message", "permission"].includes(event.type)) return;
-  if (!otherTurn && ["delta", "message", "tool", "permission"].includes(event.type)) {
+  if (otherTurn && ["delta", "message", "permission", "question"].includes(event.type)) return;
+  if (!otherTurn && ["delta", "message", "tool", "permission", "question"].includes(event.type)) {
     if (item.live && item.live.turnId !== event.turnId) { item.live = null; if (event.sessionId === state.current) renderLive(); }
     state.active = { turnId: event.turnId, sessionId: event.sessionId }; state.revision++;
   }
@@ -596,10 +734,21 @@ function receive(event) {
   } else if (event.type === "permission_result") {
     const permission = item.activity.find(record => record.permissionId === event.permissionId);
     if (permission) permission.result = event.allow === true ? "Allowed" : event.allow === false ? "Denied" : "Decision recorded";
+  } else if (event.type === "question") {
+    if (!item.questions.some(card => card.questionId === event.questionId)) item.questions.push(questionCard(event, event.sessionId));
+    if (event.sessionId === state.current) state.questionInView = event.questionId;
+    $("announcement").textContent = "Midden asks you a question.";
+  } else if (event.type === "question_result") {
+    const card = item.questions.find(record => record.questionId === event.questionId);
+    if (card) { card.result = QUESTION_OUTCOMES[event.status] || "No longer waiting."; card.busy = false; }
+    if (card && event.sessionId === state.current && event.status !== "answered") $("announcement").textContent = `Midden's question: ${card.result}`;
   } else if (event.type === "turn_done" || event.type === "error") {
     state.completed.add(event.turnId);
     if (state.active?.turnId === event.turnId) { state.revision++; state.active = null; state.canceling = false; }
     pending(item).filter(record => record.turnId === event.turnId).forEach(record => { record.result = "No longer pending"; });
+    // The turn's reply keeps what its questions asked and how they were
+    // answered; its cards go when the reply loads.
+    asking(item).filter(card => card.turnId === event.turnId).forEach(card => { card.result = QUESTION_OUTCOMES.ended; });
     if (event.type === "error") {
       item.activity.push(event);
       item.turnError = { turnId: event.turnId, text: event.error || event.text || "Turn failed." };
@@ -607,7 +756,7 @@ function receive(event) {
     if (event.sessionId === state.current) $("announcement").textContent = event.type === "error" ? "Turn failed." : "Turn finished.";
     run(() => loadSession(event.sessionId)); run(loadSessions); run(loadFiles, "filesError");
   }
-  if (!["delta", "message"].includes(event.type) && event.sessionId === state.current) renderActivity();
+  if (!["delta", "message"].includes(event.type) && event.sessionId === state.current) { renderActivity(); renderQuestions(); }
   if (!["delta", "message", "tool"].includes(event.type)) renderSessions();
   controls();
 }
@@ -646,6 +795,10 @@ function renderFiles() {
   }));
   if (!state.files.length) $("fileList").append(node("li", "quiet", "No workspace files yet."));
 }
+function clearMedia(element) {
+  element.querySelectorAll("audio, video").forEach(player => { player.pause(); player.removeAttribute("src"); player.load(); });
+  element.replaceChildren();
+}
 async function loadFiles() {
   const version = ++state.filesRequest, scope = state.scope;
   $("refreshFiles").disabled = true; clearError("filesError");
@@ -673,10 +826,27 @@ async function selectFile(path) {
   $("fileName").textContent = path; $("fileContent").hidden = false; $("fileContent").textContent = "Loading file...";
   $("fileMarkdown").hidden = true; $("fileMarkdown").replaceChildren(); $("toggleSource").hidden = true;
   $("fileFrame").hidden = true; $("fileFrame").removeAttribute("src"); $("fileHash").textContent = "";
+  clearMedia($("fileMedia")); $("fileMedia").hidden = true;
+  revisions.select(path);
   $("expandPreview").disabled = true; $("previewHint").textContent = "";
   const file = state.files.find(record => record.path === path);
   $("fileMeta").textContent = `${size(file?.size)} - ${date(file?.modified)}`;
   try {
+    const image = /\.(png|jpe?g|gif|webp|svg)$/i.test(path), video = /\.(mp4|webm|mov)$/i.test(path), audio = /\.(mp3|wav|ogg|m4a|flac|opus)$/i.test(path), pdf = /\.pdf$/i.test(path);
+    if (image || video || audio || pdf) {
+      const element = node(image ? "img" : video ? "video" : audio ? "audio" : "iframe");
+      element.src = `/preview?path=${encodeURIComponent(path)}`;
+      if (image) element.alt = `Artifact preview: ${path}`;
+      else if (video || audio) { element.controls = true; element.preload = "metadata"; element.setAttribute("aria-label", path); }
+      else { element.title = `Document preview: ${path}`; element.setAttribute("sandbox", "allow-scripts"); element.referrerPolicy = "no-referrer"; }
+      element.addEventListener("error", () => { if (version === state.fileRequest) error("This browser could not decode the artifact. Download it and inspect it in a compatible viewer.", "filesError"); });
+      $("fileMedia").append(element); $("fileMedia").hidden = false; $("fileContent").hidden = true;
+      $("fileHash").textContent = "Use the artifact's saved receipt to check its bytes and sources.";
+      $("previewHint").textContent = pdf ? "Browser document viewer. Download if this browser cannot preview the document." : "Local artifact playback. Inspect the actual frames/audio; a saved filename is not proof of correctness.";
+      $("expandPreview").disabled = false;
+      if ($("previewDialog").open) updateExpandedPreview();
+      return;
+    }
     const data = await api(`/api/file?path=${encodeURIComponent(path)}`);
     if (version !== state.fileRequest) return;
     if (typeof data?.content !== "string") throw new Error("Midden did not return text content. You can still download this file.");
@@ -726,6 +896,7 @@ function updateExpandedPreview() {
   $("expandedFrame").hidden = $("fileFrame").hidden;
   if (!$("fileFrame").hidden) $("expandedFrame").src = $("fileFrame").src;
   else $("expandedFrame").removeAttribute("src");
+  $("expandedMedia").replaceChildren(...$("fileMedia").cloneNode(true).childNodes); $("expandedMedia").hidden = $("fileMedia").hidden;
 }
 function expandPreview() {
   clearError("previewError"); updateExpandedPreview();
@@ -733,7 +904,7 @@ function expandPreview() {
 }
 function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return ""; } });
-  const name = ROUTES.includes(parts[0]) ? parts[0] : "sessions";
+  const name = ROUTES.includes(parts[0]) ? parts[0] : "studio";
   return { name, params: name === parts[0] ? parts.slice(1) : [] };
 }
 function applyRoute() {
@@ -742,10 +913,14 @@ function applyRoute() {
   document.body.dataset.route = next.name;
   document.querySelectorAll("main > [data-view]").forEach(section => { section.hidden = section.dataset.view !== next.name; });
   const navName = NAV[next.name] || next.name;
+  let activeLink;
   document.querySelectorAll("nav.side a").forEach(link => {
-    if (link.dataset.nav === navName) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    if (link.dataset.nav === navName) { link.setAttribute("aria-current", "page"); activeLink = link; } else link.removeAttribute("aria-current");
   });
+  if (previous !== next.name) $("main").scrollTop = 0;
+  activeLink?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (previous && previous !== next.name) views[previous]?.hide?.();
+  if (previous === "files" && next.name !== "files") $("fileMedia").querySelectorAll("audio, video").forEach(player => player.pause());
   const view = views[next.name];
   if (view) {
     if (!view.mounted) { view.mount($(`view-${next.name}`), ctx); view.mounted = true; }
@@ -759,6 +934,16 @@ function applyRoute() {
   }
   if (next.name === "files" && previous && previous !== "files") run(loadFiles, "filesError");
   if (next.name === "files" && next.params[0] && next.params[0] !== state.selectedFile && state.files.some(file => file.path === next.params[0])) run(() => selectFile(next.params[0]), "filesError");
+  if ((previous && previous !== next.name) || state.focusComposer) requestAnimationFrame(() => {
+    if (route.name !== next.name) return;
+    // Move focus to the new view only if it has not already moved there. A fast
+    // keyboard user can focus a control before this frame runs, and that focus
+    // must not be taken away.
+    const active = document.activeElement;
+    const inView = active && active !== document.body && active.closest?.(`[data-view="${next.name}"]`);
+    if (next.name === "assistant" && state.focusComposer && !$("message").disabled) { state.focusComposer = false; $("message").focus({ preventScroll: true }); }
+    else if (!inView) $("main").focus({ preventScroll: true });
+  });
 }
 async function refreshWorkspace() {
   const scope = state.scope;
@@ -771,7 +956,7 @@ async function refreshWorkspace() {
       if (state.current) await loadSession(state.current);
       else if (!state.selectionMade) {
         const selected = state.sessions.find(session => session.id === requested)?.id;
-        await choose(selected || (draft(null).text ? null : state.sessions[0]?.id) || null);
+        await choose(selected || (draft(null).text || state.contexts.get(null)?.length ? null : state.sessions[0]?.id) || null);
       }
     }), run(async () => {
       await loadFiles();
@@ -789,13 +974,34 @@ const ctx = {
   notify: reason => error(reason),
   refreshStatus: () => loadStatus(),
   files: () => state.files,
+  conversations: () => state.sessions,
+  refreshFiles: () => loadFiles(),
   assistant: {
     addContext,
-    open: () => ctx.navigate(state.current ? `#/assistant/${encodeURIComponent(state.current)}` : "#/assistant"),
+    open: () => { state.focusComposer = true; ctx.navigate(state.current ? `#/assistant/${encodeURIComponent(state.current)}` : "#/assistant"); },
     // Fills an empty composer only; never overwrites what the person typed.
     prefill: text => {
       if ($("message").value.trim() || typeof text !== "string") return;
       $("message").value = text; setDraft(draft(), text); controls();
+    },
+    appendDraft: text => {
+      if (typeof text !== "string" || !text.trim()) return;
+      const next = [$("message").value, text].filter(Boolean).join("\n\n");
+      if (next.length > 64000) throw new Error("The request would exceed 64,000 characters. Shorten it first.");
+      $("message").value = next; setDraft(draft(), next); controls();
+    },
+    latestReply: () => entry().messages.filter(message => message.role === "assistant").at(-1)?.content || "",
+    prepare: async (text, context, title) => {
+      if (!state.modelConfigured || !state.csrf || state.booting || state.creating || state.sending) throw new Error("Wait for Midden to finish loading and connect a model before preparing a conversation.");
+      const scope = state.scope;
+      state.creating = true; controls();
+      try {
+        const id = await createSession(title);
+        if (scope !== state.scope || !id) return;
+        await choose(id, false);
+        setDraft(draft(id), text); $("message").value = text;
+        addContext(context); ctx.assistant.open();
+      } finally { if (scope === state.scope) { state.creating = false; controls(); } }
     },
   },
 };
@@ -822,7 +1028,7 @@ $("contextPreviewToggle").addEventListener("click", () => { state.contextOpen = 
 $("expandPreview").addEventListener("click", expandPreview);
 $("toggleSource").addEventListener("click", () => { state.fileSource = !state.fileSource; showSource(); if ($("previewDialog").open) updateExpandedPreview(); });
 $("closePreview").addEventListener("click", () => $("previewDialog").close());
-$("previewDialog").addEventListener("close", () => $("expandedFrame").removeAttribute("src"));
+$("previewDialog").addEventListener("close", () => { $("expandedFrame").removeAttribute("src"); clearMedia($("expandedMedia")); });
 $("downloadFile").addEventListener("click", () => run(download, "filesError"));
 $("reviseFile").addEventListener("click", () => {
   if (!state.selectedFile) return;
@@ -832,5 +1038,6 @@ $("reviseFile").addEventListener("click", () => {
 });
 window.addEventListener("hashchange", applyRoute);
 quoteCheck($("quoteCheck"), ctx);
+const revisions = revisionPanel($("revisionPanel"), ctx);
 applyRoute();
 run(refresh);

@@ -12,6 +12,7 @@
 *.so
 *.dylib
 *.test
+!Dockerfile.test
 *.out
 go.work
 go.work.sum
@@ -44,6 +45,11 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
 
 # Env
 .env

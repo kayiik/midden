@@ -20,7 +20,11 @@ type PeekEntry struct {
 	Cwd     string
 	Title   string
 	Created time.Time
+	Turns   int
 	Noise   bool
+	// Version is the version of the tool that wrote the transcript, when it
+	// says.
+	Version string
 
 	// Size and ModUnix identify the exact file revision this was derived
 	// from. A mismatch means the transcript grew and must be re-read.

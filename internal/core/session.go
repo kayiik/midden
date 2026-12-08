@@ -2,8 +2,11 @@
 package core
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -14,7 +17,98 @@ const (
 	ToolCopilot  Tool = "copilot"
 	ToolClaude   Tool = "claude"
 	ToolOpencode Tool = "opencode"
+	ToolCodex    Tool = "codex"
 )
+
+// Tools are the tools Midden reads, in the order it lists them.
+var (
+	Tools   = []Tool{ToolCopilot, ToolClaude, ToolOpencode, ToolCodex}
+	toolsMu sync.RWMutex
+)
+
+// KnownTool reports whether Midden reads t's sessions.
+func KnownTool(t Tool) bool {
+	toolsMu.RLock()
+	defer toolsMu.RUnlock()
+	for _, known := range Tools {
+		if known == t {
+			return true
+		}
+	}
+	return false
+}
+
+// RegisterTool adds a source tool exposed by a source plugin. Registration is
+// idempotent and preserves the built-in tool order.
+func RegisterTool(t Tool) {
+	t = Tool(strings.TrimSpace(string(t)))
+	if t == "" {
+		return
+	}
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	for _, known := range Tools {
+		if known == t {
+			return
+		}
+	}
+	Tools = append(Tools, t)
+}
+
+// UnregisterTool removes a dynamically registered source tool.
+func UnregisterTool(t Tool) {
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	filtered := Tools[:0]
+	for _, known := range Tools {
+		if known != t {
+			filtered = append(filtered, known)
+		}
+	}
+	Tools = append([]Tool{}, filtered...)
+}
+
+// ToolNames names the tools for a message: "copilot, claude, opencode or codex".
+func ToolNames() string {
+	toolsMu.RLock()
+	defer toolsMu.RUnlock()
+	names := make([]string, len(Tools))
+	for i, t := range Tools {
+		names[i] = string(t)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
+// SessionKey is a path-salted identity for a source session. Source paths
+// prevent a coincidentally identical session id in another store from
+// overwriting or correlating with the same record.
+type SessionKey struct {
+	Tool       Tool   `json:"tool"`
+	ID         string `json:"id"`
+	SourcePath string `json:"source_path,omitempty"`
+}
+
+func NewSessionKey(tool Tool, id, sourcePath string) SessionKey {
+	return SessionKey{Tool: tool, ID: strings.TrimSpace(id), SourcePath: sourcePath}
+}
+
+func (k SessionKey) Fingerprint() string {
+	sum := sha256.Sum256([]byte(string(k.Tool) + "\x00" + k.SourcePath + "\x00" + k.ID))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func (k SessionKey) String() string {
+	if k.SourcePath == "" {
+		return string(k.Tool) + ":" + k.ID
+	}
+	return k.Fingerprint()
+}
 
 // Session is one resumable conversation, normalised across tools.
 type Session struct {
@@ -30,6 +124,12 @@ type Session struct {
 	Turns int   `json:"turns"`
 	Bytes int64 `json:"bytes"`
 
+	// Version is the version of the tool that wrote the session, when its
+	// records say; empty when they don't.
+	Version        string `json:"version,omitempty"`
+	VersionStatus  string `json:"version_status,omitempty"`
+	VersionWarning string `json:"version_warning,omitempty"`
+
 	// Live is non-nil when the session is currently open in a running process.
 	Live *Live `json:"live,omitempty"`
 
@@ -38,6 +138,79 @@ type Session struct {
 
 	// TranscriptPath is the file backing this session, when there is one.
 	TranscriptPath string `json:"transcript_path,omitempty"`
+
+	// Key is the path-salted SessionKey fingerprint identifying this session.
+	Key string `json:"session_key,omitempty"`
+}
+
+// SessionKey returns the path-salted identity for this session.
+func (s Session) SessionKey() SessionKey {
+	sourcePath := s.TranscriptPath
+	if sourcePath == "" {
+		sourcePath = s.Dir
+	}
+	return NewSessionKey(s.Tool, s.ID, sourcePath)
+}
+
+// ShortSalt returns a deterministic 8-hex-character salt derived from the path-salted fingerprint.
+func (k SessionKey) ShortSalt() string {
+	fp := strings.TrimPrefix(k.Fingerprint(), "sha256:")
+	if len(fp) >= 8 {
+		return fp[:8]
+	}
+	return fp
+}
+
+// ResolveSessionKeys stamps every session with its path-salted SessionKey
+// fingerprint, deduplicates identical keys (keeping the newest record), and
+// disambiguates distinct source paths that share the same (tool, id) so they
+// never collide in listings or indexes.
+func ResolveSessionKeys(sessions []Session) []Session {
+	if len(sessions) == 0 {
+		return sessions
+	}
+	type indexed struct {
+		pos     int
+		session Session
+		key     SessionKey
+	}
+	byFingerprint := map[string]indexed{}
+	order := make([]string, 0, len(sessions))
+	for i, s := range sessions {
+		k := s.SessionKey()
+		fp := k.Fingerprint()
+		s.Key = fp
+		if existing, ok := byFingerprint[fp]; ok {
+			if s.Updated.After(existing.session.Updated) {
+				existing.session = s
+				byFingerprint[fp] = existing
+			}
+			continue
+		}
+		byFingerprint[fp] = indexed{pos: i, session: s, key: k}
+		order = append(order, fp)
+	}
+
+	// Count how many distinct fingerprints share each (Tool, ID).
+	type pair struct {
+		tool Tool
+		id   string
+	}
+	pairCounts := map[pair]int{}
+	for _, fp := range order {
+		item := byFingerprint[fp]
+		pairCounts[pair{item.session.Tool, item.session.ID}]++
+	}
+
+	out := make([]Session, 0, len(order))
+	for _, fp := range order {
+		item := byFingerprint[fp]
+		if pairCounts[pair{item.session.Tool, item.session.ID}] > 1 {
+			item.session.ID = item.session.ID + "~" + item.key.ShortSalt()
+		}
+		out = append(out, item.session)
+	}
+	return out
 }
 
 // Live describes a session that is open right now.

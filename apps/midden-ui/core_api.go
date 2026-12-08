@@ -29,7 +29,7 @@ const (
 	collectionWorkers  = 4
 )
 
-var coreSourceTools = map[string]bool{"copilot": true, "claude": true, "opencode": true}
+var coreSourceTools = map[string]bool{"copilot": true, "claude": true, "opencode": true, "codex": true}
 
 // errResponded marks a request whose error response is already written.
 var errResponded = errors.New("response already written")
@@ -55,6 +55,19 @@ var coreRoutes = map[string]coreRoute{
 	"find":               {http.MethodGet, effectReadOnly, (*App).coreFind},
 	"show":               {http.MethodGet, effectReadOnly, sessionCommand("show")},
 	"usage":              {http.MethodGet, effectReadOnly, sessionCommand("usage")},
+	"usage-summary":      {http.MethodGet, effectReadOnly, (*App).coreUsageSummary},
+	"usage-outcome":      {http.MethodPost, effectReadOnly, (*App).coreUsageOutcome},
+	"context/pack":       {http.MethodPost, effectWritesWorkspace, (*App).coreContextPack},
+	"skill/bundle":       {http.MethodPost, effectWritesWorkspace, (*App).coreSkillBundle},
+	"flow/bundle":        {http.MethodPost, effectWritesWorkspace, (*App).coreFlowBundle},
+	"corpus/export":      {http.MethodPost, effectWritesWorkspace, (*App).coreCorpusExport},
+	"style":              {http.MethodGet, effectReadOnly, (*App).coreStyle},
+	"style/init":         {http.MethodPost, effectWritesWorkspace, (*App).coreStyleInit},
+	"share-safe":         {http.MethodPost, effectReadOnly, (*App).coreShareSafe},
+	"receipt":            {http.MethodPost, effectWritesWorkspace, (*App).coreReceipt},
+	"receipt/verify":     {http.MethodGet, effectReadOnly, (*App).coreReceiptVerify},
+	"replay":             {http.MethodPost, effectWritesWorkspace, (*App).coreReplay},
+	"video/plan":         {http.MethodPost, effectWritesWorkspace, (*App).coreVideoPlan},
 	"brief":              {http.MethodGet, effectReadOnly, sessionCommand("brief")},
 	"resume":             {http.MethodGet, effectReadOnly, (*App).coreResume},
 	"views":              {http.MethodPost, effectWritesCache, (*App).coreOpenView},
@@ -265,7 +278,7 @@ func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
 	case !coreSourceTools[value]:
-		c.fail("tool must be copilot, claude or opencode")
+		c.fail("tool must be copilot, claude, opencode or codex")
 	default:
 		c.add("--tool", value)
 	}
@@ -426,16 +439,21 @@ func (a *App) coreSessions(_ http.ResponseWriter, r *http.Request, _ string) (co
 }
 
 func (a *App) coreFind(_ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
-	q, err := coreQuery(r, "q", "days", "tool", "limit")
+	q, err := coreQuery(r, "q", "days", "tool", "limit", "workspace", "repo", "all", "offset", "scan")
 	if err != nil {
 		return coreRequest{}, err
 	}
 	c := coreArgs{list: []string{"find"}}
+	c.filter("--workspace", "workspace", q.Get("workspace"))
+	c.filter("--repo", "repo", q.Get("repo"))
+	c.queryBool("--all", "all", q.Get("all"))
 	c.text("", "q", q.Get("q"), 1, 300)
 	c.add("--json")
 	c.queryNumber("--days", "days", q.Get("days"), 0, 3650)
 	c.tool(q.Get("tool"), false)
 	c.queryNumber("--limit", "limit", q.Get("limit"), 1, 100)
+	c.queryNumber("--offset", "offset", q.Get("offset"), 0, 10000)
+	c.queryNumber("--scan", "scan", q.Get("scan"), 1, 10000)
 	return c.request()
 }
 

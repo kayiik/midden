@@ -47,6 +47,9 @@ type Session struct {
 	Messages   []Message     `json:"messages"`
 	Outcomes   []TurnOutcome `json:"outcomes,omitempty"`
 	ActiveTurn string        `json:"activeTurn,omitempty"`
+	// Questions are the assistant's questions waiting for the person's
+	// answers; never saved.
+	Questions []questionView `json:"questions,omitempty"`
 }
 type TurnOutcome struct {
 	TurnID       string    `json:"turnId"`
@@ -72,6 +75,12 @@ type Event struct {
 	Effect          string `json:"effect,omitempty"`
 	Result          string `json:"result,omitempty"`
 	ResultTruncated bool   `json:"resultTruncated,omitempty"`
+
+	// A question the assistant asks: its id, its questions, and when it stops
+	// waiting; Status says how it ended.
+	QuestionID string         `json:"questionId,omitempty"`
+	Questions  []questionItem `json:"questions,omitempty"`
+	ExpiresAt  string         `json:"expiresAt,omitempty"`
 }
 type permission struct {
 	ID, Tool  string
@@ -98,6 +107,7 @@ type App struct {
 	sessions    map[string]*Session
 	active      *activeTurn
 	permissions map[string]*permission
+	questions   map[string]*pendingQuestion // by question id
 	events      []Event
 	seq         uint64
 	watchers    map[chan Event]bool
@@ -145,7 +155,8 @@ func NewApp(opts Options) (*App, error) {
 		return nil, fmt.Errorf("write the assistant's instructions: %w", err)
 	}
 	app := &App{opts: opts, paths: paths, notice: notice, csrf: randomID(), key: randomID(), sessions: map[string]*Session{},
-		permissions: map[string]*permission{}, watchers: map[chan Event]bool{}, skills: listSkills(opts.Skills)}
+		permissions: map[string]*permission{}, questions: map[string]*pendingQuestion{}, watchers: map[chan Event]bool{},
+		skills: listSkills(opts.Skills)}
 	raw, err := readBounded(filepath.Join(paths.App, "sessions.json"), 8<<20)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -191,7 +202,15 @@ func (a *App) attachKernel(kernel *kernelProcess) {
 
 // kernelSetup is how this App runs its kernel.
 func (a *App) kernelSetup(self string) kernelSetup {
-	return kernelSetup{Executable: a.opts.Kernel, Home: a.paths.Kernel, Workspace: a.paths.Workspace, Skills: a.opts.Skills,
+	env := map[string]string{}
+	for _, values := range []map[string]string{a.opts.SourceEnv, a.opts.CoreEnv} {
+		for _, key := range []string{"MIDDEN_HOME", "MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
+			if value, ok := values[key]; ok {
+				env[key] = value
+			}
+		}
+	}
+	return kernelSetup{Executable: a.opts.Kernel, Core: a.opts.Core, CoreEnv: env, Home: a.paths.Kernel, Workspace: a.paths.Workspace, Skills: a.opts.Skills,
 		Tools: a.opts.Tools, Install: a.opts.Install, Hook: []string{self, "kernel-hook"}, Log: filepath.Join(a.paths.App, "kernel.log")}
 }
 
@@ -287,6 +306,7 @@ func (a *App) Session(id string) (Session, error) {
 	if a.active != nil && a.active.SessionID == id {
 		copy.ActiveTurn = a.active.ID
 	}
+	copy.Questions = a.waitingQuestionsLocked(id)
 	return copy, nil
 }
 

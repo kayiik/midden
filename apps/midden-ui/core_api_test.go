@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ var (
 	testCoreErr  error
 )
 
-// testCore builds the repository's core binary once per test run.
+// testCore shares the runner's hash-bound build, or builds once for plain go test.
 func testCore(t *testing.T) string {
 	t.Helper()
 	testCoreOnce.Do(func() { testCorePath, testCoreErr = buildTestCore() })
@@ -42,6 +43,17 @@ func testCore(t *testing.T) string {
 }
 
 func buildTestCore() (string, error) {
+	if binary, expected := os.Getenv("MIDDEN_TEST_CORE"), os.Getenv("MIDDEN_TEST_CORE_SHA256"); binary != "" || expected != "" {
+		info, err := os.Lstat(binary)
+		if err != nil || !filepath.IsAbs(binary) || !info.Mode().IsRegular() || info.Size() > 256<<20 || len(expected) != 64 {
+			return "", fmt.Errorf("invalid shared test Core binding")
+		}
+		raw, err := os.ReadFile(binary)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != expected {
+			return "", fmt.Errorf("shared test Core bytes do not match their SHA-256 binding")
+		}
+		return binary, nil
+	}
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		return "", err
@@ -74,13 +86,31 @@ func buildTestCore() (string, error) {
 		name += ".exe"
 	}
 	binary := filepath.Join(dir, name)
-	cmd := exec.Command(goTool, "build", "-o", binary, "./cmd/midden")
+	cmd := exec.Command(goTool, "build", "-mod=readonly", "-trimpath", "-o", binary, "./cmd/midden")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build core: %v\n%s", err, output)
 	}
 	return binary, nil
+}
+
+func TestSharedCoreBindingRefusesChangedOrIncompleteBytes(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "fixture-core")
+	writeTestFile(t, binary, "synthetic build")
+	t.Setenv("MIDDEN_TEST_CORE", binary)
+	t.Setenv("MIDDEN_TEST_CORE_SHA256", fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic build"))))
+	if got, err := buildTestCore(); err != nil || got != binary {
+		t.Fatalf("bound Core = %q, %v", got, err)
+	}
+	writeTestFile(t, binary, "changed bytes")
+	if _, err := buildTestCore(); err == nil {
+		t.Fatal("changed shared Core was accepted")
+	}
+	t.Setenv("MIDDEN_TEST_CORE_SHA256", "")
+	if _, err := buildTestCore(); err == nil {
+		t.Fatal("incomplete shared Core binding was accepted")
+	}
 }
 
 // coreApp is an app bound to the real core and a synthetic Claude store only.

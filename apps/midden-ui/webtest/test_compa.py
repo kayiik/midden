@@ -7,7 +7,7 @@ No auth endpoint is provided by this fixture.
 
 from playwright.sync_api import expect
 
-from test_frontend import BrowserCase
+from test_frontend import COMPA_VERSION, BrowserCase
 
 
 class CompaTests(BrowserCase):
@@ -16,7 +16,7 @@ class CompaTests(BrowserCase):
 
     def test_released_kernel_name_and_runtime_notice(self):
         self.open()
-        expect(self.page.locator("#versions")).to_contain_text("powered by Compa 0.0.1")
+        expect(self.page.locator("#versions")).to_contain_text(f"powered by Compa {COMPA_VERSION}")
         expect(self.page.locator("#versions")).not_to_contain_text("candidate")
         expect(self.page.locator("#appNotice")).to_contain_text("not an OS sandbox")
 

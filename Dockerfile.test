@@ -1,0 +1,47 @@
+# Disposable Linux test image for Midden: Go 1.27.4, pinned Pandoc 3.12,
+# Python 3.12, and Playwright 1.63.0 with Chromium, Firefox, and WebKit.
+#
+# Build & run:
+#   ./scripts/run-docker-tests.sh        (macOS / Linux)
+#   .\scripts\run-docker-tests.ps1       (Windows PowerShell)
+
+FROM python:3.12-bookworm
+
+ARG GO_VERSION=1.27.4
+ARG PANDOC_VERSION=3.12
+ARG PANDOC_SHA256=67d7d011fed8c8543306022b985b9b2499ab9b74818df91d8727c7e9ebc5ba06
+ARG PLAYWRIGHT_VERSION=1.63.0
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    GOPATH=/go \
+    GOWORK=off \
+    CGO_ENABLED=0 \
+    PATH=/usr/local/go/bin:/go/bin:/usr/local/bin:$PATH
+
+RUN apt-get update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      ca-certificates curl git tar unzip xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+# Install pinned Go toolchain matching go.mod.
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz \
+ && tar -C /usr/local -xzf /tmp/go.tgz \
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+ && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && rm -f /tmp/go.tgz \
+ && go version
+
+# Install pinned Pandoc matching scripts/release_contract.py and verify SHA-256.
+RUN curl -fsSL "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" -o /tmp/pandoc.tgz \
+ && echo "${PANDOC_SHA256}  /tmp/pandoc.tgz" | sha256sum -c - \
+ && tar -C /usr/local --strip-components=1 -xzf /tmp/pandoc.tgz \
+ && rm -f /tmp/pandoc.tgz \
+ && pandoc --version | head -n 1
+
+# Install Playwright with all three browser engines required by issue #4.
+RUN pip install --no-cache-dir "playwright==${PLAYWRIGHT_VERSION}" \
+ && playwright install --with-deps chromium firefox webkit
+
+WORKDIR /workspace
+CMD ["python", "-B", "scripts/run-docker-tests.py"]

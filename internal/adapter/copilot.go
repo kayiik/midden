@@ -102,6 +102,7 @@ func (c *Copilot) Sessions(sc core.Scope) ([]core.Session, error) {
 			TranscriptPath: c.transcriptPath(id),
 		}
 		s.Bytes = fileSize(s.TranscriptPath)
+		s.Version = transcriptVersion(s.TranscriptPath)
 		s.Noise = core.IsNoise(title, s.Dir, turns)
 
 		if sc.Match(s) {

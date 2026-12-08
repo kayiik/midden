@@ -36,11 +36,32 @@ type chatTurn struct {
 	ctx               context.Context // ends with the turn
 	ended             chan turnOutcome
 	stopping          atomic.Bool
+	// send writes a frame on the turn's socket.
+	send func(frame map[string]any) error
 
 	mu      sync.Mutex
 	calls   map[string][]string // tool -> ids of its calls that have not ended
 	pending map[string]string   // call id -> what the call shows in the conversation once it succeeds
-	notes   []string            // what the turn's message and send_file calls showed, in order
+	notes   []string            // what the turn's message and send_file calls and its questions showed, in order
+	asked   map[string][]questionItem
+	answers map[string]*answerWait // by the id of the frame that carries the answer
+}
+
+// answerWait is an answer on its way to the kernel: done gets nil once the
+// kernel took it, or why it didn't.
+type answerWait struct {
+	question string
+	cancel   bool
+	answers  []questionAnswer
+	done     chan error
+}
+
+// finish tells the answer how its question ended; it waits for one word.
+func (w *answerWait) finish(err error) {
+	select {
+	case w.done <- err:
+	default:
+	}
 }
 
 // toolNote is what a tool call shows the person in the conversation: a message
@@ -119,11 +140,14 @@ func (c *kernelChat) Process(ctx context.Context, sessionID, turnID, text string
 	port, token, exited := c.kernel.endpoint()
 	turnCtx, endTurn := context.WithCancel(context.Background())
 	defer endTurn()
-	turn := &chatTurn{sessionID: sessionID, turnID: turnID, ctx: turnCtx, ended: make(chan turnOutcome, 1), calls: map[string][]string{}, pending: map[string]string{}}
+	turn := &chatTurn{sessionID: sessionID, turnID: turnID, ctx: turnCtx, ended: make(chan turnOutcome, 1), calls: map[string][]string{},
+		pending: map[string]string{}, asked: map[string][]questionItem{}, answers: map[string]*answerWait{}}
 	c.mu.Lock()
 	c.turns[turnID] = turn
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); delete(c.turns, turnID); c.mu.Unlock() }()
+	// A question still showing when the turn ends waits no more.
+	defer c.app.turnQuestionsEnded(turnID)
 
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	address := fmt.Sprintf("ws://127.0.0.1:%d/web/ws?session_id=%s", port, url.QueryEscape(sessionID))
@@ -136,11 +160,14 @@ func (c *kernelChat) Process(ctx context.Context, sessionID, turnID, text string
 	}
 	defer conn.Close()
 	var writeMu sync.Mutex
-	send := func(id, content string) error {
+	turn.send = func(frame map[string]any) error {
 		writeMu.Lock()
 		defer writeMu.Unlock()
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		return conn.WriteJSON(map[string]any{"type": "message.send", "id": id, "session_id": sessionID,
+		return conn.WriteJSON(frame)
+	}
+	send := func(id, content string) error {
+		return turn.send(map[string]any{"type": "message.send", "id": id, "session_id": sessionID,
 			"payload": map[string]any{"content": content}})
 	}
 	lost := make(chan error, 1)
@@ -177,7 +204,8 @@ func (c *kernelChat) Process(ctx context.Context, sessionID, turnID, text string
 }
 
 // readFrames streams the reply: each message frame carries the reply so far.
-// Tool-call and thinking frames are left to the hook's events.
+// Tool-call and thinking frames are left to the hook's events. Questions the
+// assistant asks come here too, and so does the kernel's word on each.
 func (c *kernelChat) readFrames(conn *websocket.Conn, turn *chatTurn, lost chan<- error) {
 	for {
 		_, data, err := conn.ReadMessage()
@@ -189,26 +217,155 @@ func (c *kernelChat) readFrames(conn *websocket.Conn, turn *chatTurn, lost chan<
 			return
 		}
 		var frame struct {
-			Type    string         `json:"type"`
-			Payload map[string]any `json:"payload"`
+			Type    string          `json:"type"`
+			Payload json.RawMessage `json:"payload"`
 		}
-		if json.Unmarshal(data, &frame) != nil || turn.stopping.Load() {
+		if json.Unmarshal(data, &frame) != nil {
+			continue
+		}
+		if frame.Type == "question.resolved" {
+			// Even a turn being stopped drops the questions it no longer waits on.
+			c.questionResolved(turn, frame.Payload)
+			continue
+		}
+		if turn.stopping.Load() {
 			continue
 		}
 		switch frame.Type {
 		case "message.create", "message.update":
-			if kind, _ := frame.Payload["kind"].(string); kind != "" {
+			var message struct {
+				Kind    string  `json:"kind"`
+				Content *string `json:"content"`
+			}
+			if json.Unmarshal(frame.Payload, &message) == nil && message.Kind == "" && message.Content != nil {
+				c.app.emit(Event{Type: "delta", SessionID: turn.sessionID, TurnID: turn.turnID, Text: *message.Content})
+			}
+		case "question.create":
+			c.questionAsked(turn, frame.Payload)
+		case "error":
+			var failure struct {
+				Code      string `json:"code"`
+				Message   string `json:"message"`
+				RequestID string `json:"request_id"`
+			}
+			if json.Unmarshal(frame.Payload, &failure) != nil {
 				continue
 			}
-			if content, ok := frame.Payload["content"].(string); ok {
-				c.app.emit(Event{Type: "delta", SessionID: turn.sessionID, TurnID: turn.turnID, Text: content})
+			if failure.RequestID == turn.turnID {
+				turn.end(turnOutcome{Status: "error", Error: "the assistant refused the message: " + failure.Message})
+				continue
 			}
-		case "error":
-			if request, _ := frame.Payload["request_id"].(string); request == turn.turnID {
-				message, _ := frame.Payload["message"].(string)
-				turn.end(turnOutcome{Status: "error", Error: "the assistant refused the message: " + message})
-			}
+			c.answerRefused(turn, failure.RequestID, failure.Code, failure.Message)
 		}
+	}
+}
+
+// questionAsked shows the person the questions of a question.create frame,
+// with what sends their answers back on this turn's socket.
+func (c *kernelChat) questionAsked(turn *chatTurn, payload json.RawMessage) {
+	var prompt struct {
+		QuestionID string         `json:"question_id"`
+		Questions  []questionItem `json:"questions"`
+		ExpiresAt  int64          `json:"expires_at"`
+	}
+	if json.Unmarshal(payload, &prompt) != nil || strings.TrimSpace(prompt.QuestionID) == "" || len(prompt.Questions) == 0 {
+		return
+	}
+	turn.mu.Lock()
+	turn.asked[prompt.QuestionID] = prompt.Questions
+	turn.mu.Unlock()
+	question := &pendingQuestion{ID: prompt.QuestionID, SessionID: turn.sessionID, TurnID: turn.turnID, Questions: prompt.Questions,
+		respond: c.answerer(turn, prompt.QuestionID)}
+	if prompt.ExpiresAt > 0 {
+		question.ExpiresAt = time.UnixMilli(prompt.ExpiresAt)
+	}
+	c.app.showQuestion(question)
+}
+
+// answerer sends the person's answers to question id of turn, or cancels it,
+// and waits until the kernel takes them: question.resolved confirms them, and
+// an error frame about them refuses them.
+func (c *kernelChat) answerer(turn *chatTurn, id string) func(context.Context, []questionAnswer, bool) error {
+	return func(ctx context.Context, answers []questionAnswer, cancel bool) error {
+		frameID := randomID()
+		wait := &answerWait{question: id, cancel: cancel, answers: answers, done: make(chan error, 1)}
+		turn.mu.Lock()
+		turn.answers[frameID] = wait
+		turn.mu.Unlock()
+		defer func() { turn.mu.Lock(); delete(turn.answers, frameID); turn.mu.Unlock() }()
+		frame := map[string]any{"type": "question.answer", "id": frameID, "session_id": turn.sessionID,
+			"payload": map[string]any{"question_id": id, "answers": answers}}
+		if cancel {
+			frame = map[string]any{"type": "question.cancel", "id": frameID, "session_id": turn.sessionID,
+				"payload": map[string]any{"question_id": id}}
+		}
+		if err := turn.send(frame); err != nil {
+			return fmt.Errorf("could not send the answer to the assistant: %w", err)
+		}
+		select {
+		case err := <-wait.done:
+			return err
+		case <-turn.ctx.Done():
+			return refuseAnswer(http.StatusConflict, "the turn ended before the assistant took the answer")
+		case <-ctx.Done():
+			return refuseAnswer(http.StatusGatewayTimeout, "%v", errQuestionLost)
+		}
+	}
+}
+
+// questionResolved ends a question the kernel no longer waits on: an answer
+// on its way hears how it ended, the turn's reply notes what was asked and
+// answered, and the page drops the card.
+func (c *kernelChat) questionResolved(turn *chatTurn, payload json.RawMessage) {
+	var resolved struct {
+		QuestionID string `json:"question_id"`
+		Outcome    string `json:"outcome"`
+	}
+	if json.Unmarshal(payload, &resolved) != nil || resolved.QuestionID == "" {
+		return
+	}
+	turn.mu.Lock()
+	var given []questionAnswer
+	for _, wait := range turn.answers {
+		if wait.question != resolved.QuestionID {
+			continue
+		}
+		switch {
+		case resolved.Outcome == questionAnswered && !wait.cancel:
+			given = wait.answers
+			wait.finish(nil)
+		case resolved.Outcome == questionCancelled && wait.cancel:
+			wait.finish(nil)
+		default:
+			wait.finish(refuseAnswer(http.StatusConflict, "the question was %s before the answer arrived", outcomeWords(resolved.Outcome)))
+		}
+	}
+	questions, asked := turn.asked[resolved.QuestionID]
+	delete(turn.asked, resolved.QuestionID)
+	if note := questionNote(questions, resolved.Outcome, given); asked && note != "" {
+		turn.notes = append(turn.notes, note)
+	}
+	turn.mu.Unlock()
+	c.app.questionEnded(resolved.QuestionID, resolved.Outcome)
+}
+
+// answerRefused tells an answer on its way that the kernel refused it, in the
+// kernel's words; the question keeps waiting.
+func (c *kernelChat) answerRefused(turn *chatTurn, frameID, code, message string) {
+	turn.mu.Lock()
+	wait := turn.answers[frameID]
+	turn.mu.Unlock()
+	if wait == nil {
+		return
+	}
+	switch code {
+	case "question_not_waiting":
+		wait.finish(refuseAnswer(http.StatusConflict, "this question is no longer waiting for an answer"))
+	default:
+		if strings.TrimSpace(message) == "" {
+			message = code
+		}
+		wait.finish(refuseAnswer(http.StatusBadRequest, "the assistant did not take the answer: %s", message))
 	}
 }
 

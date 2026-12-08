@@ -43,14 +43,16 @@ var kernelObservedEvents = []string{"agent.turn.end", "agent.tool.exec_start", "
 
 // kernelSetup is where the kernel runs and what it is given.
 type kernelSetup struct {
-	Executable string   // compa-kernel
-	Home       string   // its home, COMPA_HOME
-	Workspace  string   // its workspace
-	Skills     string   // the installed skills, read-only to the agent
-	Tools      string   // the App's own programs, such as Pandoc; may be ""
-	Install    string   // the programs folder, first on the agent's PATH
-	Hook       []string // the process hook's command
-	Log        string   // where the kernel's output goes
+	Executable string            // compa-kernel
+	Core       string            // the Core executable, also exposed through stdio MCP
+	CoreEnv    map[string]string // explicit Core state/source locations only
+	Home       string            // its home, COMPA_HOME
+	Workspace  string            // its workspace
+	Skills     string            // the installed skills, read-only to the agent
+	Tools      string            // the App's own programs, such as Pandoc; may be ""
+	Install    string            // the programs folder, first on the agent's PATH
+	Hook       []string          // the process hook's command
+	Log        string            // where the kernel's output goes
 }
 
 // kernelEvent is one runtime event of a web chat turn.
@@ -574,6 +576,9 @@ func applyKernelSettings(cfg *kernelConfig, setup kernelSetup, relayURL, relaySe
 	if err := cfg.setRawObject("hooks", hooks); err != nil {
 		return 0, err
 	}
+	if err := configureCoreMCP(cfg, setup); err != nil {
+		return 0, err
+	}
 	return timeout, keepMessagesInTheirChat(cfg)
 }
 
@@ -658,7 +663,7 @@ func readOnlyPattern(dir string) string {
 	return strings.ReplaceAll(pattern, ",", `\x2c`)
 }
 
-// probeKernelVersion is the release a compa-kernel reports, such as "0.0.1".
+// probeKernelVersion is the release a compa-kernel reports, such as "0.0.3".
 func probeKernelVersion(executable, home string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -31,6 +31,8 @@ const listTitleRunes = 160
 func RedactSession(s core.Session) core.Session {
 	s.Title = redact.Text(s.Title).Text
 	s.Repo = redact.Text(s.Repo).Text
+	s.Version = redact.Text(s.Version).Text
+	s.VersionStatus, s.VersionWarning = s.Compatibility()
 	if s.Live != nil {
 		live := *s.Live
 		live.Name = redact.Text(live.Name).Text
@@ -49,7 +51,7 @@ func ListSession(s core.Session) core.Session {
 func List(roots adapter.Roots, scope core.Scope, offset, limit int) (Inventory, error) {
 	out := Inventory{Sessions: []core.Session{}, StoresRead: []core.Tool{}, Warnings: []string{}, Offset: offset}
 	for _, tool := range scope.Tools {
-		if tool != core.ToolCopilot && tool != core.ToolClaude && tool != core.ToolOpencode {
+		if !core.KnownTool(tool) {
 			return out, fmt.Errorf("unsupported source tool %q", tool)
 		}
 	}

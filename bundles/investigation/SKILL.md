@@ -57,3 +57,9 @@ Under tight limits, narrow the question or number of opportunities. Identify
 what was read and what remains unknown. A chat answer can satisfy a requested
 answer; a requested saved report requires writing the file, reopening it, and
 returning its real path and scope.
+
+For saved findings or recommendations, follow the shared
+[creation workflow](../midden-shared/creation.md). Load the active style,
+preserve exact evidence and counterevidence, create its receipt, and run
+`midden share-safe` last. For repeated-workflow and skill/rule discovery,
+use the lessons skill rather than turning every observation into an article.

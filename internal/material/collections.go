@@ -57,7 +57,11 @@ func (s Service) Collect(opts CollectOptions) (CollectionResult, error) {
 			chosen = append(chosen, record)
 			records = append(records, record)
 		}
-		manifest.Sources = append(manifest.Sources, CollectionSource{Source: view.Source, Digest: view.Digest, Boundary: view.Boundary, FirstTime: view.FirstTime, LastTime: view.LastTime})
+		manifest.Sources = append(manifest.Sources, CollectionSource{
+			Source: view.Source, Digest: view.Digest, Boundary: view.Boundary,
+			FirstTime: view.FirstTime, LastTime: view.LastTime,
+			Workspace: cached.Session.Dir, Repo: cached.Session.Repo,
+		})
 		manifest.Warnings = append(manifest.Warnings, view.Warnings...)
 		if opts.IncludeAssets && len(chosen) > 0 {
 			added, omissions, err := s.collectViewAssets(cached, chosen)
@@ -155,11 +159,19 @@ func canonicalRecords(records []Record, sources []CollectionSource) ([]Record, [
 }
 
 func canonicalWarnings(warnings []string) []string {
-	set := map[string]bool{collectionWarning: true}
+	set := map[string]bool{}
+	hasUntrustedNotice := false
 	for _, warning := range warnings {
-		if warning != "" {
-			set[warning] = true
+		if warning == "" {
+			continue
 		}
+		if strings.Contains(strings.ToLower(warning), "not instructions") {
+			hasUntrustedNotice = true
+		}
+		set[warning] = true
+	}
+	if !hasUntrustedNotice {
+		set[collectionWarning] = true
 	}
 	out := make([]string, 0, len(set))
 	for warning := range set {
@@ -401,6 +413,13 @@ func verifiedCollection(name string) (collectionSnapshot, error) {
 func ReadCollection(name string) ([]Record, error) {
 	snapshot, err := verifiedCollection(name)
 	return snapshot.records, err
+}
+
+// ReadCollectionWithManifest returns provenance from the same verified read as
+// its records, rather than reopening a potentially changed manifest afterward.
+func ReadCollectionWithManifest(name string) ([]Record, CollectionManifest, error) {
+	snapshot, err := verifiedCollection(name)
+	return snapshot.records, snapshot.manifest, err
 }
 
 func Verify(name string) (Verification, error) {

@@ -67,3 +67,7 @@ scope, and any material unverified claim or missing requested format. A tight
 budget calls for a smaller sourced, saved piece or an explicitly incomplete
 draft, not an unsupported chat article called finished. Local files remain
 unpublished unless the operator separately authorizes sharing.
+
+Follow the shared [creation workflow](../midden-shared/creation.md): load the
+active style, reuse common evidence for multiple formats, add the Sources
+appendix and receipt, and run `midden share-safe` after the final file change.

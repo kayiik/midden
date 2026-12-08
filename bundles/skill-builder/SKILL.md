@@ -1,0 +1,22 @@
+---
+name: midden-skill-builder
+description: Build a repeatable, verified skill bundle from a Midden source collection using `midden skill bundle`.
+---
+
+# Build a verified skill bundle
+
+Read [sources](../midden-shared/sources.md) and [creation](../midden-shared/creation.md).
+Verify the source collection before building, and never invent unverified citations.
+
+## Workflow
+
+1. Confirm the source collection verifies cleanly:
+   ```sh
+   midden collection verify <collection-dir>
+   ```
+2. Build the skill bundle twice into distinct output folders to verify deterministic repeatability:
+   ```sh
+   midden skill bundle --name <skill-name> --collection <collection-dir> --out <out-1>
+   midden skill bundle --name <skill-name> --collection <collection-dir> --out <out-2>
+   ```
+3. Confirm both `bundle.json` manifests report the same `repeat_key`, `collection_digest`, and `skill_digest`, and run `midden share-safe` on the bundle before sharing.

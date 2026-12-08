@@ -97,6 +97,29 @@ func parseAssetRecord(tool core.Tool, raw []byte) ([]assetSpec, error) {
 			specs = append(specs, parseAssetObject(record))
 		}
 		addAttachments(record)
+	case core.ToolCodex:
+		// An image the person gave a message is an input_image block of the
+		// message's content, as a data URL or an address. The event_msg
+		// records repeat it for display and are left alone.
+		if record.text("type") != "response_item" {
+			break
+		}
+		content := bytes.TrimSpace(record.object("payload")["content"])
+		if len(content) > 0 && content[0] == '[' {
+			err := eachAssetObject(content, func(block assetObject) bool {
+				if block.text("type") == "input_image" {
+					spec := parseAssetObject(block)
+					if address := block.text("image_url"); address != "" {
+						spec.reference = address
+					}
+					specs = append(specs, spec)
+				}
+				return len(specs) <= MaxAssets
+			})
+			if err != nil {
+				return nil, fmt.Errorf("Asset inspection omitted: unsupported content block array.")
+			}
+		}
 	}
 	return specs, nil
 }

@@ -15,12 +15,12 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Exercise the complete installer with stock macOS tools
-        run: python -B -m unittest discover -s tests/bootstrap -p test_unix.py -v
+        run: python -B scripts/run-suite-with-proof.py unittest -s tests/bootstrap -p test_unix.py -v
   core-and-install:
     strategy:
       fail-fast: false
@@ -32,19 +32,23 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: apps/midden-ui/go.mod
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Full deterministic core validation
         run: |
-          go test ./... -count=1
+          python -B scripts/run-suite-with-proof.py go -- ./... -count=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $IsWindows) {
+            go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           $modules = go list -deps -f '{{if not .Standard}}{{.Module.Path}}{{with .Module.Replace}} => {{.Path}}{{end}}{{end}}' ./cmd/midden
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $approved = @(
@@ -66,10 +70,10 @@ jobs:
           }
       - name: Installer and release behaviour
         run: |
-          python -B -m unittest discover -s tests/release -p "test_*.py" -v
+          python -B scripts/run-suite-with-proof.py unittest -s tests/release -p "test_*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = if ($IsWindows) { 'test_powershell.py' } else { 'test_unix.py' }
-          python -B -m unittest discover -s tests/bootstrap -p $installer -v
+          python -B scripts/run-suite-with-proof.py unittest -s tests/bootstrap -p $installer -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Independent native products
         run: |
@@ -81,18 +85,56 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: midden-products-${{ runner.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/midden-products/*
           if-no-files-found: error
           retention-days: 14
+  plugin-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            suffix: windows-amd64
+          - goos: windows
+            goarch: arm64
+            suffix: windows-arm64
+          - goos: linux
+            goarch: amd64
+            suffix: linux-amd64
+          - goos: linux
+            goarch: arm64
+            suffix: linux-arm64
+          - goos: darwin
+            goarch: amd64
+            suffix: darwin-amd64
+          - goos: darwin
+            goarch: arm64
+            suffix: darwin-arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: apps/midden-ui/go.mod
+      - name: Build Core and proxy across all six targets
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -o "${RUNNER_TEMP}/midden-${{ matrix.suffix }}" ./cmd/midden
+          go build -trimpath -o "${RUNNER_TEMP}/midden-proxy-${{ matrix.suffix }}" ./cmd/midden-proxy
   bundle-rendering:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Install declared rendering dependency on the disposable runner
@@ -103,6 +145,7 @@ jobs:
             if ! timeout 90 sudo apt-get update -qq; then
               echo "::warning::apt-get update did not finish (try $attempt)"
             elif timeout 150 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pandoc; then
+              pandoc --version | head -n 1
               exit 0
             else
               echo "::warning::apt-get install pandoc did not finish (try $attempt)"
@@ -115,4 +158,4 @@ jobs:
           python -m pip install playwright==1.63.0
           python -m playwright install --with-deps chromium --only-shell
       - name: Render and inspect synthetic outcome artifacts
-        run: python -B -m unittest discover -s tests/bundles -p "test_*.py" -v
+        run: python -B scripts/run-suite-with-proof.py unittest -s tests/bundles -p "test_*.py" -v

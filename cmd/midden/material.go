@@ -41,6 +41,7 @@ func materialFlags(name string) (*flag.FlagSet, *material.Service, *bool) {
 	fs.StringVar(&service.Roots.Copilot, "copilot-root", service.Roots.Copilot, "explicit Copilot source store")
 	fs.StringVar(&service.Roots.Claude, "claude-root", service.Roots.Claude, "explicit Claude source store")
 	fs.StringVar(&service.Roots.Opencode, "opencode-db", service.Roots.Opencode, "explicit OpenCode source database")
+	fs.StringVar(&service.Roots.Codex, "codex-root", service.Roots.Codex, "explicit Codex CLI source store")
 	fs.BoolVar(&service.Roots.Strict, "sources-only", service.Roots.Strict, "use only explicitly supplied source stores")
 	asJSON := fs.Bool("json", false, "structured JSON result")
 	return fs, service, asJSON
@@ -54,7 +55,7 @@ func runMaterial(command string, args []string, out io.Writer) error {
 	var views, records repeatedStrings
 	fs.Var(&views, "view", "source view id (repeat for collection)")
 	fs.Var(&records, "record", "source record/window id (repeat to select)")
-	tool := fs.String("tool", "", "source tool: copilot, claude or opencode")
+	tool := fs.String("tool", "", "source tool: "+core.ToolNames())
 	session := fs.String("session", "", "exact source session id")
 	limit := fs.Int("limit", 24, "maximum records to sample/read (1..256)")
 	chars := fs.Int("chars", 800, "maximum visible characters per source window (80..8192)")
@@ -232,17 +233,17 @@ func pageView(view material.View, offset, limit int) (materialPage, error) {
 
 func runCollection(args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(out, "Usage: midden collection inspect|read|search|select|merge|verify|export <path> [--json]\nUse <operation> --help for selection and output flags.")
+		_, err := fmt.Fprintln(out, "Usage: midden collection inspect|read|search|select|merge|verify|export|migrate <path> [--json]\nUse <operation> --help for selection and output flags.")
 		return err
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("usage: midden collection inspect|read|search|select|merge|verify|export <path>")
+		return fmt.Errorf("usage: midden collection inspect|read|search|select|merge|verify|export|migrate <path>")
 	}
 	action := args[0]
 	fs := flag.NewFlagSet("collection "+action, flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "structured output")
 	destination := fs.String("out", "", "new output path")
-	format := fs.String("format", "directory", "export format: directory, jsonl, markdown")
+	format := fs.String("format", "directory", "export format: directory, jsonl, markdown, html")
 	query := fs.String("query", "", "literal text query")
 	quote := fs.String("quote", "", "explicit words to check against one selected source record")
 	offset := fs.Int("offset", 0, "record page offset")
@@ -376,6 +377,18 @@ func runCollection(args []string, out io.Writer) error {
 			return err
 		}
 		return emitMaterial(out, *asJSON, map[string]any{"path": *destination, "format": *format})
+	case "migrate":
+		if *destination == "" {
+			return fmt.Errorf("--out is required")
+		}
+		if fs.NArg() != 1 {
+			return fmt.Errorf("migrate accepts one collection")
+		}
+		result, err := material.Migrate(path, *destination)
+		if err != nil {
+			return err
+		}
+		return emitMaterial(out, *asJSON, result)
 	default:
 		return fmt.Errorf("unknown collection operation %q", action)
 	}

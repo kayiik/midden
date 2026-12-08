@@ -9,9 +9,9 @@ import urllib.request
 import zipfile
 
 
-BUNDLE_SUFFIXES = {".md", ".py", ".json", ".yaml", ".yml", ".css", ".svg", ".png", ".lua"}
+BUNDLE_SUFFIXES = {".md", ".py", ".mjs", ".json", ".yaml", ".yml", ".css", ".svg", ".png", ".lua"}
 TARGETS = ("windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64")
-PRODUCTS = ("core", "bundle", "app")
+PRODUCTS = ("core", "bundle", "app", "proxy")
 INSTALLERS = ("install.ps1", "install.sh")
 MANIFEST_FORMAT = "midden-release-v2"
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -20,6 +20,12 @@ COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SKILL_FOLDERS = {
     "investigation": "midden-investigation", "article": "midden-article",
     "presentation": "midden-presentation", "long-form": "midden-long-form",
+    "short-form": "midden-short-form", "report": "midden-report",
+    "lessons": "midden-lessons", "teaching": "midden-teaching",
+    "media": "midden-media",
+    "skill-builder": "midden-skill-builder",
+    "flow-builder": "midden-flow-builder",
+    "corpus-builder": "midden-corpus-builder",
     "midden-shared": "midden-shared",
 }
 # The app mode fetches Pandoc from its own release; Midden does not redistribute it.
@@ -55,21 +61,21 @@ PANDOC_NOTICE = (
 )
 # The App ships compa-kernel unchanged from Compa's own release, checked against these digests:
 # each archive's, as Compa's SHA256SUMS lists it, and each file Midden takes from it.
-COMPA_VERSION = "0.0.1"
+COMPA_VERSION = "0.0.3"
 COMPA_RELEASE = f"https://github.com/kayiik/compa/releases/download/v{COMPA_VERSION}/"
 COMPA_ARCHIVES = {
-    "windows/amd64": ("compa_0.0.1_windows_amd64.zip", "6f03a6a9a600e3a2203626934130483b7b3b4e03385480cdb36051ef8c13a9fe",
-                      "2cce714fcb41407dc8fdfdbb4cd213ad096b082b13916c1f85a2f581cd897a03"),
-    "windows/arm64": ("compa_0.0.1_windows_arm64.zip", "855f598c7f7c8aacb81b6f265883479b0426056214e5adffde330daaa79cf04e",
-                      "c30c73a6961b9981f32f855d07196aeb7a5e36c1b30f9ba07f6ebec34ca40ad3"),
-    "linux/amd64": ("compa_0.0.1_linux_amd64.tar.gz", "a47de233e1f75f92b6ae8080727a839ad91d19ae3dea5bdafcd618bdf0a22619",
-                    "a3df6064859409fb21f5bd1abc70241fce8cd739372a3bfc8ec1cbd2e07ad394"),
-    "linux/arm64": ("compa_0.0.1_linux_arm64.tar.gz", "dfbeca13c25f39eec84deb54c1af8623d77d7ba82e811b2a43aa2195ffc8ffa8",
-                    "e17555f48e87d6a89856f767483e7a287eaa66a8317da7e83f63b3a6f21d0c2c"),
-    "darwin/amd64": ("compa_0.0.1_darwin_amd64.tar.gz", "01230fde08b74abaed83373d009746eed66ec10d008dee483e478b49c98ef8c6",
-                     "cefddaa9824acc17df77f6c7ec3f8429c80d09165e89156fd8c26709c905e93f"),
-    "darwin/arm64": ("compa_0.0.1_darwin_arm64.tar.gz", "46f14928df11e32b07c50c962c31ad0a74495c0d49a306296bff365ba16cc143",
-                     "efe6e5a58c643202276a9b400940d7bc6c5828b1d74879aca5f936e6fc8bfe4a"),
+    "windows/amd64": ("compa_0.0.3_windows_amd64.zip", "411cd7a79b08e49c02035af3540ab64199af403c346c7600d49a7431f1bef5cb",
+                      "11bb57b35d29559917046b803e838a3f9c95586a1baf8c659b1db57f8ce03baa"),
+    "windows/arm64": ("compa_0.0.3_windows_arm64.zip", "ecbfb24c3a2020d3dafff31644c517601051df46aa59f76070caacfffd607797",
+                      "4f00dd6e901636681a33937eb884194c7b28f26ec5af6f4c92cbac5d997ab401"),
+    "linux/amd64": ("compa_0.0.3_linux_amd64.tar.gz", "10906f41c195fe55ae370eec2b7f12b5e18b4febfa5e677a4c9461b5ec34187b",
+                    "4741cdee544d17288738fbe64f654bc3afdecd2fa1f126dfbe2e4b24d8bba75c"),
+    "linux/arm64": ("compa_0.0.3_linux_arm64.tar.gz", "f133aba986fd2836e2f1eace189d0311cbbde35f1befeceb103c33f51c77879b",
+                    "3081fcd038159f9e658a1dad6245e1ba4b9a1612707bea839d945e727155c727"),
+    "darwin/amd64": ("compa_0.0.3_darwin_amd64.tar.gz", "ec04f5fdf314f05415a2b04c2c22cbc977f95e5614ede5b7853b579ad16ff27c",
+                     "42ee9fbeb1c079a912b1327a9f3a992c86d948ff7d978509d4de2189366b741e"),
+    "darwin/arm64": ("compa_0.0.3_darwin_arm64.tar.gz", "3b1164b139703ce514a9d23a544df644358b48e9d3565d72f05a63af5802b04e",
+                     "7ac8b6d0f326fa1c55bb68bdc1fdc17775174bcb0e457a1116cf8a0d9d0335d5"),
 }
 COMPA_TEXTS = (("LICENSE", "app/compa/LICENSE", "4373e3ecad19c9f494f5faee7e02c4595e64344714e40eb21e34dbfba231a02f"),
                ("NOTICE", "app/compa/NOTICE", "65d2feac59096d8a88c46bc3e5417c42a3ff1664578926994ca4543ed09ca56f"))
@@ -173,7 +179,7 @@ def archive_name(product, version, target):
         if target != "universal":
             raise ValueError("Bundle target must be universal")
         return f"midden-bundle_{version}.zip"
-    if product not in ("core", "app") or target not in TARGETS:
+    if product not in ("core", "app", "proxy") or target not in TARGETS:
         raise ValueError("Unsupported release product or target")
     suffix = ".zip" if target.startswith("windows/") else ".tar.gz"
     return f"midden-{product}_{version}_{target.replace('/', '_')}{suffix}"
@@ -360,6 +366,17 @@ def materialize_inputs(root, revision, files, destination):
 def dependency_notices(cwd, package, env, extra=()):
     """Collect license/notice texts only from the production dependency graph, plus extra modules."""
     return format_notices(dependency_modules(cwd, package, env) | set(extra))
+
+
+def kernel_version_skew(app_modules, kernel_modules):
+    """(module, the App's version, compa-kernel's) of each kayiik module both compile in at different versions.
+
+    The App checks model connections by building them as compa-kernel does, so a connection the App
+    checks behaves as the kernel's only while both compile the same versions of these modules.
+    """
+    kernel = {path: version for path, version, _ in kernel_modules if path.startswith(KAYIIK_PREFIX)}
+    return sorted({(path, version, kernel[path]) for path, version, _ in app_modules
+                   if path in kernel and kernel[path] != version})
 
 
 def binary_modules(binary, env, workdir):

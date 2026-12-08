@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -44,6 +45,21 @@ func (j processJob) add(process *os.Process) {
 
 func (j processJob) close() {
 	if j.handle != 0 {
+		// MCP servers are descendants of the kernel. A successful gateway
+		// shutdown can leave one briefly alive; wait for the job to empty
+		// before returning so an upgrade can replace Core immediately.
+		_ = windows.TerminateJobObject(j.handle, 0)
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var accounting struct {
+				TotalUser, TotalKernel, PeriodUser, PeriodKernel                 int64
+				PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses uint32
+			}
+			if err := windows.QueryInformationJobObject(j.handle, 1, uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil); err != nil || accounting.ActiveProcesses == 0 {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
 		windows.CloseHandle(j.handle)
 	}
 }

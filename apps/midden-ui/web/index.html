@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>Midden</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body data-route="sessions">
+<body data-route="studio">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="#/sessions">Midden</a>
+    <a class="brand" href="#/studio">Midden</a>
     <span id="workspace" class="pill" title="">Loading workspace...</span>
     <span class="spacer"></span>
     <a id="modelChip" class="chip" href="#/models">Model loading...</a>
@@ -24,14 +24,24 @@
   <div class="layout">
     <nav class="side" aria-label="Main">
       <span class="nav-label" aria-hidden="true">Work</span>
+      <a href="#/studio" data-nav="studio">Create</a>
+      <a href="#/project" data-nav="project">Project</a>
       <a href="#/sessions" data-nav="sessions">Sessions</a>
       <a href="#/sources" data-nav="sources">Sources</a>
       <a href="#/files" data-nav="files">Files</a>
       <a href="#/assistant" data-nav="assistant">Assistant</a>
       <span class="grow" aria-hidden="true"></span>
+      <a href="#/usage" data-nav="usage">Usage</a>
+      <a href="#/jobs" data-nav="jobs">Scheduled jobs</a>
+      <a href="#/capabilities" data-nav="capabilities">Capabilities</a>
       <a href="#/models" data-nav="models">Models</a>
     </nav>
     <main id="main" tabindex="-1">
+      <section id="view-studio" class="view" data-view="studio" aria-label="Create" hidden></section>
+      <section id="view-project" class="view" data-view="project" aria-label="Project" hidden></section>
+      <section id="view-usage" class="view" data-view="usage" aria-label="Usage" hidden></section>
+      <section id="view-capabilities" class="view" data-view="capabilities" aria-label="Capabilities and voice" hidden></section>
+      <section id="view-jobs" class="view" data-view="jobs" aria-label="Scheduled jobs" hidden></section>
       <section id="view-sessions" class="view" data-view="sessions" aria-label="Sessions" hidden></section>
       <section id="view-evidence" class="view" data-view="evidence" aria-label="Evidence" hidden></section>
       <section id="view-sources" class="view" data-view="sources" aria-label="Sources" hidden></section>
@@ -49,7 +59,9 @@
               <h3 id="fileName"></h3><p id="fileMeta" class="quiet"></p>
               <div class="file-actions"><button id="expandPreview" type="button" disabled>Expand preview</button><button id="toggleSource" type="button" aria-pressed="false" hidden>Show source</button><button id="downloadFile" type="button">Download</button><button id="reviseFile" type="button">Ask for a revision</button></div>
               <p id="previewHint" class="quiet"></p><pre id="fileContent"></pre><div id="fileMarkdown" class="md file-md" hidden></div>
-              <iframe id="fileFrame" title="Sandboxed artifact preview" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+               <iframe id="fileFrame" title="Sandboxed artifact preview" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+               <div id="fileMedia" class="file-media" hidden></div>
+               <div id="revisionPanel"></div>
               <details class="fingerprint"><summary>SHA-256 fingerprint</summary><code id="fileHash"></code></details>
             </section>
             <div id="quoteCheck"></div>
@@ -78,6 +90,7 @@
               <p id="sessionLoading" class="quiet" role="status" hidden>Loading conversation...</p>
               <p id="sessionError" class="error" role="alert" hidden></p>
               <div id="messages" role="log" aria-label="Conversation messages" aria-live="off"></div>
+              <div id="questions" class="questions" hidden></div>
               <details id="activity" class="activity" hidden><summary id="activitySummary">Tool activity</summary><div id="activityList"></div></details>
             </div>
             <form id="composer" class="composer">
@@ -102,6 +115,7 @@
     <div class="dialog-heading"><h2 id="previewTitle">File preview</h2><button id="closePreview" type="button">Close preview</button></div>
     <p id="previewError" class="error" role="alert" hidden></p>
     <pre id="expandedText"></pre><div id="expandedMarkdown" class="md file-md" hidden></div><iframe id="expandedFrame" title="Expanded sandboxed artifact preview" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+    <div id="expandedMedia" class="file-media" hidden></div>
   </dialog>
   <p id="announcement" class="sr-only" role="status"></p>
   <noscript>Midden needs JavaScript to reach the App running on this computer.</noscript>

@@ -71,3 +71,7 @@ mode, then open its images; structural checks alone do not fill this slot.
 
 Revise and rerender the same target. Return workspace paths, changes, and remaining
 gaps. Session temp is scratch, not the sole final home. Keep publication separate.
+
+Follow the shared [creation workflow](../midden-shared/creation.md): load the
+active style and team guidance, keep related outputs on the shared collection,
+add source notes and revision receipts, and run `midden share-safe` last.

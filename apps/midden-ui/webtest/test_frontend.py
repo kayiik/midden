@@ -31,14 +31,21 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import threading
+import time
 import unittest
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect
+
+from browser_fixture import session as browser_session
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+# The Compa release the App ships, as the release contract pins it.
+COMPA_VERSION = re.search(r'^COMPA_VERSION = "([^"]+)"$', (Path(__file__).resolve().parents[3] / "scripts" / "release_contract.py")
+                          .read_text(encoding="utf-8"), re.M).group(1)
 PREVIEW_CSP = (
     "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
@@ -85,7 +92,7 @@ class MockHost:
         self.csrf = "synthetic-csrf"
         self.tokens = {self.csrf}
         self.replay = []
-        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion="0.0.1")
+        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion=COMPA_VERSION)
         self.model = dict(configured=True, defaultModel="synthetic/synthetic-model",
                           summary="synthetic/synthetic-model", setupError="")
         self.roster = [dict(id=kind, label=label, defaultEndpoint=f"https://{kind}.invalid/v1",
@@ -112,6 +119,7 @@ class MockHost:
         self.contents = {"draft & notes.txt": "<img src=x onerror=alert(1)>\nSynthetic notes.",
                          "sample.html": PREVIEW_HTML}
         self.active = None
+        self.extension = dict(url="", connected=False)
         self.calls, self.clients, self.failures = [], [], {}
         self.gates = {}
         self.seq, self.turns = 0, 0
@@ -120,7 +128,7 @@ class MockHost:
 
     def model_state(self):
         return dict(roster=self.roster, instances=self.instances, routes=[], activeModels=[],
-                    defaultModel=self.model.get("defaultModel", ""), extension=dict(url="", connected=False),
+                    defaultModel=self.model.get("defaultModel", ""), extension=dict(self.extension),
                     configured=self.model.get("configured", False), setupError=self.model.get("setupError", ""))
 
     def connect_instance(self, _handler, body):
@@ -167,7 +175,8 @@ class MockHost:
                 gate = host.gates.get((self.command, path))
                 if gate is not None:
                     gate.arrived.set()
-                    gate.release.wait()
+                    if not gate.release.wait(timeout=10):
+                        raise TimeoutError("Synthetic API gate was not released within 10 seconds")
 
             def reply(self, data, status=200, mime="application/json"):
                 body = json.dumps(data).encode() if mime == "application/json" else data
@@ -177,7 +186,12 @@ class MockHost:
                 if urlsplit(self.path).path == "/preview":
                     self.send_header("Content-Security-Policy", PREVIEW_CSP)
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    # The browser may close an idle SSE/GET while a test context
+                    # is shutting down; this is transport cleanup, not a failed assertion.
+                    pass
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -314,22 +328,19 @@ class MockHTTPServer(ThreadingHTTPServer):
 class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.playwright.stop()
+        engine = os.environ.get("MIDDEN_TEST_BROWSER_ENGINE", "chromium")
+        cls.playwright, cls.browser = browser_session.get(engine)
 
     def setUp(self):
         self.host = MockHost()
         self.original_files = dict(self.host.contents)
         self.server = MockHTTPServer(("127.0.0.1", 0), self.host.handler())
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.01}, daemon=True)
         self.thread.start()
         self.context = self.browser.new_context(viewport={"width": 1440, "height": 960})
         self.waiting_gate = None
+        self.test_started = time.monotonic()
 
         async def gate_ready():
             return await asyncio.to_thread(self.waiting_gate.arrived.wait, 5)
@@ -351,6 +362,8 @@ class BrowserCase(unittest.TestCase):
         self.external_requests = []
         self.context.route("https://preview-network.invalid/**", self.external_probe)
         self.page = self.context.new_page()
+        self.page.set_default_timeout(5000)
+        self.page.set_default_navigation_timeout(10000)
         self.browser_requests = []
         self.page.on("request", lambda request: self.browser_requests.append(
             (request.method, unquote(urlsplit(request.url).path))))
@@ -359,6 +372,7 @@ class BrowserCase(unittest.TestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("console", lambda message: self.console.append(message.text))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.addCleanup(self.check_test_budget)
         self.addCleanup(self.cleanup)
 
     def external_probe(self, route):
@@ -366,6 +380,8 @@ class BrowserCase(unittest.TestCase):
         route.fulfill(status=200, body="Synthetic network response; should not be reached")
 
     def cleanup(self):
+        for gate in self.host.gates.values():
+            gate.release.set()
         self.host.running = False
         for client in self.host.clients.copy():
             client.put(None)
@@ -383,8 +399,16 @@ class BrowserCase(unittest.TestCase):
             if method != "GET":
                 self.assertIn(token, self.host.tokens)
 
+    def check_test_budget(self):
+        elapsed = time.monotonic() - self.test_started
+        limit = float(os.environ.get("MIDDEN_TEST_MAX_SECONDS", "15"))
+        if elapsed > limit:
+            raise AssertionError(
+                f"browser scenario exceeded {limit:.1f}s: {elapsed:.3f}s"
+            )
+
     def open(self, route="#/assistant"):
-        self.page.goto(self.url + "/" + route)
+        self.page.goto(self.url + "/" + route, wait_until="domcontentloaded")
         expect(self.page.locator("#connection")).to_have_text("Live updates connected")
         expect(self.page.locator("#sessionList button")).to_have_count(len(self.host.sessions))
 
@@ -439,10 +463,14 @@ class BrowserCase(unittest.TestCase):
         return self.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     def screenshot(self, name):
-        if directory := os.environ.get("MIDDEN_UI_SCREENSHOTS"):
+        directory = os.environ.get("MIDDEN_UI_SCREENSHOTS")
+        if not directory and os.environ.get("MIDDEN_CHECK_ARTIFACTS"):
+            directory = str(Path(os.environ["MIDDEN_CHECK_ARTIFACTS"]) / "screenshots")
+        if directory:
             target = Path(directory)
             target.mkdir(parents=True, exist_ok=True)
-            self.page.screenshot(path=str(target / name), full_page=True)
+            self.page.evaluate("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }")
+            self.page.screenshot(path=str(target / name), full_page=True, animations="disabled", caret="hide", timeout=15000)
 
     def start_turn(self):
         self.page.get_by_label("Message", exact=True).fill("Help me turn these notes into a short explanation.")
@@ -469,7 +497,7 @@ class FrontendTests(BrowserCase):
     def test_boot_history_new_conversation_and_draft_preservation(self):
         self.open()
         expect(self.page.locator("#workspace")).to_have_text("Synthetic workspace")
-        expect(self.page.locator("#versions")).to_contain_text("Compa 0.0.1")
+        expect(self.page.locator("#versions")).to_contain_text(f"Compa {COMPA_VERSION}")
         expect(self.page.locator("#appNotice")).to_be_visible()
         expect(self.page.locator("#appNotice")).to_contain_text("this is not an OS sandbox")
         expect(self.page.locator("#skills")).to_contain_text("Understand source material")
@@ -780,7 +808,7 @@ class FrontendTests(BrowserCase):
         self.assertEqual(self.page.locator("#chatScroll").evaluate("element => element.scrollTop"), 0)
         self.screenshot("mobile-chat.png")
         nav = self.page.get_by_role("navigation", name="Main")
-        expect(nav.get_by_role("link")).to_have_text(["Sessions", "Sources", "Files", "Assistant", "Models"])
+        expect(nav.get_by_role("link")).to_have_text(["Create", "Project", "Sessions", "Sources", "Files", "Assistant", "Usage", "Scheduled jobs", "Capabilities", "Models"])
         bar, main = nav.bounding_box(), self.page.locator("main").bounding_box()
         self.assertLessEqual(bar["y"] + bar["height"], main["y"] + 1, "Navigation is a bar above the view")
         self.assertLess(bar["height"], 60, "Navigation links share one row")
@@ -802,6 +830,7 @@ class FrontendTests(BrowserCase):
         self.page.keyboard.press("Enter")
         connect = self.page.locator(".prov-card").filter(has_text="OpenAI").get_by_role("button", name="Connect", exact=True)
         connect.focus()
+        expect(connect).to_be_focused()
         self.page.keyboard.press("Enter")
         expect(self.page.get_by_role("dialog", name="Connect OpenAI").get_by_label("API key")).to_be_focused()
         self.page.keyboard.press("Escape")
@@ -809,9 +838,12 @@ class FrontendTests(BrowserCase):
         self.assertTrue(self.fits_width())
         self.nav("Assistant").focus()
         self.page.keyboard.press("Enter")
-        self.page.get_by_label("Message", exact=True).fill("First line")
-        self.page.get_by_label("Message", exact=True).press("Enter")
-        expect(self.page.get_by_label("Message", exact=True)).to_have_value("First line\n")
+        expect(self.nav("Assistant")).to_have_attribute("aria-current", "page")
+        message = self.page.get_by_label("Message", exact=True)
+        expect(message).to_be_visible()
+        message.fill("First line")
+        message.press("Enter")
+        expect(message).to_have_value("First line\n")
         for width in (320, 768, 960, 1024):
             self.page.set_viewport_size({"width": width, "height": 844})
             self.assertTrue(self.fits_width(), width)
@@ -1004,9 +1036,12 @@ class FrontendTests(BrowserCase):
         expect(section.get_by_label("Secret")).to_have_value("synthetic-key-only")
         self.assertNotIn("synthetic-key-only", self.page.content())
         del self.host.failures["PUT", "/api/models/extension"]
-        self.host.routes["PUT", "/api/models/extension"] = lambda *_: dict(
-            providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
-            state=self.host.model_state())
+
+        def connected(*_):
+            self.host.extension = dict(url="http://127.0.0.1:18889", connected=True)
+            return dict(providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
+                        state=self.host.model_state())
+        self.host.routes["PUT", "/api/models/extension"] = connected
         with self.api_response("PUT", "/api/models/extension"):
             section.get_by_role("button", name="Connect", exact=True).click()
         expect(section.locator(".status-message")).to_have_text("Connected. 1 provider Midden can use.")

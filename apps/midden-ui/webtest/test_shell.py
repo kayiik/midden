@@ -9,10 +9,10 @@ import re
 
 from playwright.sync_api import expect
 
-from test_frontend import BrowserCase
+from test_frontend import COMPA_VERSION, BrowserCase
 
 
-VIEWS = ("sessions", "evidence", "sources", "files", "assistant", "models")
+VIEWS = ("studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models")
 COLLECTION = dict(path="sources/synthetic", record_count=3, source_count=1, asset_count=0,
                   records_digest="c" * 64, warnings=[])
 ARTICLE = "Write an article from these sources. Ask me about the audience and length first if they're unclear."
@@ -29,13 +29,13 @@ class ShellTests(BrowserCase):
             else:
                 expect(section).to_be_hidden()
 
-    def test_default_route_shows_sessions(self):
+    def test_default_route_shows_the_outcome_first_studio(self):
         self.open("")
-        self.shows_only("sessions")
-        expect(self.page.get_by_role("heading", name="Sessions", level=1)).to_be_visible()
-        expect(self.nav("Sessions")).to_have_attribute("aria-current", "page")
+        self.shows_only("studio")
+        expect(self.page.get_by_role("heading", name="Create from your recorded work", level=1)).to_be_visible()
+        expect(self.nav("Create")).to_have_attribute("aria-current", "page")
         self.page.evaluate("location.hash = '#/not-a-view'")
-        self.shows_only("sessions")
+        self.shows_only("studio")
         self.assert_no_api_calls()
 
     def test_navigation_marks_only_the_current_view(self):
@@ -87,13 +87,13 @@ class ShellTests(BrowserCase):
     def test_footer_reports_versions_and_live_updates(self):
         self.open()
         footer = self.page.locator("footer")
-        expect(footer.locator("#versions")).to_have_text("Midden test-ui · powered by Compa 0.0.1 · core test-core")
+        expect(footer.locator("#versions")).to_have_text(f"Midden test-ui · powered by Compa {COMPA_VERSION} · core test-core")
         expect(footer.locator("#connection")).to_have_text("Live updates connected")
         self.host.versions.update(uiVersion="", coreVersion="midden v9.9.9")
         with self.api_response("GET", "/api/status"):
             self.host.emit("status")
         expect(footer.locator("#versions")).to_have_text(
-            "Midden (version not reported) · powered by Compa 0.0.1 · core v9.9.9")
+            f"Midden (version not reported) · powered by Compa {COMPA_VERSION} · core v9.9.9")
 
     def test_deep_links_open_a_file_and_a_conversation(self):
         self.open("#/files/sample.html")

@@ -25,6 +25,8 @@ func CheckDestination(out string, roots Roots) error {
 			protected = []string{source.Root}
 		case *Claude:
 			protected = []string{source.Root}
+		case *Codex:
+			protected = []string{source.Root}
 		case *Opencode:
 			resolved, err := resolveDestinationPath(source.DB)
 			if err != nil {

@@ -74,7 +74,22 @@ func fakeModelService(t *testing.T, key string, toolCalls bool, models ...string
 			}
 			json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
 		case r.Method == "POST" && r.URL.Path == "/v1/chat/completions":
-			io.Copy(io.Discard, r.Body)
+			var request struct {
+				Stream bool `json:"stream"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			if request.Stream {
+				// As the kernel's requests are answered: a stream of chunks.
+				w.Header().Set("Content-Type", "text/event-stream")
+				if toolCalls {
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":"}}]}}]}`+"\n\n")
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"true}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+				} else {
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"I cannot use tools."},"finish_reason":"stop"}]}`+"\n\n")
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+				return
+			}
 			if toolCalls {
 				w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}]},"finish_reason":"tool_calls"}]}`))
 			} else {

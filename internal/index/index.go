@@ -154,6 +154,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   bytes          INTEGER,
   noise          INTEGER DEFAULT 0,
   transcript     TEXT,
+  agent_version  TEXT NOT NULL DEFAULT '',
+  session_key    TEXT NOT NULL DEFAULT '',
   seen_at        INTEGER NOT NULL,
   scan_gen       INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tool, id)
@@ -220,6 +222,14 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(
+  tool UNINDEXED,
+  session_id UNINDEXED,
+  record_id UNINDEXED,
+  body,
+  tokenize='trigram'
+);
 `
 
 func (d *DB) migrate() error {
@@ -228,6 +238,14 @@ func (d *DB) migrate() error {
 	}
 	if err := d.ensureSessionGeneration(); err != nil {
 		return err
+	}
+	if _, err := d.sql.Exec(`ALTER TABLE sessions ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("add sessions.agent_version: %w", err)
+	}
+	if _, err := d.sql.Exec(`ALTER TABLE sessions ADD COLUMN session_key TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("add sessions.session_key: %w", err)
 	}
 	return nil
 }
@@ -401,9 +419,11 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 	}
 	defer clearTombstone.Close()
 
+	sessions = core.ResolveSessionKeys(sessions)
+
 	stmt, err := tx.Prepare(`
-		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen)
-		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?
+		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen,agent_version,session_key)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
 		WHERE NOT EXISTS (
 		  SELECT 1 FROM session_tombstones
 		  WHERE tool = ? AND id = ? AND scan_gen > ?
@@ -412,7 +432,8 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		  dir=excluded.dir, title=excluded.title, repo=excluded.repo,
 		  created=excluded.created, updated=excluded.updated, turns=excluded.turns,
 		  bytes=excluded.bytes, noise=excluded.noise, transcript=excluded.transcript,
-		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen
+		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen,
+		  agent_version=excluded.agent_version, session_key=excluded.session_key
 		WHERE excluded.scan_gen >= sessions.scan_gen`)
 	if err != nil {
 		return err
@@ -435,6 +456,18 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		if generation < completed[s.Tool] {
 			continue
 		}
+		key := s.SessionKey()
+		fp := s.Key
+		if fp == "" {
+			fp = key.Fingerprint()
+		}
+		// If an existing row under (tool, id) belongs to a DIFFERENT source path
+		// (different path-salted SessionKey), salt the ID so neither store overwrites the other.
+		var existingKey string
+		err := tx.QueryRow(`SELECT COALESCE(session_key,'') FROM sessions WHERE tool = ? AND id = ?`, string(s.Tool), s.ID).Scan(&existingKey)
+		if err == nil && existingKey != "" && existingKey != fp {
+			s.ID = s.ID + "~" + key.ShortSalt()
+		}
 		noise := 0
 		if s.Noise {
 			noise = 1
@@ -444,7 +477,7 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		}
 		if _, err := stmt.Exec(string(s.Tool), s.ID, s.Dir, s.Title, s.Repo,
 			unixSeconds(s.Created), unixSeconds(s.Updated), s.Turns, s.Bytes, noise,
-			s.TranscriptPath, now, generation,
+			s.TranscriptPath, now, generation, s.Version, fp,
 			string(s.Tool), s.ID, generation); err != nil {
 			return err
 		}

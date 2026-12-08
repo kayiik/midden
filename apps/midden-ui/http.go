@@ -142,6 +142,30 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, map[string]bool{"accepted": true})
+	case strings.HasPrefix(r.URL.Path, "/api/questions/") && r.Method == "POST":
+		// The person's answers to the assistant's questions, one per question,
+		// or their cancel.
+		var input struct {
+			Answers []questionAnswer `json:"answers"`
+			Cancel  bool             `json:"cancel"`
+		}
+		if !decode(w, r, &input) {
+			return
+		}
+		if input.Cancel == (input.Answers != nil) {
+			apiError(w, 400, "send either answers or cancel")
+			return
+		}
+		err := a.AnswerQuestion(r.Context(), strings.TrimPrefix(r.URL.Path, "/api/questions/"), input.Answers, input.Cancel)
+		var refused questionRefusal
+		switch {
+		case errors.As(err, &refused):
+			apiError(w, refused.status, refused.text)
+		case err != nil:
+			apiError(w, http.StatusBadGateway, err.Error())
+		default:
+			respond(w, map[string]bool{"accepted": true})
+		}
 	case r.URL.Path == "/api/events" && r.Method == "GET":
 		a.serveEvents(w, r)
 	case r.URL.Path == "/api/quit" && r.Method == "POST":
@@ -150,6 +174,21 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.serveCore(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/models/"):
 		a.serveModels(w, r)
+	case r.URL.Path == "/api/capabilities" && r.Method == "GET":
+		models, err := a.mediaCapabilities()
+		if err != nil {
+			apiError(w, 400, err.Error())
+			return
+		}
+		respond(w, map[string]any{"models": models, "basis": "saved service declarations, not live generation checks"})
+	case strings.HasPrefix(r.URL.Path, "/api/media/"):
+		a.serveMedia(w, r)
+	case r.URL.Path == "/api/studio/project" && r.Method == "GET":
+		a.serveProject(w, r)
+	case r.URL.Path == "/api/studio/snapshot" && r.Method == "POST":
+		a.serveSnapshot(w, r)
+	case r.URL.Path == "/api/jobs" || strings.HasPrefix(r.URL.Path, "/api/jobs/"):
+		a.serveJobs(w, r)
 	case r.URL.Path == "/api/files" && r.Method == "GET":
 		files, err := a.Files()
 		if err != nil {
@@ -180,7 +219,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			apiError(w, 404, "frontend file missing")
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", staticTypes[filepath.Ext(name)])
 		w.Write(raw)
 	default:

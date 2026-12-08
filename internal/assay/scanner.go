@@ -109,6 +109,20 @@ func (s *Scanner) Observe(kind, role string, payload []byte, ts time.Time) {
 			}
 		}
 	}
+	if kind == "assistant" && class != Bookkeeping {
+		if prose, calls, found := claudeToolCalls(payload); found {
+			text = prose
+			if prose == "" {
+				class, role = Exhaust, "tool"
+			}
+			if s.selection.IncludeTools {
+				text = strings.TrimSpace(prose + "\n" + calls)
+			}
+		}
+	}
+	if class == Exhaust && s.selection.IncludeTools && text == "" {
+		text = toolCallText(kind, payload)
+	}
 	if text == "" && class != Bookkeeping && s.selection.MaxChars > 0 {
 		if reference := assetReference(kind, payload); reference != "" {
 			text = reference
@@ -310,13 +324,15 @@ func assetReference(kind string, payload []byte) string {
 		metadata
 		Data    json.RawMessage `json:"data"`
 		Message json.RawMessage `json:"message"`
+		Payload json.RawMessage `json:"payload"`
 	}
 	if json.Unmarshal(payload, &record) != nil {
 		return ""
 	}
-	var data, message metadata
+	var data, message, inner metadata
 	json.Unmarshal(record.Data, &data)
 	json.Unmarshal(record.Message, &message)
+	json.Unmarshal(record.Payload, &inner)
 	label := data.Name
 	switch kind {
 	case "session.binary_asset", "session.workspace_file_changed":
@@ -337,12 +353,25 @@ func assetReference(kind string, payload []byte) string {
 			var blocks []struct {
 				Type string `json:"type"`
 			}
-			if json.Unmarshal(message.Content, &blocks) == nil {
+			// Claude's message content, or a Codex message's: its images are
+			// input_image blocks.
+			for _, content := range []json.RawMessage{message.Content, inner.Content} {
+				if json.Unmarshal(content, &blocks) != nil {
+					continue
+				}
 				for _, block := range blocks {
-					if block.Type == "image" || block.Type == "document" || block.Type == "file" {
+					switch block.Type {
+					case "image", "document", "file":
 						kind = block.Type
+					case "input_image":
+						kind = "image"
+					}
+					if kind != "" {
 						break
 					}
+				}
+				if kind != "" {
+					break
 				}
 			}
 		}
@@ -383,8 +412,58 @@ func extractText(payload []byte) string {
 			return s
 		}
 	}
+	// A Codex record's payload holds a message, a tool call or its output.
+	if inner, ok := probe["payload"]; ok {
+		if s := codexText(inner); s != "" {
+			return s
+		}
+	}
 	if s := fieldText(payload); s != "" {
 		return s
+	}
+	return ""
+}
+
+// codexText reads a Codex CLI record's payload: a message's text blocks,
+// a tool call's arguments or input, a tool's output, or a summary.
+func codexText(raw json.RawMessage) string {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return ""
+	}
+	if content, ok := obj["content"]; ok {
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(content, &blocks) == nil {
+			var texts []string
+			for _, b := range blocks {
+				switch b.Type {
+				case "text", "input_text", "output_text":
+					if b.Text != "" {
+						texts = append(texts, b.Text)
+					}
+				}
+			}
+			if len(texts) > 0 {
+				return strings.Join(texts, "\n")
+			}
+		}
+	}
+	for _, key := range []string{"output", "arguments", "input", "message", "text"} {
+		var s string
+		if json.Unmarshal(obj[key], &s) == nil && s != "" {
+			return s
+		}
+	}
+	// A tool's structured output keeps its text in content.
+	var output map[string]json.RawMessage
+	if json.Unmarshal(obj["output"], &output) == nil {
+		var s string
+		if json.Unmarshal(output["content"], &s) == nil && s != "" {
+			return s
+		}
 	}
 	return ""
 }

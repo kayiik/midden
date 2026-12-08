@@ -43,7 +43,9 @@ type fakeExtensionService struct {
 	mu        sync.Mutex
 	providers []extension.ProviderInfo
 	polls     int
-	address   string // replaces the sign-in addresses when set
+	address   string           // replaces the sign-in addresses when set
+	chats     []map[string]any // the chat requests the providers got, in order
+	refuse    string           // when set, chat requests are refused with this reason
 }
 
 func newFakeExtensionService(t *testing.T) *fakeExtensionService {
@@ -55,10 +57,10 @@ func newFakeExtensionService(t *testing.T) *fakeExtensionService {
 		{ID: "provider-b", Name: "Provider B", Surfaces: chat, Credential: extension.CredentialNone},
 		{ID: "provider-c", Surfaces: chat, Credential: extension.CredentialToken},
 		// Midden cannot use these: a browser-only sign-in, no surface
-		// llmgw-core defines, and no chat.
+		// llmgw-core defines, and an operation outside this creation surface.
 		{ID: "provider-d", Surfaces: chat, HasOAuth: true, Credential: extension.CredentialOAuth, OAuthMethods: []oauthflow.Method{oauthflow.MethodBrowser}},
 		{ID: "provider-e", Surfaces: []core.ModelSurface{"smell"}, Credential: extension.CredentialNone},
-		{ID: "provider-f", Name: "Provider F", Surfaces: []core.ModelSurface{core.ModelSurfaceAudioSpeech}, Credential: extension.CredentialNone},
+		{ID: "provider-f", Name: "Provider F", Surfaces: []core.ModelSurface{core.ModelSurfaceEmbeddings}, Credential: extension.CredentialNone},
 	}}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.Close)
@@ -139,6 +141,26 @@ func (f *fakeExtensionService) serve(w http.ResponseWriter, r *http.Request) {
 			{ID: id + "-model-1", Object: "model", OwnedBy: id},
 			{ID: id + "-model-2", Object: "model", OwnedBy: id},
 		}})
+	case "invoke", "stream":
+		// A chat completion that calls the check's tool, unless refused.
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.chats = append(f.chats, body)
+		refuse := f.refuse
+		f.mu.Unlock()
+		if refuse != "" {
+			writeFakeJSON(w, http.StatusBadRequest, map[string]string{"error": refuse})
+			return
+		}
+		call := `{"index":0,"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}`
+		if step == "stream" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[`+call+`]},"finish_reason":"tool_calls"}]}`+"\n\n"+"data: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[`+call+`]},"finish_reason":"tool_calls"}]}`)
 	case "oauth/start":
 		var request extension.OAuthStartRequest
 		json.NewDecoder(r.Body).Decode(&request)
@@ -627,10 +649,9 @@ func TestExtensionServiceSaysWhyItRefusedTheConnection(t *testing.T) {
 	}
 }
 
-// A provider that can't chat, such as text-to-speech, is neither connected
-// nor listed. One an earlier Midden connected is hidden, and goes with its
-// model list when the service is connected again.
-func TestExtensionProvidersThatCannotChatAreLeftOut(t *testing.T) {
+// An operation outside chat/media creation is left out. An earlier media
+// instance is removed if its service now offers only that unsupported surface.
+func TestExtensionProvidersOutsideCreationSurfacesAreLeftOut(t *testing.T) {
 	app := extensionTestApp(t)
 	fake := newFakeExtensionService(t)
 	speech := string(core.ModelSurfaceAudioSpeech)
@@ -698,6 +719,56 @@ func TestExtensionSignInInputReadsCodesAndAddresses(t *testing.T) {
 	}
 }
 
+// Whenever the service is connected, its providers are listed as it declares
+// them, with their sign-in controls; providers it added since are named;
+// and when it doesn't answer, the providers Midden keeps are listed with the
+// reason.
+func TestExtensionProvidersAreListedWheneverTheServiceIsConnected(t *testing.T) {
+	fake := newFakeExtensionService(t)
+	app := extensionTestApp(t)
+	var bodies []string
+	list := func() extrasReply {
+		reply := callExtras(t, app, &bodies, http.MethodGet, "/api/models/extension", nil)
+		expectStatus(t, reply, http.StatusOK)
+		return reply
+	}
+	if reply := list(); reply.value["connected"] != false || len(reply.value["providers"].([]any)) != 0 {
+		t.Fatalf("before connecting: %s", reply.body)
+	}
+	connectFakeService(t, app, fake, &bodies)
+	views := func(reply extrasReply) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, raw := range reply.value["providers"].([]any) {
+			view := raw.(map[string]any)
+			out[view["provider"].(string)] = view
+		}
+		return out
+	}
+	listed := views(list())
+	if len(listed) != 3 || listed["provider-a"]["credential"] != "oauth" || listed["provider-b"]["ready"] != true ||
+		listed["provider-c"]["credential"] != "token" || listed["provider-c"]["ready"] != false {
+		t.Fatalf("providers = %v", listed)
+	}
+	if methods := listed["provider-a"]["signInMethods"].([]any); len(methods) != 2 || methods[0] != "device" || methods[1] != "manual" {
+		t.Fatalf("provider-a's sign-in methods = %v", methods)
+	}
+	fake.setProviders(func(providers []extension.ProviderInfo) []extension.ProviderInfo {
+		return append(providers, extension.ProviderInfo{ID: "provider-g", Name: "Provider G",
+			Surfaces: []core.ModelSurface{core.ModelSurfaceChatCompletions}, Credential: extension.CredentialNone})
+	})
+	if reply := list(); len(views(reply)) != 3 || len(reply.value["added"].([]any)) != 1 || reply.value["added"].([]any)[0] != "Provider G" {
+		t.Fatalf("after the service added a provider: %s", reply.body)
+	}
+	fake.Close()
+	reply := list()
+	kept := views(reply)
+	if reply.value["connected"] != true || len(kept) != 3 || kept["provider-b"]["ready"] != true ||
+		len(kept["provider-a"]["signInMethods"].([]any)) != 0 || !strings.Contains(reply.value["error"].(string), "could not reach the extension service") {
+		t.Fatalf("a service that doesn't answer: %s", reply.body)
+	}
+	assertNoSecrets(t, app, bodies)
+}
+
 func TestModelExtrasServesOnlyItsRoutes(t *testing.T) {
 	app := extensionTestApp(t)
 	for _, path := range []string{"/api/models/state", "/api/models/instances", "/api/models/localhost", "/api/models/extension/ext-a", "/api/models/extension/ext-a/token/x", "/api/models/extension/signin/flow", "/api/models/extension//token"} {
@@ -707,7 +778,7 @@ func TestModelExtrasServesOnlyItsRoutes(t *testing.T) {
 	}
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/models/local"},
-		{http.MethodGet, "/api/models/extension"},
+		{http.MethodPatch, "/api/models/extension"},
 		{http.MethodPost, "/api/models/extension"},
 		{http.MethodGet, "/api/models/extension/ext-a/token"},
 		{http.MethodPut, "/api/models/extension/ext-a/signin"},
