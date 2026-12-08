@@ -3,13 +3,33 @@ import { OUTCOMES, collectionContext } from "/js/outcomes.js";
 
 let root, ctx, outcome, sources, brief, destination, format, action, report, replayFields, deterministicFields;
 let budget, privacy, skillName, intentPath, corpusSeed, deterministicOut;
+let budgetField, privacyField, skillField, intentField, seedField;
 let collections = [], busy = false, request = 0;
 
+const DEFAULT_BUNDLE_OUTS = {
+  "context-pack": "context-pack.json",
+  "skill-bundle": "skill-bundle",
+  "flow-bundle": "flow-bundle",
+  "corpus": "corpus-export",
+};
+const DEFAULT_OUT_SET = new Set(Object.values(DEFAULT_BUNDLE_OUTS));
+
 function update() {
-  const replay = outcome.value === "replay";
-  const deterministic = ["context-pack", "skill-bundle", "flow-bundle", "corpus"].includes(outcome.value);
+  const kind = outcome.value;
+  const replay = kind === "replay";
+  const deterministic = kind in DEFAULT_BUNDLE_OUTS;
   replayFields.hidden = !replay;
   deterministicFields.hidden = !deterministic;
+  if (deterministic) {
+    budgetField.hidden = kind !== "context-pack";
+    privacyField.hidden = kind !== "context-pack" && kind !== "corpus";
+    skillField.hidden = kind !== "skill-bundle";
+    intentField.hidden = kind !== "flow-bundle";
+    seedField.hidden = kind !== "corpus";
+    if (!deterministicOut.value.trim() || DEFAULT_OUT_SET.has(deterministicOut.value.trim())) {
+      deterministicOut.value = DEFAULT_BUNDLE_OUTS[kind];
+    }
+  }
   action.textContent = busy ? (replay ? "Exporting replay…" : deterministic ? "Building bundle…" : "Preparing conversation…") : replay ? "Export replay" : deterministic ? "Build local bundle" : "Prepare conversation";
   action.disabled = busy || !sources.value || !ctx.status()?.csrfToken || (!replay && !deterministic && !ctx.status()?.model?.configured);
 }
@@ -98,16 +118,17 @@ export default {
     replayFields = el("div", { class: "studio-fields" }, field("Replay format", format, "GIF/MP4 require local FFmpeg and a font."), field("Replay output in the workspace", destination, "Existing files are never overwritten."));
     budget = el("input", { attrs: { type: "number", min: "1", max: "1048576", value: "4000" } });
     privacy = el("select", {}, ...["private", "team", "public"].map(value => el("option", { text: value[0].toUpperCase() + value.slice(1), attrs: { value } })));
-    skillName = el("input", { attrs: { value: "short-form", spellcheck: "false" } });
+    skillName = el("input", { attrs: { value: "midden-skill-builder", spellcheck: "false" } });
     intentPath = el("input", { attrs: { value: "intent.json", spellcheck: "false" } });
     corpusSeed = el("input", { attrs: { type: "number", value: "42" } });
     deterministicOut = el("input", { attrs: { value: "context-pack.json", spellcheck: "false" } });
+    budgetField = field("Estimated token budget", budget, "A private pack excludes records with redaction findings before selection.");
+    privacyField = field("Privacy tier", privacy, "Public, team and private determine the bundle policy.");
+    skillField = field("Skill folder", skillName, "For skill bundles: e.g. midden-skill-builder, midden-flow-builder, midden-corpus-builder, short-form, report or teaching.");
+    intentField = field("Flow intent file", intentPath, "For flow bundles: a Midden flow-intent JSON file in this workspace.");
+    seedField = field("Corpus seed", corpusSeed, "The same seed and records produce the same splits.");
     deterministicFields = el("div", { class: "studio-fields" },
-      field("Estimated token budget", budget, "A private pack excludes records with redaction findings before selection."),
-      field("Privacy tier", privacy, "Public, team and private determine the bundle policy."),
-      field("Skill folder", skillName, "For skill bundles: short-form, report or teaching."),
-      field("Flow intent file", intentPath, "For flow bundles: a Midden flow-intent JSON file."),
-      field("Corpus seed", corpusSeed, "The same seed and records produce the same splits."),
+      budgetField, privacyField, skillField, intentField, seedField,
       field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten."));
     action = button("Prepare conversation", { primary: true, type: "submit", disabled: true });
     report = el("div", { class: "studio-report", attrs: { "aria-live": "polite" } });

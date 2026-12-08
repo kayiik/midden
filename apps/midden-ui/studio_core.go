@@ -3,6 +3,9 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
@@ -66,15 +69,27 @@ func (a *App) coreContextPack(w http.ResponseWriter, r *http.Request, _ string) 
 
 func (a *App) coreSkillBundle(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 	var input struct {
-		Collection, Skill, Out, Skills string
+		Collection, Skill, Out string
 	}
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
+	skill := strings.TrimSpace(input.Skill)
+	if skill != "" && a.opts.Skills != "" && !strings.HasPrefix(skill, "midden-") {
+		direct := filepath.Join(a.opts.Skills, skill, "SKILL.md")
+		prefixed := filepath.Join(a.opts.Skills, "midden-"+skill, "SKILL.md")
+		if _, err := os.Stat(direct); os.IsNotExist(err) {
+			if _, err2 := os.Stat(prefixed); err2 == nil {
+				skill = "midden-" + skill
+			}
+		}
+	}
 	c := coreArgs{list: []string{"skill", "bundle", "--json"}}
 	c.relative("--collection", "collection", input.Collection)
-	c.text("--name", "skill", input.Skill, 1, 100)
-	c.filter("--skills", "skills", input.Skills)
+	c.text("--name", "skill", skill, 1, 100)
+	if a.opts.Skills != "" {
+		c.add("--skills", a.opts.Skills)
+	}
 	c.destination(a, input.Out)
 	return c.request()
 }
