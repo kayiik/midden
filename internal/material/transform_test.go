@@ -79,3 +79,32 @@ func TestCollectionVerificationFindsTampering(t *testing.T) {
 		t.Fatal("transform accepted invalid source collection")
 	}
 }
+
+func TestCollectionExportsOfflineHTMLReceipt(t *testing.T) {
+	service, source, _ := fixture(t)
+	view, err := service.Open(source, ReadOptions{Limit: 12, Chars: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(t.TempDir(), "sources")
+	if _, err = service.Collect(CollectOptions{Views: []string{view.ID}, Out: full}); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "receipt.html")
+	if err = Export(full, out, "html"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	if !strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, "Midden verified source receipt") ||
+		!strings.Contains(body, "scheduler issue is still unresolved") {
+		t.Fatalf("offline HTML receipt lost evidence: %s", body[:min(len(body), 500)])
+	}
+	if strings.Contains(body, "<script") || strings.Contains(body, "src=\"http") {
+		t.Fatal("HTML receipt is not a network-free static document")
+	}
+}

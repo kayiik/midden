@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Midden open-issue implementation plan</title>
+  <style>
+    :root {
+      --green: #265c49;
+      --green-hover: #194632;
+      --green-soft: #e6efe9;
+      --paper: #fffefa;
+      --white: #fff;
+      --rail: #fbfbf6;
+      --ink: #1f2a24;
+      --muted: #5d6b63;
+      --line: #dfe3dc;
+      --field-line: #b9c7bb;
+      --warn-bg: #fdf3dc;
+      --warn-ink: #7a5512;
+      --warn-line: #ecd39b;
+      --error-bg: #fff0e9;
+      --error-ink: #8a3526;
+      --error-line: #e5b9a9;
+      --amber: #b7791f;
+      --shadow: 0 12px 40px rgba(31, 42, 36, 0.07);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+
+    a {
+      color: var(--green);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    a:hover {
+      color: var(--green-hover);
+    }
+
+    .shell {
+      display: grid;
+      grid-template-columns: 244px minmax(0, 980px);
+      gap: 32px;
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+
+    .rail {
+      position: sticky;
+      top: 24px;
+      align-self: start;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--rail);
+      padding: 18px;
+    }
+
+    .rail-title {
+      margin: 0 0 14px;
+      color: var(--green);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .rail nav {
+      display: grid;
+      gap: 4px;
+    }
+
+    .rail nav a {
+      border-radius: 8px;
+      padding: 7px 9px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .rail nav a:hover,
+    .rail nav a:focus-visible {
+      background: var(--green-soft);
+      color: var(--green);
+      outline: none;
+    }
+
+    .rail-meta {
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    main {
+      min-width: 0;
+    }
+
+    header {
+      margin-bottom: 24px;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: var(--green);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 400;
+      line-height: 1.25;
+    }
+
+    h1 {
+      max-width: 780px;
+      margin: 0;
+      font-size: clamp(2.1rem, 6vw, 4.2rem);
+      letter-spacing: -0.035em;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 1.9rem;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 1.25rem;
+    }
+
+    .lede {
+      max-width: 760px;
+      margin: 14px 0 0;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .status-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    .status-card {
+      min-height: 86px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--white);
+      padding: 12px 14px;
+    }
+
+    .status-card strong,
+    .status-card span {
+      display: block;
+    }
+
+    .status-card strong {
+      color: var(--green);
+      font-size: 1.05rem;
+    }
+
+    .status-card span {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    section {
+      scroll-margin-top: 24px;
+      margin-top: 24px;
+    }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--white);
+      box-shadow: var(--shadow);
+      padding: 22px;
+    }
+
+    .panel + .panel,
+    .phase + .phase,
+    .grid + .grid {
+      margin-top: 14px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .grid.three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--white);
+      padding: 18px;
+    }
+
+    .card.soft {
+      background: var(--rail);
+    }
+
+    .card.warning {
+      border-color: var(--warn-line);
+      background: var(--warn-bg);
+    }
+
+    .card.stop {
+      border-color: var(--error-line);
+      background: var(--error-bg);
+    }
+
+    ul,
+    ol {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+
+    li + li {
+      margin-top: 5px;
+    }
+
+    .issue-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .issue {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--white);
+      padding: 9px 10px;
+    }
+
+    .issue-number {
+      min-width: 42px;
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .issue-name {
+      color: var(--ink);
+    }
+
+    .phase {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--white);
+    }
+
+    .phase-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--rail);
+      padding: 14px 18px;
+    }
+
+    .phase-heading h3 {
+      margin: 0;
+    }
+
+    .phase-heading h3 span {
+      color: var(--green);
+    }
+
+    .badge {
+      flex: none;
+      border-radius: 999px;
+      background: var(--green-soft);
+      padding: 3px 9px;
+      color: var(--green);
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .phase-body {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0;
+    }
+
+    .phase-body > div {
+      min-width: 0;
+      padding: 18px;
+    }
+
+    .phase-body > div + div {
+      border-left: 1px solid var(--line);
+    }
+
+    .label {
+      margin: 0 0 7px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    code {
+      border-radius: 5px;
+      background: #f1f4ef;
+      padding: 1px 5px;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.88em;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 0.78rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .gate {
+      position: relative;
+      border: 1px solid var(--field-line);
+      border-radius: 10px;
+      background: var(--white);
+      padding: 18px 18px 18px 58px;
+    }
+
+    .gate + .gate {
+      margin-top: 10px;
+    }
+
+    .gate-number {
+      position: absolute;
+      left: 16px;
+      top: 16px;
+      display: grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border-radius: 999px;
+      background: var(--green);
+      color: var(--white);
+      font-weight: 700;
+    }
+
+    .gate strong {
+      display: block;
+      margin-bottom: 3px;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      margin-top: 28px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .print-button {
+      border: 1px solid var(--field-line);
+      border-radius: 9px;
+      background: var(--white);
+      padding: 8px 12px;
+      color: var(--green);
+      cursor: pointer;
+      font: inherit;
+    }
+
+    .print-button:hover,
+    .print-button:focus-visible {
+      background: var(--green-soft);
+      outline: 2px solid var(--amber);
+      outline-offset: 2px;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 3px;
+    }
+
+    @media (max-width: 920px) {
+      .shell {
+        grid-template-columns: 1fr;
+      }
+
+      .rail {
+        position: static;
+      }
+
+      .rail nav {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .status-strip,
+      .grid,
+      .grid.three,
+      .issue-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .phase-body {
+        grid-template-columns: 1fr;
+      }
+
+      .phase-body > div + div {
+        border-left: 0;
+        border-top: 1px solid var(--line);
+      }
+    }
+
+    @media (max-width: 620px) {
+      .shell {
+        padding: 18px 14px 48px;
+      }
+
+      .rail nav,
+      .status-strip,
+      .grid,
+      .grid.three,
+      .issue-list {
+        grid-template-columns: 1fr;
+      }
+
+      h1 {
+        font-size: 2.35rem;
+      }
+
+      .phase-heading,
+      .footer {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+    @media print {
+      body {
+        background: var(--white);
+        font-size: 11pt;
+      }
+
+      .shell {
+        display: block;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .rail,
+      .print-button {
+        display: none;
+      }
+
+      .panel,
+      .phase,
+      .card,
+      .gate,
+      .status-card {
+        break-inside: avoid;
+        box-shadow: none;
+      }
+
+      section {
+        break-before: page;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail" aria-label="Plan navigation">
+      <p class="rail-title">Midden plan</p>
+      <nav>
+        <a href="#scope">Scope</a>
+        <a href="#boundary">Boundary</a>
+        <a href="#phases">Phases</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#battle-test">Battle test</a>
+      </nav>
+      <div class="rail-meta">
+        Checkout: <code>midden</code><br>
+        Branch: <code>staging</code><br>
+        Push: disabled
+      </div>
+    </aside>
+
+    <main>
+      <header>
+        <p class="eyebrow">Proposed implementation plan</p>
+        <h1>Midden open issues, through a local v0.1.0 gate</h1>
+        <p class="lede">
+          A staged, evidence-first route through all seven open issues.
+          The work remains local until the final battle test and explicit
+          publication authorization.
+        </p>
+
+        <div class="status-strip" aria-label="Current state">
+          <div class="status-card">
+            <strong>Clean</strong>
+            <span>Local staging checkout</span>
+          </div>
+          <div class="status-card">
+            <strong>7 issues</strong>
+            <span>1, 4, 12, 13, 14, 15, 16</span>
+          </div>
+          <div class="status-card">
+            <strong>5 phases</strong>
+            <span>M1 through M5</span>
+          </div>
+          <div class="status-card">
+            <strong>No push</strong>
+            <span>Origin push URL disabled</span>
+          </div>
+        </div>
+      </header>
+
+      <section id="scope" aria-labelledby="scope-heading">
+        <div class="panel">
+          <h2 id="scope-heading">Scope</h2>
+          <p>
+            Implement the complete milestone scope from issue 12 through issue
+            16, plus the remaining standalone enhancements 1 and 4.
+          </p>
+
+          <div class="issue-list">
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/1">#1</a></span>
+              <span class="issue-name">Harness version declarations and warnings</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/4">#4</a></span>
+              <span class="issue-name">Fast, reliable web tests</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/12">#12</a></span>
+              <span class="issue-name">M1: content and deterministic gates</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/13">#13</a></span>
+              <span class="issue-name">M2: plugin seam and eval kit</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/14">#14</a></span>
+              <span class="issue-name">M3: bundle kits</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/15">#15</a></span>
+              <span class="issue-name">M4: context, cost, and proxy</span>
+            </div>
+            <div class="issue">
+              <span class="issue-number"><a href="https://github.com/kayiik/midden/issues/16">#16</a></span>
+              <span class="issue-name">M5: freeze and ship v0.1.0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="boundary" aria-labelledby="boundary-heading">
+        <h2 id="boundary-heading">Operating boundary</h2>
+        <div class="grid">
+          <div class="card stop">
+            <h3>Never remote during implementation</h3>
+            <ul>
+              <li>No remote push or branch update</li>
+              <li>No pull request</li>
+              <li>No merge into <code>main</code></li>
+              <li>No tag or release workflow</li>
+              <li>No package-manager publication</li>
+            </ul>
+          </div>
+          <div class="card warning">
+            <h3>Local work stays explicit</h3>
+            <ul>
+              <li>Feature branches from local staging</li>
+              <li>Local commits with the requested author</li>
+              <li>Local <code>--no-ff</code> merges into staging</li>
+              <li>Evidence and negative controls per slice</li>
+              <li>Stop for final battle-test discussion</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="phases" aria-labelledby="phases-heading">
+        <h2 id="phases-heading">Implementation phases</h2>
+
+        <article class="phase" id="m1">
+          <div class="phase-heading">
+            <h3><span>M1</span> - content, receipts, and deterministic gates</h3>
+            <span class="badge">Issues #12, #1, #4</span>
+          </div>
+          <div class="phase-body">
+            <div>
+              <p class="label">Implementation</p>
+              <ul>
+                <li>Preserve the merged content line and 1.27.3 Go modules.</li>
+                <li>Verify declared harness ranges and unknown, tested, and untested metadata.</li>
+                <li>Measure web-test starts, waits, sockets, and wall time before reworking them.</li>
+                <li>Add offline HTML receipt export with source quotes and commit links.</li>
+                <li>Add FTS5 trigram search, migration, and stale-index controls.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Deterministic gates</p>
+              <ul>
+                <li>JSONL structural redaction.</li>
+                <li>DB-URI password redaction.</li>
+                <li>Nested-key redaction.</li>
+                <li>Image magic-byte checks.</li>
+                <li>Read-only commit correlation or explicit unknown status.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Exit evidence</p>
+              <ul>
+                <li>Negative controls fail for tampering or malformed inputs.</li>
+                <li>One synthetic offline journey passes end to end.</li>
+                <li>Web-test wall time is reported and bounded.</li>
+                <li>Core, App, installer, and bundle suites stay green.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <article class="phase" id="m2">
+          <div class="phase-heading">
+            <h3><span>M2</span> - plugin seam and eval kit</h3>
+            <span class="badge">Issue #13</span>
+          </div>
+          <div class="phase-body">
+            <div>
+              <p class="label">Contracts</p>
+              <ul>
+                <li><code>SourcePlugin</code> and <code>ProviderFactory</code>.</li>
+                <li>Declared capabilities and explicit unsupported errors.</li>
+                <li>Path-salted <code>SessionKey</code>.</li>
+                <li><code>ExtractorPlugin</code> candidates with source refs and schema version.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Eval kit</p>
+              <ul>
+                <li>Implement <code>midden eval add|run</code>.</li>
+                <li>Detect seeded regressions.</li>
+                <li>Fail on zero tests.</li>
+                <li>Reject malformed candidates and unsupported capabilities.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Exit evidence</p>
+              <ul>
+                <li>A synthetic fourth source registers without a core switch change.</li>
+                <li>Plugin manifest and docs match the executable contract.</li>
+                <li>Plugin and six-target matrix CI passes.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <article class="phase" id="m3">
+          <div class="phase-heading">
+            <h3><span>M3</span> - skill, flow, and corpus bundles</h3>
+            <span class="badge">Issue #14</span>
+          </div>
+          <div class="phase-body">
+            <div>
+              <p class="label">Bundle commands</p>
+              <ul>
+                <li><code>midden skill bundle</code> for validated skill outputs.</li>
+                <li>Structured flow intents with proof gates and rollback.</li>
+                <li>Privacy tier and explicit consent.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Corpus export</p>
+              <ul>
+                <li>Stable IDs and deterministic splits.</li>
+                <li>Redaction report and consent manifest.</li>
+                <li>Three builder skills drive the bundle types.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Exit evidence</p>
+              <ul>
+                <li>Every bundle fails closed on uncited or malformed input.</li>
+                <li>Two repeated runs produce a passing bundle.</li>
+                <li>Bundle fixtures and validator output are retained.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <article class="phase" id="m4">
+          <div class="phase-heading">
+            <h3><span>M4</span> - context packs, cost, and proxy beta</h3>
+            <span class="badge">Issue #15</span>
+          </div>
+          <div class="phase-body">
+            <div>
+              <p class="label">Context packs</p>
+              <ul>
+                <li>Token budget and deterministic order.</li>
+                <li>Privacy exclusions occur before selection.</li>
+                <li>Selection rationale is inspectable.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Trust boundary</p>
+              <ul>
+                <li>Per-outcome cost and topology visibility.</li>
+                <li>Separate <code>midden proxy</code> beta binary.</li>
+                <li>Core remains read-only and never sees proxy traffic.</li>
+                <li>Integrate F2, F3, and F5 into Studio.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Exit evidence</p>
+              <ul>
+                <li>Pack budget and privacy negatives pass.</li>
+                <li>Eval proves a measurable pack/proxy delta, or the feature is cut.</li>
+                <li>Studio screenshots and proxy evidence are retained.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <article class="phase" id="m5">
+          <div class="phase-heading">
+            <h3><span>M5</span> - freeze and ship v0.1.0</h3>
+            <span class="badge">Issue #16</span>
+          </div>
+          <div class="phase-body">
+            <div>
+              <p class="label">Contracts and migration</p>
+              <ul>
+                <li>Freeze v0.1 contracts; require a minor bump for breaking changes.</li>
+                <li>Migrate v0.0.4 collections or return an explicit refusal command.</li>
+                <li>Prepare signing hooks and identity checks.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">Release evidence</p>
+              <ul>
+                <li>Six-target build.</li>
+                <li>Signed artifacts and checksum verification.</li>
+                <li>Independent non-author UAT verdict.</li>
+                <li>90-second demo and final notes.</li>
+              </ul>
+            </div>
+            <div>
+              <p class="label">External gates</p>
+              <ul>
+                <li>Independent reviewer.</li>
+                <li>Signing identity and credentials.</li>
+                <li>Native macOS execution if signing/release is authorized.</li>
+                <li>Live provider rounds only when explicitly enabled.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="workflow" aria-labelledby="workflow-heading">
+        <h2 id="workflow-heading">Branch and merge workflow</h2>
+        <div class="panel">
+          <div class="gate">
+            <span class="gate-number">1</span>
+            <strong>Start from a fresh local staging baseline.</strong>
+            Fetch for context, confirm the checkout is clean, and record the
+            starting commit and issue set.
+          </div>
+          <div class="gate">
+            <span class="gate-number">2</span>
+            <strong>Create one bounded feature branch per milestone slice.</strong>
+            Suggested names: <code>m1-deterministic-gates</code>,
+            <code>m2-plugin-eval</code>, <code>m3-bundle-kits</code>,
+            <code>m4-context-proxy</code>, and <code>m5-release-gate</code>.
+          </div>
+          <div class="gate">
+            <span class="gate-number">3</span>
+            <strong>Implement with failing tests, focused fixes, and local commits.</strong>
+            Commit identity follows the requested kayiik authorship. Keep large
+            test output outside the checkout.
+          </div>
+          <div class="gate">
+            <span class="gate-number">4</span>
+            <strong>Merge the completed slice locally into staging.</strong>
+            Use a local <code>--no-ff</code> merge, rerun the affected suites,
+            and record the evidence before starting the next milestone.
+          </div>
+          <div class="gate">
+            <span class="gate-number">5</span>
+            <strong>Stop at the combined staging gate.</strong>
+            Do not push or open a PR until the final battle-test report is
+            reviewed and publication is explicitly authorized.
+          </div>
+        </div>
+      </section>
+
+      <section id="battle-test" aria-labelledby="battle-test-heading">
+        <h2 id="battle-test-heading">Final battle test</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>Automated and synthetic</h3>
+            <ul>
+              <li>Core Go, vet, and approved dependency checks.</li>
+              <li>App Go and real pinned-kernel tests.</li>
+              <li>Web journeys in Chromium; Firefox and WebKit before release.</li>
+              <li>Release, installer, and bundle rendering suites.</li>
+              <li>One synthetic, no-network end-to-end journey.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Ordinary-user qualification</h3>
+            <ul>
+              <li>Core-only install and terminal journey.</li>
+              <li>Bundle install and host discovery.</li>
+              <li>Full App create, source, refine, preview, and receipt journey.</li>
+              <li>Keyboard, narrow-screen, and accessible preview checks.</li>
+              <li>Independent human judgment of generated quality.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid" style="margin-top:14px">
+          <div class="card warning">
+            <h3>Report required</h3>
+            <p>
+              Capture the source revision, exact suites, durations, artifacts,
+              screenshots, measured content checks, remaining gaps, and blocked
+              native/live checks.
+            </p>
+          </div>
+          <div class="card stop">
+            <h3>Decision required before publication</h3>
+            <p>
+              The battle test does not itself authorize a push or PR. Separate
+              approval is required for independent UAT, signing, main merge,
+              tagging, and release publication.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>Prepared from the open-issue inventory on 2026-12-07.</span>
+        <button class="print-button" type="button" onclick="window.print()">Print or save PDF</button>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

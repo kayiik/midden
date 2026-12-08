@@ -57,7 +57,11 @@ func (s Service) Collect(opts CollectOptions) (CollectionResult, error) {
 			chosen = append(chosen, record)
 			records = append(records, record)
 		}
-		manifest.Sources = append(manifest.Sources, CollectionSource{Source: view.Source, Digest: view.Digest, Boundary: view.Boundary, FirstTime: view.FirstTime, LastTime: view.LastTime})
+		manifest.Sources = append(manifest.Sources, CollectionSource{
+			Source: view.Source, Digest: view.Digest, Boundary: view.Boundary,
+			FirstTime: view.FirstTime, LastTime: view.LastTime,
+			Workspace: cached.Session.Dir, Repo: cached.Session.Repo,
+		})
 		manifest.Warnings = append(manifest.Warnings, view.Warnings...)
 		if opts.IncludeAssets && len(chosen) > 0 {
 			added, omissions, err := s.collectViewAssets(cached, chosen)

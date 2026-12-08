@@ -49,7 +49,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Browser contracts
         run: |
-          python -B scripts/run-suite-with-proof.py unittest -s apps/midden-ui/webtest -q
+          python -B scripts/run-suite-with-proof.py unittest -s apps/midden-ui/webtest -p "test_*.py" -j 2 --max-test-seconds 15 -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build a native testing package
         run: |

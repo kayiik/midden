@@ -145,3 +145,37 @@ func TestScanDoesNotModify(t *testing.T) {
 		t.Error("scan must not mutate its input")
 	}
 }
+
+func TestNestedJSONKeysAndJSONLLinesAreRedacted(t *testing.T) {
+	raw := `{"provider":{"nested":{"api_key":"nested-secret-value"}},"password":"top-secret-value","safe":"visible"}`
+	got := Text(raw)
+	if !got.Redacted {
+		t.Fatal("nested JSON secret was not detected")
+	}
+	if strings.Contains(got.Text, "nested-secret-value") || strings.Contains(got.Text, "top-secret-value") {
+		t.Fatalf("nested JSON secret survived: %s", got.Text)
+	}
+	if !strings.Contains(got.Text, "visible") {
+		t.Fatal("nested JSON redaction removed safe context")
+	}
+
+	jsonl := JSONL([]byte("{\"token\":\"line-one-secret\"}\n{\"safe\":\"line-two\"}\n"))
+	if !jsonl.Redacted || strings.Contains(jsonl.Text, "line-one-secret") {
+		t.Fatalf("JSONL redaction failed: %+v", jsonl)
+	}
+}
+
+func TestImageDataURIAndImageMagicAreRedacted(t *testing.T) {
+	got := Text("preview=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE")
+	if !got.Redacted || strings.Contains(got.Text, "iVBOR") {
+		t.Fatalf("image data URI survived: %s", got.Text)
+	}
+	raw := []byte("\x89PNG\r\n\x1a\nsynthetic-image-data")
+	redacted, finding, changed := RedactImageBytes(raw)
+	if !changed || finding.Rule != "image_magic" {
+		t.Fatal("image magic was not detected")
+	}
+	if string(redacted) == string(raw) || !strings.Contains(string(redacted), "IMAGE_BINARY") {
+		t.Fatalf("image bytes were not structurally replaced: %q", redacted)
+	}
+}
