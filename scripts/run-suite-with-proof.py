@@ -10,6 +10,13 @@ import sys
 import time
 import unittest
 
+# GitHub's Windows runners use a cp1252 console. Captured test output is
+# decoded as UTF-8, so write it back as UTF-8 with replacement instead of
+# crashing on the first character the console cannot encode.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def run_go(args, min_tests):
     cmd = ["go", "test", "-json", *args]
@@ -142,6 +149,7 @@ def parallel_unittest(start_dir, pattern, parallel, min_tests, max_test_seconds)
 
     env = dict(os.environ)
     env["MIDDEN_TEST_MAX_SECONDS"] = str(max_test_seconds)
+    env["PYTHONIOENCODING"] = "utf-8"
     started = time.monotonic()
 
     def run_file(path):
