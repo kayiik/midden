@@ -10,6 +10,13 @@ import sys
 import time
 import unittest
 
+# GitHub's Windows runners use a cp1252 console. Captured test output is
+# decoded as UTF-8, so write it back as UTF-8 with replacement instead of
+# crashing on the first character the console cannot encode.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def run_go(args, min_tests):
     cmd = ["go", "test", "-json", *args]
@@ -142,6 +149,7 @@ def parallel_unittest(start_dir, pattern, parallel, min_tests, max_test_seconds)
 
     env = dict(os.environ)
     env["MIDDEN_TEST_MAX_SECONDS"] = str(max_test_seconds)
+    env["PYTHONIOENCODING"] = "utf-8"
     started = time.monotonic()
 
     def run_file(path):
@@ -221,7 +229,10 @@ def main(argv=None):
     ut_p.add_argument("-q", "--quiet", action="store_true")
     ut_p.add_argument("--min", dest="min_tests", type=int, default=1)
     ut_p.add_argument("-j", "--parallel", dest="parallel", type=int, default=1)
-    ut_p.add_argument("--max-test-seconds", dest="max_test_seconds", type=float, default=15.0)
+    # Installer and release suites spawn many stock-tool subprocesses and take
+    # far longer than browser tests on macOS and Windows runners. The fast 15s
+    # budget is passed explicitly by the web suite; everything else gets room.
+    ut_p.add_argument("--max-test-seconds", dest="max_test_seconds", type=float, default=60.0)
 
     parsed = parser.parse_args(argv)
     if parsed.kind == "go":
