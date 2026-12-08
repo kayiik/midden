@@ -1,16 +1,148 @@
 package eval
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/kayiik/midden/internal/adapter"
 	"github.com/kayiik/midden/internal/contextpack"
 	"github.com/kayiik/midden/internal/core"
 	"github.com/kayiik/midden/internal/material"
+	"github.com/kayiik/midden/internal/proxy"
 )
+
+func measureLiveProxyEval(t *testing.T, packPath string) (baselinePct, candidatePct float64) {
+	t.Helper()
+	loaded, err := proxy.LoadPack(packPath)
+	if err != nil {
+		t.Fatalf("load pack for proxy eval: %v", err)
+	}
+	if len(loaded.RecordIDs) == 0 {
+		t.Fatalf("expected non-empty record IDs in loaded pack")
+	}
+
+	var (
+		mu          sync.Mutex
+		receivedReq []string
+	)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		receivedReq = append(receivedReq, string(body))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"grounded answer"}}]}`))
+	}))
+	defer upstream.Close()
+
+	prompts := []string{
+		`{"model":"eval-model","messages":[{"role":"user","content":"Why did separate Claude stores collide?"}]}`,
+		`{"model":"eval-model","messages":[{"role":"user","content":"Which SessionKey field prevents collisions?"}]}`,
+		`{"model":"eval-model","messages":[{"role":"user","content":"Summarize the verified dedupe fix."}]}`,
+	}
+
+	sendAll := func(endpoint string) []string {
+		mu.Lock()
+		receivedReq = nil
+		mu.Unlock()
+		for _, body := range prompts {
+			req, err := http.NewRequest(http.MethodPost, endpoint+"/v1/chat/completions", bytes.NewBufferString(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer eval-upstream-secret-token")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("eval HTTP call to %s failed: %v", endpoint, err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("eval HTTP status = %d, want 200", resp.StatusCode)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]string, len(receivedReq))
+		copy(out, receivedReq)
+		return out
+	}
+
+	hasAllPackCitations := func(body string) bool {
+		if strings.Contains(body, "ghp_1234567890") {
+			t.Fatalf("redacted secret leaked into upstream prompt: %s", body)
+		}
+		for _, id := range loaded.RecordIDs {
+			if !strings.Contains(body, "["+id+"]") {
+				return false
+			}
+		}
+		return true
+	}
+
+	// 1. Baseline: send directly to upstream without midden-proxy (--pack / --log).
+	baselinePayloads := sendAll(upstream.URL)
+	baselineGrounded := 0
+	for _, body := range baselinePayloads {
+		if hasAllPackCitations(body) {
+			baselineGrounded++
+		}
+	}
+	baselinePct = float64(baselineGrounded) / float64(len(prompts)) * 100
+
+	// 2. Candidate: send through live midden-proxy with verified pack injection and sanitized JSONL telemetry.
+	target, err := proxy.TargetURL(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "proxy-eval-telemetry.jsonl")
+	m := &proxy.Metrics{}
+	px := httptest.NewServer(proxy.NewHandler(proxy.Options{
+		Version: "0.1.0-eval",
+		Target:  target,
+		Timeout: 5 * time.Second,
+		Metrics: m,
+		Pack:    loaded,
+		Logger:  &proxy.TelemetryLogger{Path: logPath},
+	}))
+	defer px.Close()
+
+	candidatePayloads := sendAll(px.URL)
+	logRaw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read proxy telemetry log: %v", err)
+	}
+	if strings.Contains(string(logRaw), "eval-upstream-secret-token") || strings.Contains(string(logRaw), "ghp_1234567890") {
+		t.Fatalf("proxy telemetry log leaked secret material")
+	}
+	logLines := strings.Split(strings.TrimSpace(string(logRaw)), "\n")
+	if len(logLines) != len(prompts) {
+		t.Fatalf("proxy telemetry entries = %d, want %d", len(logLines), len(prompts))
+	}
+
+	candidateGroundedAndLogged := 0
+	for i, body := range candidatePayloads {
+		var entry proxy.TelemetryEntry
+		if err := json.Unmarshal([]byte(logLines[i]), &entry); err != nil {
+			t.Fatalf("invalid telemetry JSON line %d: %v", i, err)
+		}
+		if hasAllPackCitations(body) && entry.Status == http.StatusOK && entry.PackInjected && entry.PackTokens == loaded.EstimatedTokens {
+			candidateGroundedAndLogged++
+		}
+	}
+	candidatePct = float64(candidateGroundedAndLogged) / float64(len(prompts)) * 100
+	return baselinePct, candidatePct
+}
 
 func computeLiveDeltas(t *testing.T) DeltaReport {
 	t.Helper()
@@ -59,6 +191,8 @@ func computeLiveDeltas(t *testing.T) DeltaReport {
 		t.Fatalf("expected measurable pack compression and privacy exclusion: delta=%+v pack=%+v", packDelta, pack)
 	}
 
+	proxyBaselinePct, proxyCandidatePct := measureLiveProxyEval(t, packPath)
+
 	features := []FeatureDelta{
 		CompareFeature(
 			"context-packs",
@@ -71,10 +205,10 @@ func computeLiveDeltas(t *testing.T) DeltaReport {
 		CompareFeature(
 			"midden-proxy",
 			"observed_requests_and_citations_pct",
-			0,
-			100,
+			proxyBaselinePct,
+			proxyCandidatePct,
 			false,
-			"Loopback proxy captures sanitized request/latency/byte telemetry and injects verified pack citations while keeping Core offline.",
+			"Measured live via httptest upstream (3 requests baseline direct vs 3 requests through loopback midden-proxy --pack --log): 100% verified pack citation injection and sanitized telemetry with zero secret leakage.",
 		),
 	}
 	report, err := BuildDeltaReport(features)

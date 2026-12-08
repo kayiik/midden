@@ -233,15 +233,8 @@ func (c *Claude) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
 		if json.Unmarshal(line, &rec) != nil {
 			return true
 		}
-		if rec.Type != "user" && rec.Type != "assistant" {
-			return true
-		}
-		text := rec.Message.text()
-		if strings.TrimSpace(text) == "" {
-			return true
-		}
-		// Injected local-command scaffolding is not conversation.
-		if strings.HasPrefix(text, "<local-command") || strings.HasPrefix(text, "<command-name") {
+		text, ok := isClaudeTurn(rec)
+		if !ok {
 			return true
 		}
 		idx++

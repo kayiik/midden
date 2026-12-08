@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -125,7 +126,7 @@ func (c *Claude) Sessions(sc core.Scope) ([]core.Session, error) {
 			read++
 			reportProgress(fmt.Sprintf("reading claude transcript %d (%s)", read, byteCount(fi.Size())))
 			cwd, title, created, turns = c.peek(path)
-			noise = core.IsNoise(title, filepath.Clean(cwd), max(turns, 2))
+			noise = core.IsNoise(title, filepath.Clean(cwd), turns)
 		}
 		if cwd == "" {
 			// A missing cwd means this transcript could not be identified as
@@ -176,12 +177,36 @@ func (c *Claude) ResumeCmd(s core.Session, instruction string) string {
 	return "claude --resume " + s.ID
 }
 
-// peekLines caps how much of a transcript is read to describe it. Transcripts
-// reach tens of MB; the identifying records are at the top.
+// peekLines caps how many lines are inspected for metadata (cwd, summary,
+// created, first user title); conversational turns are counted across the full
+// transcript using the same message filter as Harvest so totals are neither
+// capped at 60 nor inflated by tool_result/tool_use records.
 const peekLines = 60
 
-// peek extracts cwd, a display title and the first timestamp without reading
-// the whole transcript. A `summary` record wins over the first user message.
+var (
+	claudeUserMarker      = []byte(`"user"`)
+	claudeAssistantMarker = []byte(`"assistant"`)
+)
+
+// isClaudeTurn reports whether rec is a conversational user or assistant turn
+// with non-empty prose text (excluding tool_result/tool_use-only records and
+// injected local-command scaffolding).
+func isClaudeTurn(rec claudeRecord) (string, bool) {
+	if rec.Type != "user" && rec.Type != "assistant" {
+		return "", false
+	}
+	text := rec.Message.text()
+	if strings.TrimSpace(text) == "" {
+		return "", false
+	}
+	if strings.HasPrefix(text, "<local-command") || strings.HasPrefix(text, "<command-name") {
+		return "", false
+	}
+	return text, true
+}
+
+// peek extracts cwd, a display title, the first timestamp, and the total
+// conversational turn count. A `summary` record wins over the first user message.
 func (c *Claude) peek(path string) (cwd, title string, created time.Time, turns int) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -193,25 +218,31 @@ func (c *Claude) peek(path string) (cwd, title string, created time.Time, turns 
 	sc.Buffer(make([]byte, 0, 1<<20), 16<<20) // transcripts contain very long lines
 
 	var summary, firstUser string
-	for i := 0; i < peekLines && sc.Scan(); i++ {
-		var rec claudeRecord
-		if json.Unmarshal(sc.Bytes(), &rec) != nil {
+	for i := 0; sc.Scan(); i++ {
+		line := sc.Bytes()
+		if i >= peekLines && !bytes.Contains(line, claudeUserMarker) && !bytes.Contains(line, claudeAssistantMarker) {
 			continue
 		}
-		if cwd == "" && rec.Cwd != "" {
-			cwd = rec.Cwd
+		var rec claudeRecord
+		if json.Unmarshal(line, &rec) != nil {
+			continue
 		}
-		if created.IsZero() && rec.Timestamp != "" {
-			created = parseISO(rec.Timestamp)
+		if i < peekLines {
+			if cwd == "" && rec.Cwd != "" {
+				cwd = rec.Cwd
+			}
+			if created.IsZero() && rec.Timestamp != "" {
+				created = parseISO(rec.Timestamp)
+			}
+			if summary == "" && rec.Type == "summary" && rec.Summary != "" {
+				summary = rec.Summary
+			}
 		}
-		if summary == "" && rec.Type == "summary" && rec.Summary != "" {
-			summary = rec.Summary
-		}
-		if rec.Type == "user" || rec.Type == "assistant" {
+		if text, ok := isClaudeTurn(rec); ok {
 			turns++
-		}
-		if firstUser == "" && rec.Type == "user" {
-			firstUser = rec.Message.text()
+			if i < peekLines && firstUser == "" && rec.Type == "user" {
+				firstUser = text
+			}
 		}
 	}
 

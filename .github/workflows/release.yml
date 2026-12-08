@@ -54,7 +54,7 @@ jobs:
           fi
           export VERSION
           python -B -c 'import os,sys; sys.path.insert(0,"scripts"); from release_contract import release_version; v=release_version(os.environ["VERSION"]); open(os.environ["GITHUB_OUTPUT"],"a").write("version="+v+"\n")'
-      - name: Build all three release products
+      - name: Build all four release products
         env:
           VERSION: ${{ steps.identity.outputs.version }}
         run: |

@@ -19,7 +19,7 @@
       "delta": 100,
       "improvement_pct": 100,
       "measurable": true,
-      "notes": "Loopback proxy captures sanitized request/latency/byte telemetry and injects verified pack citations while keeping Core offline."
+      "notes": "Measured live via httptest upstream (3 requests baseline direct vs 3 requests through loopback midden-proxy --pack --log): 100% verified pack citation injection and sanitized telemetry with zero secret leakage."
     }
   ],
   "valid": true

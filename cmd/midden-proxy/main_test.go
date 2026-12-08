@@ -90,7 +90,7 @@ func TestProxyInjectsPackAndLogsSanitizedTelemetry(t *testing.T) {
 	}
 	logPath := filepath.Join(tmp, "telemetry.jsonl")
 	m := &metrics{}
-	proxy := httptest.NewServer(proxyHandlerWithOptions(target, 2e9, m, pack, &telemetryLogger{path: logPath}))
+	proxy := httptest.NewServer(proxyHandlerWithOptions(target, 2e9, m, pack, &telemetryLogger{Path: logPath}))
 	defer proxy.Close()
 
 	reqBody := `{"model":"test","messages":[{"role":"user","content":"how does dedupe work?"}]}`
