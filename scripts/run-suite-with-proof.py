@@ -221,7 +221,10 @@ def main(argv=None):
     ut_p.add_argument("-q", "--quiet", action="store_true")
     ut_p.add_argument("--min", dest="min_tests", type=int, default=1)
     ut_p.add_argument("-j", "--parallel", dest="parallel", type=int, default=1)
-    ut_p.add_argument("--max-test-seconds", dest="max_test_seconds", type=float, default=15.0)
+    # Installer and release suites spawn many stock-tool subprocesses and take
+    # far longer than browser tests on macOS and Windows runners. The fast 15s
+    # budget is passed explicitly by the web suite; everything else gets room.
+    ut_p.add_argument("--max-test-seconds", dest="max_test_seconds", type=float, default=60.0)
 
     parsed = parser.parse_args(argv)
     if parsed.kind == "go":
