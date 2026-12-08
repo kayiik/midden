@@ -82,7 +82,7 @@ def main():
             env=base_env,
         )
         run(
-            ["python", "-B", "scripts/run-suite-with-proof.py", "unittest", "-s", "tests/bootstrap", "-p", "test_unix.py", "-v"],
+            ["python", "-B", "scripts/run-suite-with-proof.py", "unittest", "-s", "tests/bootstrap", "-p", "test_unix.py", "--max-test-seconds", "60", "-v"],
             env=base_env,
         )
 

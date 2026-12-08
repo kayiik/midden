@@ -12,6 +12,7 @@
 *.so
 *.dylib
 *.test
+!Dockerfile.test
 *.out
 go.work
 go.work.sum
