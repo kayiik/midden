@@ -137,7 +137,7 @@ export default {
       el("form", { class: "studio-form", on: { submit: start } }, field("What would you like to make?", outcome), field("Source collection", sources),
         el("div", { class: "row" }, el("a", { text: "Browse sessions", attrs: { href: "#/sessions" } }), el("a", { text: "Inspect collections", attrs: { href: "#/sources" } }), button("Refresh collections", { small: true, onClick: load })),
         field("Audience, scope and delivery details", brief), replayFields, deterministicFields,
-        el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export works without a model. Other outcomes use your connected assistant and its available tools." }),
+        el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." }),
         el("div", { class: "row" }, action, el("a", { text: "Models and connections", attrs: { href: "#/models" } }))), report);
     ctx.bus.on("status", update);
     ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); request++; if (!root.hidden) load(); });
