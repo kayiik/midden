@@ -28,6 +28,7 @@ function filterForm() {
   days.value = view.filters.days;
   const workspace = el("input", { attrs: { type: "search", placeholder: "e.g. orbit", "aria-label": "Workspace contains", size: "12" } });
   workspace.value = view.filters.workspace;
+  workspace.addEventListener("input", () => { view.filters.workspace = workspace.value; });
   const all = el("input", { attrs: { type: "checkbox" } }); all.checked = view.filters.all;
   const apply = () => {
     view.filters = { tool: tool.value, days: days.value, workspace: workspace.value.trim(), all: all.checked };
@@ -42,8 +43,11 @@ function filterForm() {
     button("Apply", { small: true, type: "submit" }));
   const query = el("input", { attrs: { type: "search", placeholder: "e.g. rollback", "aria-label": "Find text across sessions", size: "16" } });
   query.value = view.query;
+  query.addEventListener("input", () => { view.query = query.value; });
   const find = el("form", { class: "filters find", on: { submit: event => {
-    event.preventDefault(); view.query = query.value.trim(); view.offset = 0;
+    event.preventDefault();
+    view.filters.workspace = workspace.value.trim();
+    view.query = query.value.trim(); view.offset = 0;
     if (view.query) runFind(); else { view.hits = null; load(); }
   } } },
     el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), query),
@@ -176,7 +180,7 @@ async function load() {
   const params = new URLSearchParams({ limit: "50", offset: String(view.offset) });
   if (view.filters.tool) params.set("tool", view.filters.tool);
   if (view.filters.days !== "0") params.set("days", view.filters.days);
-  if (view.filters.workspace) params.set("workspace", view.filters.workspace);
+  if (view.filters.workspace.trim()) params.set("workspace", view.filters.workspace.trim());
   if (view.filters.all) params.set("all", "1");
   try {
     const inventory = await ctx.api(`/api/core/sessions?${params}`);
@@ -195,7 +199,7 @@ async function runFind() {
   const params = new URLSearchParams({ q: view.query, limit: "15" });
   if (view.filters.tool) params.set("tool", view.filters.tool);
   if (view.filters.days !== "0") params.set("days", view.filters.days);
-  if (view.filters.workspace) params.set("workspace", view.filters.workspace);
+  if (view.filters.workspace.trim()) params.set("workspace", view.filters.workspace.trim());
   if (view.filters.all) params.set("all", "1");
   try {
     const hits = await ctx.api(`/api/core/find?${params}`);
