@@ -4,9 +4,10 @@
 
 | Path | What it holds |
 |---|---|
-| `cmd/midden/`, `internal/` | Core, the `midden` command (root Go module `github.com/kayiik/midden`). |
-| `apps/midden-ui/` | The App, a separate Go module. `web/` is the browser UI (plain ES modules, embedded in the binary); `webtest/` tests it with Playwright against a mock server. |
-| `bundles/` | Nine shared skills plus `midden-shared`, installed using `SKILL_FOLDERS` in the release contract. |
+| `cmd/midden/`, `cmd/midden-proxy/`, `internal/` | Core (`midden`) and loopback proxy beta (`midden-proxy`) in root Go module `github.com/kayiik/midden`. |
+| `apps/midden-ui/` | The App, a separate Go module. `web/` is the browser UI (plain ES modules, embedded in the binary); `webtest/` tests it with Playwright against a mock server across Chromium, Firefox and WebKit. |
+| `bundles/` | Twelve shared skills (nine authoring/investigation + three builder skills) plus `midden-shared`, installed using `SKILL_FOLDERS` in the release contract. |
+| `Dockerfile.test` | Disposable Linux test image with Go, pinned Pandoc and Chromium/Firefox/WebKit (`scripts/run-docker-tests.{sh,ps1}`). |
 | `install.ps1`, `install.sh` | The installers. |
 | `scripts/` | Release tooling: `release_contract.py` (targets, pins, manifest and notices), `build-release.py`, `verify-release.py`, `smoke-bootstrap.py`, `fetch-compa.py`, `stage-site.py`. |
 | `tests/` | `release/` (release tooling), `bootstrap/` (installers), `bundles/` (rendering and HTML inspection). |

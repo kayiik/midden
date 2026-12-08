@@ -264,7 +264,7 @@ def main():
     assert manifest["products"] == list(PRODUCTS)
     targets = manifest["targets"]
     assert targets and len(set(targets)) == len(targets) and all(t in TARGETS for t in targets)
-    expected_archives = {archive_name(p, manifest["version"], t) for p in ("core", "app") for t in targets}
+    expected_archives = {archive_name(p, manifest["version"], t) for p in ("core", "app", "proxy") for t in targets}
     expected_archives.add(archive_name("bundle", manifest["version"], "universal"))
     assert set(manifest["archives"]) == expected_archives and len(manifest["archives"]) == len(expected_archives)
     assert manifest["installers"] == list(INSTALLERS)
@@ -296,13 +296,17 @@ def main():
         actual = archive_inventory(root / name)
         assert actual == tsv["files"][key], "archive bytes differ from manifest: " + name
         extension = ".exe" if target.startswith("windows/") else ""
-        core, app = "midden" + extension, "midden-ui" + extension
+        core, app, proxy = "midden" + extension, "midden-ui" + extension, "midden-proxy" + extension
         if product == "core":
             assert set(actual) == {core, "LICENSE", "THIRD_PARTY_NOTICES.txt"}
             assert actual[core] == manifest["core_binaries"][target]
             verify_static_source(ROOT, args.commit, [(ROOT / "LICENSE", "LICENSE")], actual)
             notice = archive_bytes(root / name, "THIRD_PARTY_NOTICES.txt")
             assert b"github.com/kayiik/compa" not in notice and not stray_kayiik_lines(notice), name
+        elif product == "proxy":
+            assert set(actual) == {proxy, "proxy/LICENSE", "proxy/THIRD_PARTY_NOTICES.txt"}
+            assert actual[proxy] == manifest["proxy_binaries"][target]
+            verify_static_source(ROOT, args.commit, [(ROOT / "LICENSE", "proxy/LICENSE")], actual)
         elif product == "bundle":
             assert set(actual) == {name for _, name in bundle}
             verify_static_source(ROOT, args.commit, bundle, actual)
@@ -342,9 +346,12 @@ def main():
                                                      "universal" if product == "bundle" else target), programs)
             binary = programs / ("midden.exe" if system == "windows" else "midden")
             binary.chmod(0o755)
-            assert subprocess.check_output([str(binary), "version"], env=env, text=True).strip() == "midden " + manifest["version"]
+            assert subprocess.check_output([str(binary), "version"], env=env, text=True, timeout=15).strip() == "midden " + manifest["version"]
             subprocess.run([str(binary), "help"], env=env, check=True, stdout=subprocess.DEVNULL)
             assert not (stage / "core-state").exists(), "passive core probe wrote state"
+            proxy_bin = programs / ("midden-proxy.exe" if system == "windows" else "midden-proxy")
+            proxy_bin.chmod(0o755)
+            assert subprocess.check_output([str(proxy_bin), "--version"], env=env, text=True, timeout=15).strip() == "midden-proxy " + manifest["version"]
             app = programs / ("midden-ui.exe" if system == "windows" else "midden-ui")
             app.chmod(0o755)
             (programs / "app" / ("compa-kernel.exe" if system == "windows" else "compa-kernel")).chmod(0o755)

@@ -1,14 +1,25 @@
 # Midden proxy beta
 
-The separate `midden-proxy` binary accepts loopback traffic and forwards it to
-one explicitly configured HTTP or HTTPS upstream. It refuses non-loopback
-listeners and upstream URLs containing credentials.
+The separate `midden-proxy` binary (packaged as the `proxy` release product across
+all six OS/arch targets) accepts loopback traffic and forwards it to one explicitly
+configured HTTP or HTTPS upstream. It refuses non-loopback listeners and upstream
+URLs containing credentials.
 
 ```sh
-midden-proxy --listen 127.0.0.1:8088 --target https://provider.example/v1
+midden-proxy --listen 127.0.0.1:8088 \
+  --target https://provider.example/v1 \
+  --pack context-pack.json \
+  --log proxy-telemetry.jsonl
 ```
 
-`/midden/status` reports request, error and response-byte counts plus the
-target. Core remains read-only and never sees proxy traffic. Provider/model
-execution is outside Midden's source-store boundary and requires explicit
-live-acceptance evidence.
+- `--pack <file>` (optional): loads a verified `midden.context-pack/v1` manifest
+  and prepends its budgeted records as a system message on JSON `messages` requests.
+- `--log <file>` (optional): appends one sanitized JSONL telemetry record per
+  forwarded request (timestamp, method, path, status, latency, byte counts, pack
+  injection stats — never logging `Authorization` or credential headers).
+- `--version`: prints `midden-proxy <version>` without creating state.
+
+`/midden/status` reports version, request, error, response-byte and pack-injection
+counts plus the redacted target. Core remains read-only and never sees proxy traffic.
+Offline eval deltas for context packs and `midden-proxy` are tracked in
+`docs/eval/v0.1.0-eval-delta.json`.

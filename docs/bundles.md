@@ -47,5 +47,10 @@ validation and test splits. It writes `corpus.jsonl`, `manifest.json` and
 `consent.json`. Consent remains pending until an operator reviews rights,
 privacy, redaction and data use.
 
-The existing `short-form`, `report` and `teaching` skill folders are the three
-builder skills for concise outputs, operational reports and learning paths.
+## Builder skills
+
+Three thin builder skills drive these commands directly and verify repeatability:
+
+- `midden-skill-builder` (`bundles/skill-builder/SKILL.md`) — drives `midden skill bundle`
+- `midden-flow-builder` (`bundles/flow-builder/SKILL.md`) — drives `midden flow bundle`
+- `midden-corpus-builder` (`bundles/corpus-builder/SKILL.md`) — drives `midden corpus export`

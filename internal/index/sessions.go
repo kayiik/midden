@@ -25,6 +25,10 @@ func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	keyColumn, err := d.sessionKeyColumn()
+	if err != nil {
+		return nil, err
+	}
 	var (
 		where []string
 		args  []any
@@ -69,7 +73,7 @@ func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
 
 	q := `SELECT tool,id,dir,COALESCE(title,''),COALESCE(repo,''),
 	      COALESCE(created,0),COALESCE(updated,0),COALESCE(turns,0),
-	      COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `
+	      COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `, ` + keyColumn + `
 	      FROM sessions`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -94,10 +98,13 @@ func (d *DB) Sessions(sc core.Scope) ([]core.Session, error) {
 			noise            int
 		)
 		if err := rows.Scan(&tool, &s.ID, &s.Dir, &s.Title, &s.Repo,
-			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version); err != nil {
+			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version, &s.Key); err != nil {
 			return nil, err
 		}
 		s.Tool = core.Tool(tool)
+		if s.Key == "" {
+			s.Key = s.SessionKey().Fingerprint()
+		}
 		s.Noise = noise == 1
 		if created > 0 {
 			s.Created = time.Unix(created, 0)
@@ -128,6 +135,10 @@ func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 	if err != nil {
 		return snap, err
 	}
+	keyColumn, err := d.sessionKeyColumn()
+	if err != nil {
+		return snap, err
+	}
 	tx, err := d.sql.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return snap, err
@@ -137,7 +148,7 @@ func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 	rows, err := tx.Query(`
 		SELECT tool,id,dir,COALESCE(title,''),COALESCE(repo,''),
 		       COALESCE(created,0),COALESCE(updated,0),COALESCE(turns,0),
-		       COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `
+		       COALESCE(bytes,0),COALESCE(noise,0),COALESCE(transcript,''), ` + versionColumn + `, ` + keyColumn + `
 		FROM sessions ORDER BY updated DESC`)
 	if err != nil {
 		return snap, err
@@ -150,11 +161,14 @@ func (d *DB) ReadSessionSnapshot() (SessionSnapshot, error) {
 			noise            int
 		)
 		if err := rows.Scan(&tool, &s.ID, &s.Dir, &s.Title, &s.Repo,
-			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version); err != nil {
+			&created, &updated, &s.Turns, &s.Bytes, &noise, &s.TranscriptPath, &s.Version, &s.Key); err != nil {
 			rows.Close()
 			return snap, err
 		}
 		s.Tool = core.Tool(tool)
+		if s.Key == "" {
+			s.Key = s.SessionKey().Fingerprint()
+		}
 		s.Noise = noise == 1
 		if created > 0 {
 			s.Created = time.Unix(created, 0)

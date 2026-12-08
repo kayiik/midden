@@ -2,23 +2,24 @@
 
 Midden reads the AI sessions already recorded on your computer by Claude
 Code, GitHub Copilot CLI, OpenCode and Codex CLI, and helps you turn that
-work into findings, articles, short form, reports, teaching, lessons and media
-that point back to the records they came from. It is tested with sessions
-from Claude Code 2.1.233 to 2.1.272, Copilot CLI 1.0.63 to 1.0.96, OpenCode
-1.17.11 to 1.19.0 and Codex CLI 0.147.0 to 0.162.1
-([supported versions](docs/core.md#supported-versions)).
+work into findings, articles, short form, reports, teaching, lessons, media,
+validated bundles and budgeted context packs that point back to the records
+they came from.
 
-This development branch contains the local studio programme described in
-[NEXT-RELEASE.md](NEXT-RELEASE.md). The published installer still serves the
-0.0.4 baseline; the local programme has not authorised a new release.
+Supported harness versions for `v0.1.0` ([details](docs/core.md#supported-versions)):
+- **Claude Code** `2.1.233` to `2.1.272`
+- **GitHub Copilot CLI** `1.0.63` to `1.0.96`
+- **OpenCode** `1.17.11` to `1.19.0`
+- **Codex CLI** `0.147.0` to `0.162.1`
 
-It has three parts, installed together or separately by one installer:
+It has four release products, built and verified together by SHA-256 checksums:
 
 | Part | What it is |
 |---|---|
-| **Core** | The `midden` command. It lists, reads, searches and collects records from your sessions. It opens them read-only, never calls a model and makes no network connections. |
-| **The skills** | Nine shared workflows for your existing agent: investigation, article, presentation, long-form, short-form, report, teaching, lessons and media. They use Core for evidence and the host's available authoring/generation tools. |
+| **Core** | The `midden` command. It lists, searches (FTS5 trigram), collects, redacts, verifies receipts, builds skill/flow/corpus bundles and creates budgeted context packs. It opens source stores read-only, never calls a model and makes no network connections. |
+| **The skills** | Twelve shared workflows for your existing agent: nine authoring/investigation skills plus three thin builder skills (`midden-skill-builder`, `midden-flow-builder`, `midden-corpus-builder`) that drive Midden's bundle and corpus commands. |
 | **The App** | A local studio with outcome/source selection, project associations, previews/revisions, recorded usage, declared capabilities, voice and kernel-managed reports. Its assistant uses the same Core and skills with a model you choose. |
+| **Proxy (beta)** | The separate `midden-proxy` loopback binary for sanitized request/latency telemetry and optional context-pack injection (`--pack`), keeping Core strictly offline and separate from live traffic ([proxy docs](docs/proxy.md)). |
 
 ## Install
 

@@ -46,6 +46,7 @@ class TrackedInputTests(unittest.TestCase):
                 "skills/midden-presentation/SKILL.md", "skills/midden-long-form/SKILL.md",
                 "skills/midden-short-form/SKILL.md", "skills/midden-report/SKILL.md",
                 "skills/midden-lessons/SKILL.md", "skills/midden-teaching/SKILL.md", "skills/midden-media/SKILL.md",
+                "skills/midden-skill-builder/SKILL.md", "skills/midden-flow-builder/SKILL.md", "skills/midden-corpus-builder/SKILL.md",
             })
 
     def test_ignored_local_settings_never_become_release_inputs(self):

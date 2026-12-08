@@ -1,7 +1,6 @@
 # Acceptance plan for the offline build
 
-This is the testing specification for [the full build programme](../NEXT-RELEASE.md),
-covering all three delivery modes. It follows the [testing stance](testing.md).
+This is the testing specification for Midden's delivery modes. It follows the [testing stance](testing.md).
 It describes checks to implement; it is not a claim that those checks already
 exist or pass. The local runner foundation exists; the expanded acceptance
 drivers and unfinished feature groups remain part of the implementation work.

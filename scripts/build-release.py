@@ -98,12 +98,13 @@ def main():
     for name in INSTALLERS:
         run("git", "cat-file", "-e", f"{commit}:{name}")
     archives, entries = [], []
-    core_digests, app_digests = {}, {}
+    core_digests, app_digests, proxy_digests = {}, {}, {}
     with tempfile.TemporaryDirectory(prefix="midden-release-") as temporary:
         temporary = Path(temporary)
         bundle_files = materialize_inputs(ROOT, commit, bundle_files, temporary / "source")
         static_app_files = materialize_inputs(ROOT, commit, static_app_files, temporary / "source")
         static_core_files = materialize_inputs(ROOT, commit, [(ROOT / "LICENSE", "LICENSE")], temporary / "source")
+        static_proxy_files = materialize_inputs(ROOT, commit, [(ROOT / "LICENSE", "proxy/LICENSE")], temporary / "source")
         downloads = args.downloads.resolve() if args.downloads else temporary / "downloads"
         downloads.mkdir(parents=True, exist_ok=True)
         (temporary / "modules").mkdir()
@@ -119,10 +120,12 @@ def main():
             suffix = ".exe" if system == "windows" else ""
             core = temporary / ("midden" + suffix)
             app = temporary / ("midden-ui" + suffix)
+            proxy = temporary / ("midden-proxy" + suffix)
             env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
             for cwd, binary, package, symbol in (
                 (ROOT, core, "./cmd/midden", "github.com/kayiik/midden/internal/core.Version"),
                 (APP, app, ".", "main.version"),
+                (ROOT, proxy, "./cmd/midden-proxy", "main.version"),
             ):
                 subprocess.run(["go", "build", "-mod=readonly", "-trimpath",
                                 f"-ldflags=-s -w -X {symbol}={release}", "-o", str(binary), package],
@@ -131,11 +134,19 @@ def main():
                 if signing:
                     signature_checks.setdefault(target, {})[binary.name] = sign_binary(binary, target, signing[target],
                         args.signing_evidence / target.replace("/", "_") / binary.name)
-            core_digests[target], app_digests[target] = digest(core), digest(app)
+            core_digests[target], app_digests[target], proxy_digests[target] = digest(core), digest(app), digest(proxy)
             core_notice = temporary / "core-notices.txt"
             core_notice.write_bytes(dependency_notices(ROOT, "./cmd/midden", env))
             archive_product("core", target, [
                 (core, core.name), *static_core_files, (core_notice, "THIRD_PARTY_NOTICES.txt"),
+            ])
+            proxy_notice = temporary / "proxy-notices.txt"
+            proxy_notice.write_bytes(
+                dependency_notices(ROOT, "./cmd/midden-proxy", env)
+                or b"No third-party Go modules are compiled into midden-proxy (Go standard library only).\n"
+            )
+            archive_product("proxy", target, [
+                (proxy, proxy.name), *static_proxy_files, (proxy_notice, "proxy/THIRD_PARTY_NOTICES.txt"),
             ])
             compa = take_compa(target, downloads, temporary / "compa" / target.replace("/", "_"))
             kernel_modules = binary_modules(compa[0][0], env, temporary / "modules")
@@ -156,7 +167,7 @@ def main():
     manifest = {
         "version": release, "commit": commit, "go": run("go", "version"),
         "targets": args.targets, "products": list(PRODUCTS),
-        "core_binaries": core_digests, "app_binaries": app_digests,
+        "core_binaries": core_digests, "app_binaries": app_digests, "proxy_binaries": proxy_digests,
         "archives": archives, "installers": list(INSTALLERS),
     }
     if signing:

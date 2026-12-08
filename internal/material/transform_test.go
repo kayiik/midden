@@ -144,3 +144,30 @@ func TestCollectionMigrationKeepsV1AndRefusesUnknownSchema(t *testing.T) {
 		t.Fatalf("unknown collection schema was not refused: %v", err)
 	}
 }
+
+func TestGenuineV004CollectionReadsVerifiesAndMigrates(t *testing.T) {
+	fixturePath := filepath.Join("testdata", "v0.0.4-collection")
+	report, err := Verify(fixturePath)
+	if err != nil || !report.Valid {
+		t.Fatalf("genuine v0.0.4 collection fixture failed verification: %+v, %v", report, err)
+	}
+	records, manifest, err := ReadCollectionWithManifest(fixturePath)
+	if err != nil {
+		t.Fatalf("failed to read genuine v0.0.4 collection: %v", err)
+	}
+	if manifest.Schema != CollectionSchema || len(records) != 2 {
+		t.Fatalf("unexpected v0.0.4 collection contents: schema=%q records=%d", manifest.Schema, len(records))
+	}
+	migrated := filepath.Join(t.TempDir(), "migrated-v004")
+	res, err := Migrate(fixturePath, migrated)
+	if err != nil {
+		t.Fatalf("migrating genuine v0.0.4 collection failed: %v", err)
+	}
+	if res.SourceSchema != CollectionSchema || res.TargetSchema != CollectionSchema || res.Action != "copied-and-reverified" {
+		t.Fatalf("unexpected migration result for v0.0.4 fixture: %+v", res)
+	}
+	migratedReport, err := Verify(migrated)
+	if err != nil || !migratedReport.Valid {
+		t.Fatalf("migrated v0.0.4 collection failed verification: %+v, %v", migratedReport, err)
+	}
+}

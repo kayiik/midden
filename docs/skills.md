@@ -1,8 +1,8 @@
 # The skills
 
-The development Bundle has nine skills that teach your agent to work from recorded
-sessions with Core. You ask for an outcome; the agent reads the skill that
-fits and follows it.
+The Bundle has twelve skills that teach your agent to work from recorded
+sessions with Core: nine authoring/investigation skills and three thin builder
+skills. You ask for an outcome; the agent reads the skill that fits and follows it.
 
 | Skill | Ask for | You get |
 |---|---|---|
@@ -15,6 +15,9 @@ fits and follows it.
 | `midden-teaching` | Tutorials, exercises and multi-session course outlines | Supported prerequisites, steps and meaningful checks |
 | `midden-lessons` | Repeated workflows, corrections, reversals and loops | Evidence-backed reusable practices and draft skills/instruction proposals with failure/success checks |
 | `midden-media` | Replay, GIF/MP4, narration, illustrations and Mermaid diagrams | Editable assets, local/provider capability checks, rendered media and separate sources notes |
+| `midden-skill-builder` | Package a verified skill bundle from a collection | Repeatable `midden skill bundle` output with `bundle.json` and `repeat_key` |
+| `midden-flow-builder` | Package a structured, proof-gated flow bundle | Repeatable `midden flow bundle` output validated against `midden.flow-intent/v1` |
+| `midden-corpus-builder` | Export a deterministic, consent-gated corpus | Repeatable `midden corpus export` output with stable IDs, splits and pending `consent.json` |
 
 `midden-shared` holds the guidance they share: how to
 read and cite sources (`sources.md`), which tools each format needs
