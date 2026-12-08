@@ -1,6 +1,6 @@
 import { el, button, toolBadge, toolNames, emptyState, errorBox, loading, copyButton, shortId, recordRow, pager, dialog, field, formatDate } from "/js/components.js";
 
-let root, ctx;
+let root, ctx, traySlot;
 const view = { id: "", page: null, error: "", request: 0, contexts: new Map(), assets: null, message: "" };
 // Selection survives view changes (search, context, paging) and lives per workspace.
 const selection = new Map();
@@ -16,10 +16,25 @@ function loadSelection() {
 function saveSelection() {
   try { sessionStorage.setItem(storageKey(), JSON.stringify([...selection.values()])); } catch { /* memory only */ }
 }
+function syncSelectionDOM() {
+  if (!root) return;
+  for (const row of root.querySelectorAll(".rec[data-record]")) {
+    const isSelected = selection.has(row.dataset.record);
+    row.classList.toggle("selected", isSelected);
+    const box = row.querySelector('input[type="checkbox"]');
+    if (box && box.checked !== isSelected) box.checked = isSelected;
+  }
+  for (const box of root.querySelectorAll('.ctx input[type="checkbox"][data-record]')) {
+    const isSelected = selection.has(box.dataset.record);
+    if (box.checked !== isSelected) box.checked = isSelected;
+  }
+  if (traySlot) traySlot.replaceChildren(tray());
+}
 function toggle(record, viewId, title, selected) {
   if (selected) selection.set(record.id, { record: { id: record.id, text: String(record.text || "").slice(0, 400), role: record.role, kind: record.kind, reference: record.reference }, viewId, title });
   else selection.delete(record.id);
-  saveSelection(); render();
+  saveSelection();
+  syncSelectionDOM();
 }
 
 function slug(text) {
@@ -63,7 +78,7 @@ function records(page) {
     else if (expanded?.error) list.append(errorBox(expanded.error));
     else if (expanded?.records) for (const neighbour of expanded.records.filter(item => item.id !== record.id)) {
       list.append(el("div", { class: "ctx" },
-        el("label", { class: "check" }, (() => { const box = el("input", { attrs: { type: "checkbox", "aria-label": `Select record ${neighbour.reference?.record_index}` } }); box.checked = selection.has(neighbour.id); box.addEventListener("change", () => toggle(neighbour, expanded.viewId, page.title, box.checked)); return box; })(),
+        el("label", { class: "check" }, (() => { const box = el("input", { dataset: { record: neighbour.id }, attrs: { type: "checkbox", "aria-label": `Select record ${neighbour.reference?.record_index}` } }); box.checked = selection.has(neighbour.id); box.addEventListener("change", () => toggle(neighbour, expanded.viewId, page.title, box.checked)); return box; })(),
           ` #${neighbour.reference?.record_index ?? "?"} ${neighbour.role || neighbour.kind || ""}`), el("span", { text: ` ${String(neighbour.text || "").slice(0, 400)}` })));
     }
   }
@@ -77,11 +92,11 @@ function tray() {
   else {
     box.append(el("ul", { class: "list" }, ...items.map(item => el("li", {},
       el("span", { class: "grow", text: `#${item.record.reference?.record_index ?? "?"} ${item.record.role || item.record.kind || ""} · ${String(item.record.text || "").slice(0, 60)}` }),
-      button("Remove", { small: true, link: true, onClick: () => { selection.delete(item.record.id); saveSelection(); render(); } })))));
+      button("Remove", { small: true, link: true, onClick: () => { selection.delete(item.record.id); saveSelection(); syncSelectionDOM(); } })))));
     box.append(el("div", { class: "row" },
       button("Collect into workspace…", { primary: true, onClick: () => collectDialog(items) }),
       button("Use in chat", { onClick: () => useInChat(items) }),
-      button("Clear", { small: true, link: true, onClick: () => { selection.clear(); saveSelection(); render(); } })));
+      button("Clear", { small: true, link: true, onClick: () => { selection.clear(); saveSelection(); syncSelectionDOM(); } })));
   }
   if (view.message) box.append(el("p", { class: "quiet", text: view.message, attrs: { role: "status" } }));
   return box;
@@ -192,11 +207,12 @@ function render() {
   if (view.error) { root.replaceChildren(errorBox(view.error), el("p", {}, el("a", { text: "Back to Sessions", attrs: { href: "#/sessions" } }))); return; }
   const page = view.page;
   if (!page) { root.replaceChildren(loading("Reading the pinned view...")); return; }
+  traySlot = el("div", {}, tray());
   root.replaceChildren(el("div", { class: "grid2" },
     el("div", {}, header(page), searchForm(page), records(page),
       pager({ offset: page.offset, shown: page.records.length, total: page.matched_records, nextOffset: page.next_offset, label: "Records",
         onNext: () => load(page.view_id, page.next_offset), onPrevious: () => load(page.view_id, Math.max(0, page.offset - 24)) })),
-    el("aside", { class: "stack tray" }, tray(), assetsCard(page),
+    el("aside", { class: "stack tray" }, traySlot, assetsCard(page),
       el("p", { class: "quiet", text: `${toolNames[page.source?.tool] || ""} session ${page.source?.session_id || ""}` }))));
 }
 

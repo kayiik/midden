@@ -59,7 +59,11 @@ func estimateTokens(text string) int64 {
 }
 
 func stableID(record material.Record) string {
-	return string(record.Source.Tool) + ":" + record.Source.ID + ":" + record.ID
+	prefix := string(record.Source.Tool) + ":" + record.Source.ID + ":"
+	if strings.HasPrefix(record.ID, prefix) {
+		return record.ID
+	}
+	return prefix + record.ID
 }
 
 // EvalDelta compares full evidence with a pack. A meaningful reduction is

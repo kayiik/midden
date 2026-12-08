@@ -113,19 +113,19 @@ func (c *Claude) Sessions(sc core.Scope) ([]core.Session, error) {
 			return nil // cheap reject before parsing the file
 		}
 
-		cwd, title, created := "", "", time.Time{}
+		cwd, title, created, turns := "", "", time.Time{}, 0
 		noise := false
 
 		// Reuse what an earlier scan derived from this exact file revision.
 		// Opening the transcript is by far the most expensive thing this
 		// adapter does, and its answer only changes when the file does.
 		if e, hit := cachedPeek(path, fi.Size(), updated); hit {
-			cwd, title, created, noise = e.Cwd, e.Title, e.Created, e.Noise
+			cwd, title, created, turns, noise = e.Cwd, e.Title, e.Created, e.Turns, e.Noise
 		} else {
 			read++
 			reportProgress(fmt.Sprintf("reading claude transcript %d (%s)", read, byteCount(fi.Size())))
-			cwd, title, created = c.peek(path)
-			noise = core.IsNoise(title, filepath.Clean(cwd), 2)
+			cwd, title, created, turns = c.peek(path)
+			noise = core.IsNoise(title, filepath.Clean(cwd), max(turns, 2))
 		}
 		if cwd == "" {
 			// A missing cwd means this transcript could not be identified as
@@ -142,6 +142,7 @@ func (c *Claude) Sessions(sc core.Scope) ([]core.Session, error) {
 			Title:          core.CleanTitle(title),
 			Created:        created,
 			Updated:        updated,
+			Turns:          turns,
 			Bytes:          fi.Size(),
 			TranscriptPath: path,
 		}
@@ -181,10 +182,10 @@ const peekLines = 60
 
 // peek extracts cwd, a display title and the first timestamp without reading
 // the whole transcript. A `summary` record wins over the first user message.
-func (c *Claude) peek(path string) (cwd, title string, created time.Time) {
+func (c *Claude) peek(path string) (cwd, title string, created time.Time, turns int) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", "", time.Time{}
+		return "", "", time.Time{}, 0
 	}
 	defer f.Close()
 
@@ -206,18 +207,18 @@ func (c *Claude) peek(path string) (cwd, title string, created time.Time) {
 		if summary == "" && rec.Type == "summary" && rec.Summary != "" {
 			summary = rec.Summary
 		}
+		if rec.Type == "user" || rec.Type == "assistant" {
+			turns++
+		}
 		if firstUser == "" && rec.Type == "user" {
 			firstUser = rec.Message.text()
-		}
-		if cwd != "" && summary != "" && !created.IsZero() {
-			break
 		}
 	}
 
 	if summary != "" {
-		return cwd, summary, created
+		return cwd, summary, created, turns
 	}
-	return cwd, firstUser, created
+	return cwd, firstUser, created, turns
 }
 
 // liveMap reports sessions that are open right now.

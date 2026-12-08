@@ -159,11 +159,19 @@ func canonicalRecords(records []Record, sources []CollectionSource) ([]Record, [
 }
 
 func canonicalWarnings(warnings []string) []string {
-	set := map[string]bool{collectionWarning: true}
+	set := map[string]bool{}
+	hasUntrustedNotice := false
 	for _, warning := range warnings {
-		if warning != "" {
-			set[warning] = true
+		if warning == "" {
+			continue
 		}
+		if strings.Contains(strings.ToLower(warning), "not instructions") {
+			hasUntrustedNotice = true
+		}
+		set[warning] = true
+	}
+	if !hasUntrustedNotice {
+		set[collectionWarning] = true
 	}
 	out := make([]string, 0, len(set))
 	for warning := range set {

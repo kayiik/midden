@@ -13,6 +13,7 @@ package find
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -212,7 +213,8 @@ func scan(s core.Session, q string, maxBytes int64) (Hit, bool, error) {
 		}
 		hit.Matches++
 		if hit.Excerpt == "" {
-			hit.Excerpt = excerpt(string(line), q)
+			candidate := extractReadableLineText(string(line), q)
+			hit.Excerpt = excerpt(candidate, q)
 			position := index
 			hit.RecordIndex = &position
 		}
@@ -261,6 +263,47 @@ func scanDatabase(s core.Session, q string, maxBytes int64) (Hit, bool, error) {
 		return hit, true, nil
 	}
 	return hit, partial, err
+}
+
+// extractReadableLineText pulls human-readable message text out of a JSONL
+// transcript line when that text contains q, avoiding raw JSON metadata in
+// search excerpts while falling back safely to the original line.
+func extractReadableLineText(line, q string) string {
+	trimmed := strings.TrimSpace(line)
+	if len(trimmed) < 2 || trimmed[0] != '{' {
+		return line
+	}
+	var doc map[string]any
+	if json.Unmarshal([]byte(trimmed), &doc) != nil {
+		return line
+	}
+	var candidates []string
+	var collect func(v any)
+	collect = func(v any) {
+		switch val := v.(type) {
+		case string:
+			if val != "" {
+				candidates = append(candidates, val)
+			}
+		case []any:
+			for _, item := range val {
+				collect(item)
+			}
+		case map[string]any:
+			for _, key := range []string{"content", "text", "summary", "message", "data", "payload"} {
+				if child, ok := val[key]; ok {
+					collect(child)
+				}
+			}
+		}
+	}
+	collect(doc)
+	for _, text := range candidates {
+		if strings.Contains(strings.ToLower(text), q) {
+			return text
+		}
+	}
+	return line
 }
 
 // jsonEscapes decodes the string escapes of a raw record line, so credential

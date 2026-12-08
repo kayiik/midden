@@ -20,6 +20,7 @@ type PeekEntry struct {
 	Cwd     string
 	Title   string
 	Created time.Time
+	Turns   int
 	Noise   bool
 	// Version is the version of the tool that wrote the transcript, when it
 	// says.
