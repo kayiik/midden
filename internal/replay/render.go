@@ -67,13 +67,10 @@ func Render(ctx context.Context, screens []Screen, out, font string) error {
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-f", "lavfi", "-i", "color=c=0x0f161d:s=1376x768:r=20:d=" + duration, "-t", duration}
 	if ext == ".gif" {
 		filter += ",split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer[out]"
-		args = append(args, "-filter_complex_script", "filters.txt", "-map", "[out]", "-loop", "0")
+		args = append(args, "-filter_complex", filter, "-map", "[out]", "-loop", "0")
 	} else {
 		filter += "[out]"
-		args = append(args, "-filter_complex_script", "filters.txt", "-map", "[out]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart")
-	}
-	if err := os.WriteFile(filepath.Join(work, "filters.txt"), []byte(filter), 0600); err != nil {
-		return err
+		args = append(args, "-filter_complex", filter, "-map", "[out]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart")
 	}
 	args = append(args, "render"+ext)
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)

@@ -33,6 +33,7 @@ from pathlib import Path
 import queue
 import re
 import threading
+import time
 import unittest
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -185,7 +186,12 @@ class MockHost:
                 if urlsplit(self.path).path == "/preview":
                     self.send_header("Content-Security-Policy", PREVIEW_CSP)
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    # The browser may close an idle SSE/GET while a test context
+                    # is shutting down; this is transport cleanup, not a failed assertion.
+                    pass
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -334,6 +340,7 @@ class BrowserCase(unittest.TestCase):
         self.thread.start()
         self.context = self.browser.new_context(viewport={"width": 1440, "height": 960})
         self.waiting_gate = None
+        self.test_started = time.monotonic()
 
         async def gate_ready():
             return await asyncio.to_thread(self.waiting_gate.arrived.wait, 5)
@@ -365,6 +372,7 @@ class BrowserCase(unittest.TestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("console", lambda message: self.console.append(message.text))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.addCleanup(self.check_test_budget)
         self.addCleanup(self.cleanup)
 
     def external_probe(self, route):
@@ -390,6 +398,14 @@ class BrowserCase(unittest.TestCase):
         for method, _, _, token in self.host.calls:
             if method != "GET":
                 self.assertIn(token, self.host.tokens)
+
+    def check_test_budget(self):
+        elapsed = time.monotonic() - self.test_started
+        limit = float(os.environ.get("MIDDEN_TEST_MAX_SECONDS", "15"))
+        if elapsed > limit:
+            raise AssertionError(
+                f"browser scenario exceeded {limit:.1f}s: {elapsed:.3f}s"
+            )
 
     def open(self, route="#/assistant"):
         self.page.goto(self.url + "/" + route, wait_until="domcontentloaded")

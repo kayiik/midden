@@ -11,6 +11,7 @@
 package redact
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -82,6 +83,11 @@ type Result struct {
 // rules are ordered most-specific first: a GitHub token should be recognised
 // as a GitHub token before a generic high-entropy match claims it.
 var rules = []Rule{
+	{
+		Name:        "image_data_uri",
+		Pattern:     regexp.MustCompile(`(?i)\bdata:image/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+\b`),
+		Placeholder: "<IMAGE_BINARY - ask operator>",
+	},
 	{
 		Name:        "github_token",
 		Pattern:     regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{16,255})\b`),
@@ -166,6 +172,35 @@ var placeholderPattern = regexp.MustCompile(`<[A-Z_]+(?: — ask operator)?>`)
 
 // Text redacts secrets from a string.
 func Text(s string) Result {
+	result := text(s)
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return result
+	}
+	var value any
+	if json.Unmarshal([]byte(trimmed), &value) != nil {
+		return result
+	}
+	nested, findings, changed := redactNestedValue(value)
+	if !changed {
+		return result
+	}
+	raw, err := json.Marshal(nested)
+	if err != nil {
+		return result
+	}
+	result.Text = string(raw)
+	result.Redacted = true
+	for name, count := range findings {
+		result.Findings = append(result.Findings, Finding{Rule: name, Count: count})
+	}
+	sort.Slice(result.Findings, func(i, j int) bool {
+		return result.Findings[i].Rule < result.Findings[j].Rule
+	})
+	return result
+}
+
+func text(s string) Result {
 	res := Result{Text: s}
 	counts := map[string]int{}
 
@@ -198,6 +233,124 @@ func Text(s string) Result {
 	sort.Slice(res.Findings, func(i, j int) bool { return res.Findings[i].Rule < res.Findings[j].Rule })
 	res.Redacted = len(res.Findings) > 0
 	return res
+}
+
+// JSONL redacts each JSON line structurally and preserves unparseable lines
+// through the normal text rules. It never echoes a candidate secret.
+func JSONL(raw []byte) Result {
+	result := Result{Text: "", Findings: []Finding{}, Redacted: false}
+	counts := map[string]int{}
+	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		one := Text(line)
+		if one.Redacted {
+			counts = mergeFindings(counts, one.Findings)
+			result.Redacted = true
+		}
+		result.Text += one.Text
+		if i+1 < len(lines) {
+			result.Text += "\n"
+		}
+	}
+	for name, count := range counts {
+		result.Findings = append(result.Findings, Finding{Rule: name, Count: count})
+	}
+	sort.Slice(result.Findings, func(i, j int) bool {
+		return result.Findings[i].Rule < result.Findings[j].Rule
+	})
+	return result
+}
+
+func mergeFindings(counts map[string]int, findings []Finding) map[string]int {
+	for _, finding := range findings {
+		counts[finding.Rule] += finding.Count
+	}
+	return counts
+}
+
+func nestedKey(key string) bool {
+	key = strings.ToLower(strings.ReplaceAll(key, "-", "_"))
+	for _, needle := range []string{"password", "passwd", "secret", "token", "credential", "api_key", "apikey", "private_key", "authorization", "auth"} {
+		if strings.Contains(key, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactNestedValue(value any) (any, map[string]int, bool) {
+	findings := map[string]int{}
+	changed := false
+	switch value := value.(type) {
+	case map[string]any:
+		for key, child := range value {
+			if nestedKey(key) {
+				value[key] = "<SECRET - ask operator>"
+				findings["nested_secret"]++
+				changed = true
+				continue
+			}
+			redacted, childFindings, childChanged := redactNestedValue(child)
+			value[key] = redacted
+			if childChanged {
+				changed = true
+				for name, count := range childFindings {
+					findings[name] += count
+				}
+				if redactedText := text(fmt.Sprint(redacted)); redactedText.Redacted {
+					for _, finding := range redactedText.Findings {
+						findings[finding.Rule] += finding.Count
+					}
+				}
+			}
+		}
+	case []any:
+		for i, child := range value {
+			redacted, childFindings, childChanged := redactNestedValue(child)
+			value[i] = redacted
+			if childChanged {
+				changed = true
+				for name, count := range childFindings {
+					findings[name] += count
+				}
+			}
+		}
+	case string:
+		redacted := text(value)
+		if redacted.Redacted {
+			for _, finding := range redacted.Findings {
+				findings[finding.Rule] += finding.Count
+			}
+			return redacted.Text, findings, true
+		}
+	}
+	return value, findings, changed
+}
+
+// RedactImageBytes replaces a complete binary image when a known magic header
+// is observed. This is a structural guard, not an image format decoder.
+func RedactImageBytes(raw []byte) ([]byte, Finding, bool) {
+	signatures := [][]byte{
+		{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a},
+		{0xff, 0xd8, 0xff},
+		[]byte("GIF87a"),
+		[]byte("GIF89a"),
+		[]byte("BM"),
+		[]byte("RIFF"),
+		[]byte("II*\x00"),
+		[]byte("MM\x00*"),
+	}
+	for _, signature := range signatures {
+		if len(raw) >= len(signature) && string(raw[:len(signature)]) == string(signature) {
+			if len(signature) == 4 && string(raw[:4]) == "RIFF" {
+				if len(raw) < 12 || string(raw[8:12]) != "WEBP" {
+					continue
+				}
+			}
+			return []byte("<IMAGE_BINARY - ask operator>"), Finding{Rule: "image_magic", Count: 1}, true
+		}
+	}
+	return raw, Finding{}, false
 }
 
 // Scan reports what would be redacted without modifying the text. Used to

@@ -87,6 +87,8 @@ type CollectionSource struct {
 	Boundary  assay.SourceView `json:"boundary"`
 	FirstTime time.Time        `json:"first_time,omitzero"`
 	LastTime  time.Time        `json:"last_time,omitzero"`
+	Workspace string           `json:"workspace,omitempty"`
+	Repo      string           `json:"repo,omitempty"`
 }
 type CollectionManifest struct {
 	Schema         string             `json:"schema"`

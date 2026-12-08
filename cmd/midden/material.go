@@ -243,7 +243,7 @@ func runCollection(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("collection "+action, flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "structured output")
 	destination := fs.String("out", "", "new output path")
-	format := fs.String("format", "directory", "export format: directory, jsonl, markdown")
+	format := fs.String("format", "directory", "export format: directory, jsonl, markdown, html")
 	query := fs.String("query", "", "literal text query")
 	quote := fs.String("quote", "", "explicit words to check against one selected source record")
 	offset := fs.Int("offset", 0, "record page offset")

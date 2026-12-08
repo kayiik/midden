@@ -157,6 +157,9 @@ func (d *DB) reconcile(sessions []core.Session, tools []core.Tool, generation in
 			if _, err := tx.Exec(`DELETE FROM manifests WHERE tool = ? AND id = ?`, string(tool), id); err != nil {
 				return report, fmt.Errorf("delete manifest %s/%s: %w", tool, id, err)
 			}
+			if _, err := tx.Exec(`DELETE FROM records_fts WHERE tool=? AND session_id=?`, string(tool), id); err != nil {
+				return report, fmt.Errorf("delete search index %s/%s: %w", tool, id, err)
+			}
 			if _, err := tx.Exec(`DELETE FROM sessions WHERE tool = ? AND id = ?`, string(tool), id); err != nil {
 				return report, fmt.Errorf("delete ghost %s/%s: %w", tool, id, err)
 			}

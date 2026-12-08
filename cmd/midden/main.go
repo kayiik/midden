@@ -144,6 +144,7 @@ EXAMPLES
   midden collect --view VIEW_ID --record RECORD_ID --out sources --json
   midden collection verify sources --json
   midden collection export sources --format markdown --out source-notes.md
+  midden collection export sources --format html --out receipt.html
 
 Use each command's --help for scope, source roots and output bounds.
 Core never calls a model. The Midden Bundle's skills teach the AI CLI you

@@ -149,7 +149,7 @@ A collection is a portable folder of chosen records:
 | `merge A B --out NEW` | A new collection from several. Conflicting versions of a record are refused. |
 | `verify` | Check the collection against its manifest. Exits 1 if it is not valid. |
 | `verify --record R --quote TEXT` | Check that TEXT appears in record R. This checks the text, not whether it is true. |
-| `export --out NEW --format directory\|jsonl\|markdown` | Write it out. JSON Lines and Markdown need a collection without assets. |
+| `export --out NEW --format directory\|jsonl\|markdown\|html` | Write it out. JSON Lines, Markdown and the offline HTML receipt need a collection without assets. |
 
 A collection holds at most 10,000 records. Output paths must not exist yet;
 Midden never overwrites.

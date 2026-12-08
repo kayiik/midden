@@ -221,6 +221,14 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(
+  tool UNINDEXED,
+  session_id UNINDEXED,
+  record_id UNINDEXED,
+  body,
+  tokenize='trigram'
+);
 `
 
 func (d *DB) migrate() error {

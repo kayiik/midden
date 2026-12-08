@@ -5,12 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/kayiik/midden/internal/adapter"
 	"github.com/kayiik/midden/internal/core"
 	"github.com/kayiik/midden/internal/find"
+	"github.com/kayiik/midden/internal/index"
 	"github.com/kayiik/midden/internal/material"
 	"github.com/kayiik/midden/internal/render"
 )
@@ -59,10 +61,13 @@ func cmdFind(args []string) error {
 		fmt.Fprintf(os.Stderr, "source store: %v\n", e)
 	}
 
-	res := find.Sessions(sessions, query, find.Options{
-		MaxSessions: *scanMax,
-		MaxHits:     *offset + *limit,
-	})
+	res, ftsUsed := findFTS(query, sc, *scanMax)
+	if !ftsUsed {
+		res = find.Sessions(sessions, query, find.Options{
+			MaxSessions: *scanMax,
+			MaxHits:     *offset + *limit,
+		})
+	}
 	// Hits are a session list: the same filtered, bounded titles as ls.
 	for i := range res.Hits {
 		res.Hits[i].Session = material.ListSession(res.Hits[i].Session)
@@ -136,6 +141,76 @@ func cmdFind(args []string) error {
 	}
 	fmt.Printf("\n  midden show <id>  |  midden brief <id>\n\n")
 	return nil
+}
+
+func findFTS(query string, sc core.Scope, scanMax int) (find.Result, bool) {
+	db, err := index.OpenReadOnly(index.Dir())
+	if err != nil {
+		return find.Result{Hits: []find.Hit{}, Scanned: 0, Skipped: 0, Truncated: false}, false
+	}
+	defer db.Close()
+
+	count, err := db.FTSRecordCount()
+	if err != nil || count == 0 {
+		return find.Result{Hits: []find.Hit{}, Scanned: 0, Skipped: 0, Truncated: false}, false
+	}
+	rows, err := db.SearchFTS(query, sc, scanMax)
+	if err != nil || len(rows) == 0 {
+		return find.Result{Hits: []find.Hit{}, Scanned: 0, Skipped: 0, Truncated: false}, false
+	}
+	sessions, err := db.Sessions(sc)
+	if err != nil {
+		return find.Result{Hits: []find.Hit{}, Scanned: 0, Skipped: 0, Truncated: false}, false
+	}
+	byKey := map[string]core.Session{}
+	for _, session := range sessions {
+		byKey[string(session.Tool)+":"+session.ID] = session
+	}
+
+	hits := map[string]*find.Hit{}
+	for _, row := range rows {
+		session, ok := byKey[string(row.Tool)+":"+row.SessionID]
+		if !ok {
+			continue
+		}
+		key := string(row.Tool) + ":" + row.SessionID
+		hit := hits[key]
+		if hit == nil {
+			session = material.ListSession(session)
+			hit = &find.Hit{Session: session, Matches: 0, Excerpt: ""}
+			hits[key] = hit
+		}
+		hit.Matches++
+		if hit.Excerpt == "" {
+			flat := strings.Join(strings.Fields(row.Body), " ")
+			hit.Excerpt = clipLine(flat, 160)
+		}
+		if row.RecordIndex >= 0 {
+			index := row.RecordIndex
+			hit.RecordIndex = &index
+		}
+		hit.RecordSelector = fmt.Sprintf("%s:%s:%d", row.Tool, row.SessionID, row.RecordIndex)
+	}
+	if len(hits) == 0 {
+		return find.Result{Hits: []find.Hit{}, Scanned: len(sessions), Skipped: 0, Truncated: false}, false
+	}
+	out := make([]find.Hit, 0, len(hits))
+	for _, hit := range hits {
+		out = append(out, *hit)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Matches != out[j].Matches {
+			return out[i].Matches > out[j].Matches
+		}
+		if !out[i].Session.Updated.Equal(out[j].Session.Updated) {
+			return out[i].Session.Updated.After(out[j].Session.Updated)
+		}
+		return string(out[i].Session.Tool)+out[i].Session.ID < string(out[j].Session.Tool)+out[j].Session.ID
+	})
+	return find.Result{
+		Hits: out, Scanned: len(sessions), Skipped: 0, Truncated: false,
+		Matched: len(out),
+	}, true
 }
 
 // clipLine renders untrusted prose as one bounded line.

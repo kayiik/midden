@@ -129,6 +129,18 @@ func cmdScan(args []string) error {
 				res.Failed++
 				continue
 			}
+			if reader, ok := a.(adapter.EvidenceReader); ok {
+				evidence, evidenceErr := reader.ReadEvidence(s, assay.Selection{
+					MaxRecords:   10000,
+					MaxChars:     64 << 10,
+					IncludeTools: false,
+				})
+				if evidenceErr != nil {
+					res.Failed++
+				} else if err := db.ReplaceSessionRecords(s, index.AssayRecords(s.Tool, s.ID, evidence)); err != nil {
+					res.Failed++
+				}
+			}
 			res.Assayed++
 			res.Bytes += m.TotalBytes
 		}
