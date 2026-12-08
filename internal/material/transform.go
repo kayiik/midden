@@ -1,8 +1,11 @@
 package material
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/kayiik/midden/internal/commitref"
@@ -147,6 +150,48 @@ func Export(name, out, format string) error {
 		}
 	}
 	return writeNewFile(out, body.Bytes())
+}
+
+// Migrate accepts only the frozen v1 collection contract and writes a new
+// verified directory. Unknown schemas are refused explicitly instead of being
+// guessed or repaired.
+func Migrate(name, out string) (MigrationResult, error) {
+	result := MigrationResult{TargetSchema: CollectionSchema, Action: "none", Path: out}
+	raw, err := os.ReadFile(filepath.Join(name, "manifest.json"))
+	if err != nil {
+		return result, err
+	}
+	var probe struct {
+		Schema string `json:"schema"`
+	}
+	if err = json.Unmarshal(raw, &probe); err != nil {
+		return result, fmt.Errorf("collection migration refused: invalid manifest JSON")
+	}
+	result.SourceSchema = probe.Schema
+	if probe.Schema != CollectionSchema {
+		return result, fmt.Errorf("collection migration refused: unsupported source schema %q", probe.Schema)
+	}
+	manifest, err := Manifest(name)
+	if err != nil {
+		return result, err
+	}
+	if manifest.Schema != CollectionSchema {
+		return result, fmt.Errorf("collection migration refused: unsupported source schema %q", manifest.Schema)
+	}
+	report, err := Verify(name)
+	if err != nil {
+		return result, err
+	}
+	if !report.Valid {
+		return result, fmt.Errorf("collection migration refused: source collection failed verification")
+	}
+	if err = Export(name, out, "directory"); err != nil {
+		return result, err
+	}
+	result.Action = "copied-and-reverified"
+	result.RecordCount = manifest.RecordCount
+	result.Digest = manifest.RecordsDigest
+	return result, nil
 }
 
 func exportHTML(out string, records []Record, manifest CollectionManifest) error {

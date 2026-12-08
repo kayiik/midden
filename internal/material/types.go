@@ -110,6 +110,14 @@ type CollectionResult struct {
 	CopiedBytes   int64  `json:"copied_bytes"`
 	OmissionCount int    `json:"omission_count"`
 }
+type MigrationResult struct {
+	SourceSchema string `json:"source_schema"`
+	TargetSchema string `json:"target_schema"`
+	Action       string `json:"action"`
+	Path         string `json:"path"`
+	RecordCount  int    `json:"record_count"`
+	Digest       string `json:"records_digest"`
+}
 type Verification struct {
 	Valid              bool     `json:"valid"`
 	RecordCount        int      `json:"record_count"`

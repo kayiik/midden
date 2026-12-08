@@ -125,7 +125,7 @@ WORK WITH MATERIAL
   read           Open a stable source view or read focused context
   search         Search a pinned view for a literal phrase
   collect        Write selected records into a portable source collection
-  collection     Inspect, read, search, select, merge, verify or export
+  collection     Inspect, read, search, select, merge, verify, export or migrate
   assets         List/extract recorded assets without fetching remote URLs
   usage          Read a source session's recorded model usage
   usage summary  Group recorded calls by project, UTC week, model and harness

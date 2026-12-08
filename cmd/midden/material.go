@@ -233,11 +233,11 @@ func pageView(view material.View, offset, limit int) (materialPage, error) {
 
 func runCollection(args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(out, "Usage: midden collection inspect|read|search|select|merge|verify|export <path> [--json]\nUse <operation> --help for selection and output flags.")
+		_, err := fmt.Fprintln(out, "Usage: midden collection inspect|read|search|select|merge|verify|export|migrate <path> [--json]\nUse <operation> --help for selection and output flags.")
 		return err
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("usage: midden collection inspect|read|search|select|merge|verify|export <path>")
+		return fmt.Errorf("usage: midden collection inspect|read|search|select|merge|verify|export|migrate <path>")
 	}
 	action := args[0]
 	fs := flag.NewFlagSet("collection "+action, flag.ContinueOnError)
@@ -377,6 +377,18 @@ func runCollection(args []string, out io.Writer) error {
 			return err
 		}
 		return emitMaterial(out, *asJSON, map[string]any{"path": *destination, "format": *format})
+	case "migrate":
+		if *destination == "" {
+			return fmt.Errorf("--out is required")
+		}
+		if fs.NArg() != 1 {
+			return fmt.Errorf("migrate accepts one collection")
+		}
+		result, err := material.Migrate(path, *destination)
+		if err != nil {
+			return err
+		}
+		return emitMaterial(out, *asJSON, result)
 	default:
 		return fmt.Errorf("unknown collection operation %q", action)
 	}

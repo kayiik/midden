@@ -154,6 +154,7 @@ A collection is a portable folder of chosen records:
 | `verify` | Check the collection against its manifest. Exits 1 if it is not valid. |
 | `verify --record R --quote TEXT` | Check that TEXT appears in record R. This checks the text, not whether it is true. |
 | `export --out NEW --format directory\|jsonl\|markdown\|html` | Write it out. JSON Lines, Markdown and the offline HTML receipt need a collection without assets. |
+| `migrate --out NEW` | Copy a verified v1 collection to a new directory or refuse an unsupported schema explicitly. |
 
 A collection holds at most 10,000 records. Output paths must not exist yet;
 Midden never overwrites.
