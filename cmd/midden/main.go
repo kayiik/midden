@@ -49,6 +49,8 @@ func main() {
 		err = cmdMCP(os.Args[2:])
 	case "mcp-config":
 		err = runMCPConfig(os.Args[2:], os.Stdout)
+	case "eval":
+		err = runEval(os.Args[2:], os.Stdout)
 	case "style":
 		err = runStyle(os.Args[2:], os.Stdout)
 	case "share-safe":
@@ -126,6 +128,7 @@ WORK WITH MATERIAL
   usage activity Group recorded call timestamps into explicitly bounded spans
   mcp            Serve deterministic tools over MCP stdio
   mcp-config     Print/save a setup fragment for one of the four MCP hosts
+  eval           Add or run deterministic extractor/plugin fixtures
   style          Show writing guidance or create an editable style file
   share-safe     Check output files and evidence packs before sharing
   receipt        Link an artifact's bytes to a verified shared evidence pack

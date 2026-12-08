@@ -2,9 +2,11 @@
 package core
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
-	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,18 +21,93 @@ const (
 )
 
 // Tools are the tools Midden reads, in the order it lists them.
-var Tools = []Tool{ToolCopilot, ToolClaude, ToolOpencode, ToolCodex}
+var (
+	Tools   = []Tool{ToolCopilot, ToolClaude, ToolOpencode, ToolCodex}
+	toolsMu sync.RWMutex
+)
 
 // KnownTool reports whether Midden reads t's sessions.
-func KnownTool(t Tool) bool { return slices.Contains(Tools, t) }
+func KnownTool(t Tool) bool {
+	toolsMu.RLock()
+	defer toolsMu.RUnlock()
+	for _, known := range Tools {
+		if known == t {
+			return true
+		}
+	}
+	return false
+}
+
+// RegisterTool adds a source tool exposed by a source plugin. Registration is
+// idempotent and preserves the built-in tool order.
+func RegisterTool(t Tool) {
+	t = Tool(strings.TrimSpace(string(t)))
+	if t == "" {
+		return
+	}
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	for _, known := range Tools {
+		if known == t {
+			return
+		}
+	}
+	Tools = append(Tools, t)
+}
+
+// UnregisterTool removes a dynamically registered source tool.
+func UnregisterTool(t Tool) {
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	filtered := Tools[:0]
+	for _, known := range Tools {
+		if known != t {
+			filtered = append(filtered, known)
+		}
+	}
+	Tools = append([]Tool{}, filtered...)
+}
 
 // ToolNames names the tools for a message: "copilot, claude, opencode or codex".
 func ToolNames() string {
+	toolsMu.RLock()
+	defer toolsMu.RUnlock()
 	names := make([]string, len(Tools))
 	for i, t := range Tools {
 		names[i] = string(t)
 	}
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
 	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
+// SessionKey is a path-salted identity for a source session. Source paths
+// prevent a coincidentally identical session id in another store from
+// overwriting or correlating with the same record.
+type SessionKey struct {
+	Tool       Tool   `json:"tool"`
+	ID         string `json:"id"`
+	SourcePath string `json:"source_path,omitempty"`
+}
+
+func NewSessionKey(tool Tool, id, sourcePath string) SessionKey {
+	return SessionKey{Tool: tool, ID: strings.TrimSpace(id), SourcePath: sourcePath}
+}
+
+func (k SessionKey) Fingerprint() string {
+	sum := sha256.Sum256([]byte(string(k.Tool) + "\x00" + k.SourcePath + "\x00" + k.ID))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func (k SessionKey) String() string {
+	if k.SourcePath == "" {
+		return string(k.Tool) + ":" + k.ID
+	}
+	return k.Fingerprint()
 }
 
 // Session is one resumable conversation, normalised across tools.
