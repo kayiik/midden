@@ -53,6 +53,8 @@ func main() {
 		err = runEval(os.Args[2:], os.Stdout)
 	case "skill", "flow", "corpus":
 		err = runBundle(os.Args[1:], os.Stdout)
+	case "context":
+		err = runContext(os.Args[2:], os.Stdout)
 	case "style":
 		err = runStyle(os.Args[2:], os.Stdout)
 	case "share-safe":
@@ -128,9 +130,11 @@ WORK WITH MATERIAL
   usage          Read a source session's recorded model usage
   usage summary  Group recorded calls by project, UTC week, model and harness
   usage activity Group recorded call timestamps into explicitly bounded spans
+  usage outcome  Attribute recorded usage and topology to one named outcome
   mcp            Serve deterministic tools over MCP stdio
   mcp-config     Print/save a setup fragment for one of the four MCP hosts
   eval           Add or run deterministic extractor/plugin fixtures
+  context pack   Build a budgeted, privacy-aware context pack
   skill bundle   Package a validated skill bundle
   flow bundle    Package a structured, fail-closed flow bundle
   corpus export  Export deterministic corpus splits with consent manifest

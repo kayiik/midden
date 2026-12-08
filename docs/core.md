@@ -84,6 +84,7 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `skill bundle` | Package a named skill with a verified source collection and repeatability/redaction manifest. |
 | `flow bundle INTENT.json` | Package a structured intent with proof gates, rollback and privacy tier after collection verification. |
 | `corpus export` | Write stable, deterministically split corpus records plus redaction and pending-consent manifests. |
+| `context pack` | Select verified collection records into an estimated-token budget with privacy exclusion and rationale. |
 | `usage --tool T --session ID` | Model usage the agent recorded: model, tokens, duration, and Copilot's AIU or OpenCode's cost when recorded. For Codex CLI, input tokens leave out the cached input, which is counted apart, as Claude Code records them. |
 | `usage summary` | Group recorded calls by project, UTC Monday week, model and tool. `--days 0` includes all dates; `--offset`/`--limit` page the result. Missing cost remains unknown, not zero; undated calls stay undated. |
 | `usage activity` | Group actual model-call timestamps into observed spans (`--gap-minutes 1..60`, default 5), with source-session pointers. These are not continuous attention or hours worked; undated calls are counted separately. |

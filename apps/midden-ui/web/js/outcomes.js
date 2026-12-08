@@ -11,6 +11,10 @@ export const OUTCOMES = [
   { id: "visual", label: "Image or diagram", prompt: "Use the media skill for a cited Mermaid diagram or an explicitly generated illustration. Label assumptions and generated versus recorded assets, then render/decode and inspect the actual file." },
   { id: "long-form", label: "Long-form document", prompt: "Develop the long-form document from the selected sources, preserving existing chapters and editable files." },
   { id: "investigation", label: "Investigation", prompt: "Investigate the selected sources beyond their opening sample; include later corrections, outcomes, exact evidence references and remaining uncertainty." },
+  { id: "context-pack", label: "Context pack", prompt: "Build a privacy-aware, budgeted context pack from the selected evidence." },
+  { id: "skill-bundle", label: "Skill bundle", prompt: "Package a selected validated skill with the source collection." },
+  { id: "flow-bundle", label: "Flow bundle", prompt: "Package a structured flow intent with proof gates and rollback." },
+  { id: "corpus", label: "Corpus export", prompt: "Export stable, deterministic corpus splits with consent and redaction manifests." },
 ];
 
 export function collectionContext(info) {

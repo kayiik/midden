@@ -22,6 +22,99 @@ func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string)
 	return c.request()
 }
 
+func (a *App) coreUsageOutcome(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	var input struct {
+		Name, Tool, Workspace, Repo string
+		Days, Scan                  *int
+		All                         bool
+	}
+	if err := decodeCore(w, r, &input); err != nil {
+		return coreRequest{}, err
+	}
+	c := coreArgs{list: []string{"usage", "outcome", "--json"}}
+	c.text("--name", "name", input.Name, 1, 200)
+	c.tool(input.Tool, false)
+	c.filter("--workspace", "workspace", input.Workspace)
+	c.filter("--repo", "repo", input.Repo)
+	c.number("--days", "days", input.Days, 0, 3650)
+	c.number("--scan", "scan", input.Scan, 1, 10000)
+	if input.All {
+		c.add("--all")
+	}
+	return c.request()
+}
+
+func (a *App) coreContextPack(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	var input struct {
+		Collection, Privacy, Out string
+		Budget                   *int
+	}
+	if err := decodeCore(w, r, &input); err != nil {
+		return coreRequest{}, err
+	}
+	c := coreArgs{list: []string{"context", "pack", "--json"}}
+	c.relative("--collection", "collection", input.Collection)
+	c.number("--budget", "budget", input.Budget, 1, 1048576)
+	if input.Privacy != "public" && input.Privacy != "team" && input.Privacy != "private" {
+		c.fail("privacy must be public, team or private")
+	} else {
+		c.text("--privacy", "privacy", input.Privacy, 1, 20)
+	}
+	c.destination(a, input.Out)
+	return c.request()
+}
+
+func (a *App) coreSkillBundle(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	var input struct {
+		Collection, Skill, Out, Skills string
+	}
+	if err := decodeCore(w, r, &input); err != nil {
+		return coreRequest{}, err
+	}
+	c := coreArgs{list: []string{"skill", "bundle", "--json"}}
+	c.relative("--collection", "collection", input.Collection)
+	c.text("--name", "skill", input.Skill, 1, 100)
+	c.filter("--skills", "skills", input.Skills)
+	c.destination(a, input.Out)
+	return c.request()
+}
+
+func (a *App) coreFlowBundle(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	var input struct {
+		Collection, Intent, Out string
+	}
+	if err := decodeCore(w, r, &input); err != nil {
+		return coreRequest{}, err
+	}
+	c := coreArgs{list: []string{"flow", "bundle", "--json"}}
+	c.relative("", "intent", input.Intent)
+	c.relative("--collection", "collection", input.Collection)
+	c.destination(a, input.Out)
+	return c.request()
+}
+
+func (a *App) coreCorpusExport(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	var input struct {
+		Collection, Privacy, Out string
+		Seed                     *int
+	}
+	if err := decodeCore(w, r, &input); err != nil {
+		return coreRequest{}, err
+	}
+	c := coreArgs{list: []string{"corpus", "export", "--json"}}
+	c.relative("--collection", "collection", input.Collection)
+	if input.Privacy != "public" && input.Privacy != "team" && input.Privacy != "private" {
+		c.fail("privacy must be public, team or private")
+	} else {
+		c.text("--privacy", "privacy", input.Privacy, 1, 20)
+	}
+	if input.Seed != nil {
+		c.number("--seed", "seed", input.Seed, -2147483648, 2147483647)
+	}
+	c.destination(a, input.Out)
+	return c.request()
+}
+
 func (a *App) coreStyle(_ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 	if _, err := coreQuery(r); err != nil {
 		return coreRequest{}, err

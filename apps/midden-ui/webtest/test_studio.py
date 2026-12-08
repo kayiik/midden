@@ -38,12 +38,27 @@ class StudioTests(BrowserCase):
         self.open("#/studio")
         self.page.get_by_label("What would you like to make?", exact=True).select_option("replay")
         self.page.get_by_label("Source collection", exact=True).select_option("sources/synthetic")
-        self.page.get_by_label("New output in the workspace", exact=True).fill("demo.cast")
+        self.page.get_by_label("Replay output in the workspace", exact=True).fill("demo.cast")
         with self.api_response("POST", "/api/core/replay"):
             self.page.get_by_role("button", name="Export replay", exact=True).click()
         expect(self.page.locator(".studio-report")).to_contain_text("Selection is partial")
         sent = next(call for call in self.host.calls if call[:2] == ("POST", "/api/core/replay"))
         self.assertEqual(sent[2], dict(collection="sources/synthetic", out="demo.cast"))
+
+    def test_context_pack_and_corpus_are_local_studio_actions(self):
+        self.sources()
+        self.host.model.update(configured=False, defaultModel="", summary="")
+        self.host.routes["POST", "/api/core/context/pack"] = lambda *_: dict(
+            records_selected=3, estimated_tokens=80, token_budget=4000, privacy_excluded=1)
+        self.open("#/studio")
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("context-pack")
+        self.page.get_by_label("Source collection", exact=True).select_option("sources/synthetic")
+        self.page.get_by_label("Bundle output in the workspace", exact=True).fill("context-pack.json")
+        with self.api_response("POST", "/api/core/context/pack"):
+            self.page.get_by_role("button", name="Build local bundle", exact=True).click()
+        expect(self.page.locator(".studio-report")).to_contain_text("3 records")
+        sent = next(call for call in self.host.calls if call[:2] == ("POST", "/api/core/context/pack"))
+        self.assertEqual(sent[2], dict(collection="sources/synthetic", out="context-pack.json", budget=4000, privacy="private"))
 
     def test_usage_keeps_recorded_zero_and_missing_cost_distinct(self):
         self.host.routes["GET", "/api/core/usage-summary"] = lambda *_: dict(rows=[
