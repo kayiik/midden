@@ -147,3 +147,35 @@ func TestCorpusExportStableSplitsConsentAndRedaction(t *testing.T) {
 		t.Fatalf("consent manifest was not pending: %s", consent)
 	}
 }
+
+func TestThreeBuilderSkillsDriveCommandsAndRepeat(t *testing.T) {
+	bundlesDir := filepath.Join("..", "..", "bundles")
+	want := map[string]string{
+		"skill-builder":  "midden skill bundle",
+		"flow-builder":   "midden flow bundle",
+		"corpus-builder": "midden corpus export",
+	}
+	for folder, cmd := range want {
+		raw, err := os.ReadFile(filepath.Join(bundlesDir, folder, "SKILL.md"))
+		if err != nil {
+			t.Fatalf("missing builder skill %s/SKILL.md: %v", folder, err)
+		}
+		if !strings.Contains(string(raw), cmd) {
+			t.Fatalf("builder skill %s does not invoke %q", folder, cmd)
+		}
+	}
+
+	// Prove a real builder skill folder produces a passing bundle twice in a row.
+	collection := syntheticCollection(t)
+	first, err := CreateSkillBundle(bundlesDir, "skill-builder", collection, filepath.Join(t.TempDir(), "builder-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := CreateSkillBundle(bundlesDir, "skill-builder", collection, filepath.Join(t.TempDir(), "builder-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.RepeatKey != second.RepeatKey || first.RepeatKey == "" {
+		t.Fatalf("builder skill bundle did not repeat deterministically: %q vs %q", first.RepeatKey, second.RepeatKey)
+	}
+}

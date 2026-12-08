@@ -11,7 +11,7 @@ import zipfile
 
 BUNDLE_SUFFIXES = {".md", ".py", ".mjs", ".json", ".yaml", ".yml", ".css", ".svg", ".png", ".lua"}
 TARGETS = ("windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64")
-PRODUCTS = ("core", "bundle", "app")
+PRODUCTS = ("core", "bundle", "app", "proxy")
 INSTALLERS = ("install.ps1", "install.sh")
 MANIFEST_FORMAT = "midden-release-v2"
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -23,6 +23,9 @@ SKILL_FOLDERS = {
     "short-form": "midden-short-form", "report": "midden-report",
     "lessons": "midden-lessons", "teaching": "midden-teaching",
     "media": "midden-media",
+    "skill-builder": "midden-skill-builder",
+    "flow-builder": "midden-flow-builder",
+    "corpus-builder": "midden-corpus-builder",
     "midden-shared": "midden-shared",
 }
 # The app mode fetches Pandoc from its own release; Midden does not redistribute it.
@@ -176,7 +179,7 @@ def archive_name(product, version, target):
         if target != "universal":
             raise ValueError("Bundle target must be universal")
         return f"midden-bundle_{version}.zip"
-    if product not in ("core", "app") or target not in TARGETS:
+    if product not in ("core", "app", "proxy") or target not in TARGETS:
         raise ValueError("Unsupported release product or target")
     suffix = ".zip" if target.startswith("windows/") else ".tar.gz"
     return f"midden-{product}_{version}_{target.replace('/', '_')}{suffix}"

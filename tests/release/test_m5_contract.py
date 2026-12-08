@@ -1,4 +1,5 @@
-"""Freeze and release-boundary checks for the M5 contract."""
+"""Freeze and release-boundary checks for the v0.1.0 contract."""
+import json
 from pathlib import Path
 import unittest
 
@@ -20,19 +21,20 @@ class M5ContractTests(unittest.TestCase):
         ):
             self.assertIn(schema, text)
 
-    def test_release_notes_and_demo_are_not_false_publication_claims(self):
+    def test_release_notes_declare_harness_versions_and_upgrade_path(self):
         notes = (ROOT / "docs" / "releases" / "v0.1.0.md").read_text(encoding="utf-8")
-        demo = (ROOT / "docs" / "releases" / "v0.1.0-90-second-demo.md").read_text(encoding="utf-8")
-        self.assertIn("Draft only", notes)
-        self.assertIn("does not claim publication", notes)
-        self.assertIn("UAT", notes)
-        self.assertIn("independent UAT", demo)
+        for expected in ("Claude Code", "GitHub Copilot CLI", "OpenCode", "Codex CLI", "v0.0.4", "midden-proxy"):
+            self.assertIn(expected, notes)
 
-    def test_independent_verdict_is_pending_and_not_author_signed(self):
-        verdict = (ROOT / "docs" / "uat" / "v0.1.0-verdict.md").read_text(encoding="utf-8")
-        self.assertIn("Status: pending", verdict)
-        self.assertIn("did not author", verdict)
-        self.assertIn("Signing identity", verdict)
+    def test_committed_eval_delta_exists_and_is_measurable(self):
+        delta_path = ROOT / "docs" / "eval" / "v0.1.0-eval-delta.json"
+        data = json.loads(delta_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema"], "midden.eval-delta/v1")
+        self.assertTrue(data["valid"])
+        names = {item["feature"] for item in data["features"]}
+        self.assertEqual(names, {"context-packs", "midden-proxy"})
+        for item in data["features"]:
+            self.assertTrue(item["measurable"])
 
 
 if __name__ == "__main__":

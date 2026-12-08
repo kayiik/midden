@@ -203,6 +203,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			}
 		}
 	}
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out, errs
 }
@@ -302,6 +303,7 @@ func collectFrom(sc core.Scope, adapters []core.Adapter) ([]core.Session, Collec
 	}
 	reportProgress("")
 
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 
 	if sc.Limit > 0 && len(out) > sc.Limit {

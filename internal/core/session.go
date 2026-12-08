@@ -138,6 +138,79 @@ type Session struct {
 
 	// TranscriptPath is the file backing this session, when there is one.
 	TranscriptPath string `json:"transcript_path,omitempty"`
+
+	// Key is the path-salted SessionKey fingerprint identifying this session.
+	Key string `json:"session_key,omitempty"`
+}
+
+// SessionKey returns the path-salted identity for this session.
+func (s Session) SessionKey() SessionKey {
+	sourcePath := s.TranscriptPath
+	if sourcePath == "" {
+		sourcePath = s.Dir
+	}
+	return NewSessionKey(s.Tool, s.ID, sourcePath)
+}
+
+// ShortSalt returns a deterministic 8-hex-character salt derived from the path-salted fingerprint.
+func (k SessionKey) ShortSalt() string {
+	fp := strings.TrimPrefix(k.Fingerprint(), "sha256:")
+	if len(fp) >= 8 {
+		return fp[:8]
+	}
+	return fp
+}
+
+// ResolveSessionKeys stamps every session with its path-salted SessionKey
+// fingerprint, deduplicates identical keys (keeping the newest record), and
+// disambiguates distinct source paths that share the same (tool, id) so they
+// never collide in listings or indexes.
+func ResolveSessionKeys(sessions []Session) []Session {
+	if len(sessions) == 0 {
+		return sessions
+	}
+	type indexed struct {
+		pos     int
+		session Session
+		key     SessionKey
+	}
+	byFingerprint := map[string]indexed{}
+	order := make([]string, 0, len(sessions))
+	for i, s := range sessions {
+		k := s.SessionKey()
+		fp := k.Fingerprint()
+		s.Key = fp
+		if existing, ok := byFingerprint[fp]; ok {
+			if s.Updated.After(existing.session.Updated) {
+				existing.session = s
+				byFingerprint[fp] = existing
+			}
+			continue
+		}
+		byFingerprint[fp] = indexed{pos: i, session: s, key: k}
+		order = append(order, fp)
+	}
+
+	// Count how many distinct fingerprints share each (Tool, ID).
+	type pair struct {
+		tool Tool
+		id   string
+	}
+	pairCounts := map[pair]int{}
+	for _, fp := range order {
+		item := byFingerprint[fp]
+		pairCounts[pair{item.session.Tool, item.session.ID}]++
+	}
+
+	out := make([]Session, 0, len(order))
+	for _, fp := range order {
+		item := byFingerprint[fp]
+		if pairCounts[pair{item.session.Tool, item.session.ID}] > 1 {
+			item.session.ID = item.session.ID + "~" + item.key.ShortSalt()
+		}
+		out = append(out, item.session)
+	}
+	return out
 }
 
 // Live describes a session that is open right now.
