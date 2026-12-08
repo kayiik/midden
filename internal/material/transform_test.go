@@ -108,3 +108,39 @@ func TestCollectionExportsOfflineHTMLReceipt(t *testing.T) {
 		t.Fatal("HTML receipt is not a network-free static document")
 	}
 }
+
+func TestCollectionMigrationKeepsV1AndRefusesUnknownSchema(t *testing.T) {
+	service, source, _ := fixture(t)
+	view, err := service.Open(source, ReadOptions{Limit: 12, Chars: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "sources")
+	if _, err = service.Collect(CollectOptions{Views: []string{view.ID}, Out: path}); err != nil {
+		t.Fatal(err)
+	}
+	migrated := filepath.Join(t.TempDir(), "migrated")
+	result, err := Migrate(path, migrated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SourceSchema != CollectionSchema || result.TargetSchema != CollectionSchema || result.Action != "copied-and-reverified" {
+		t.Fatalf("v1 migration result wrong: %+v", result)
+	}
+	report, err := Verify(migrated)
+	if err != nil || !report.Valid {
+		t.Fatalf("migrated collection invalid: %+v, %v", report, err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(path, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.Replace(string(raw), CollectionSchema, "midden.collection/v999", 1))
+	if err = os.WriteFile(filepath.Join(path, "manifest.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Migrate(path, filepath.Join(t.TempDir(), "refused")); err == nil || !strings.Contains(err.Error(), "unsupported source schema") {
+		t.Fatalf("unknown collection schema was not refused: %v", err)
+	}
+}
