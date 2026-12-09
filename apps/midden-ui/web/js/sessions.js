@@ -1,7 +1,8 @@
 import { el, button, toolBadge, toolNames, chip, formatBytes, formatDate, relativeTime, formatCount, emptyState, errorBox, loading, copyButton, pager } from "/js/components.js";
 
 const RISK = 300 * 1048576;
-let root, ctx;
+let root, ctx, bannerSlot, resultsSlot, detailSlot;
+let toolInput, daysInput, workspaceInput, allInput, queryInput, clearBtn;
 const view = {
   filters: { tool: "", days: "7", workspace: "", all: false },
   query: "", offset: 0, inventory: null, hits: null, selected: null, detail: null, request: 0,
@@ -18,41 +19,43 @@ function banner() {
 }
 
 function filterForm() {
-  const tool = el("select", { attrs: { "aria-label": "Tool" } },
+  toolInput = el("select", { attrs: { "aria-label": "Tool" } },
     el("option", { text: "All tools", attrs: { value: "" } }),
     ...Object.entries(toolNames).map(([value, label]) => el("option", { text: label, attrs: { value } })));
-  tool.value = view.filters.tool;
-  const days = el("select", { attrs: { "aria-label": "Updated" } },
+  toolInput.value = view.filters.tool;
+  daysInput = el("select", { attrs: { "aria-label": "Updated" } },
     el("option", { text: "Last 7 days", attrs: { value: "7" } }), el("option", { text: "Last 30 days", attrs: { value: "30" } }),
     el("option", { text: "Any time", attrs: { value: "0" } }));
-  days.value = view.filters.days;
-  const workspace = el("input", { attrs: { type: "search", placeholder: "e.g. orbit", "aria-label": "Workspace contains", size: "12" } });
-  workspace.value = view.filters.workspace;
-  workspace.addEventListener("input", () => { view.filters.workspace = workspace.value; });
-  const all = el("input", { attrs: { type: "checkbox" } }); all.checked = view.filters.all;
+  daysInput.value = view.filters.days;
+  workspaceInput = el("input", { attrs: { type: "search", placeholder: "e.g. orbit", "aria-label": "Workspace contains", size: "12" } });
+  workspaceInput.value = view.filters.workspace;
+  workspaceInput.addEventListener("input", () => { view.filters.workspace = workspaceInput.value; });
+  allInput = el("input", { attrs: { type: "checkbox" } }); allInput.checked = view.filters.all;
   const apply = () => {
-    view.filters = { tool: tool.value, days: days.value, workspace: workspace.value.trim(), all: all.checked };
-    view.offset = 0; view.query = ""; view.hits = null; load();
+    view.filters = { tool: toolInput.value, days: daysInput.value, workspace: workspaceInput.value.trim(), all: allInput.checked };
+    view.offset = 0; view.query = ""; view.hits = null; queryInput.value = ""; load();
   };
-  [tool, days, all].forEach(input => input.addEventListener("change", apply));
+  [toolInput, daysInput, allInput].forEach(input => input.addEventListener("change", apply));
   const form = el("form", { class: "filters", on: { submit: event => { event.preventDefault(); apply(); } } },
-    el("label", { class: "field" }, el("span", { text: "Tool" }), tool),
-    el("label", { class: "field" }, el("span", { text: "Updated" }), days),
-    el("label", { class: "field" }, el("span", { text: "Workspace contains" }), workspace),
-    el("label", { class: "check" }, all, " Include automated"),
+    el("label", { class: "field" }, el("span", { text: "Tool" }), toolInput),
+    el("label", { class: "field" }, el("span", { text: "Updated" }), daysInput),
+    el("label", { class: "field" }, el("span", { text: "Workspace contains" }), workspaceInput),
+    el("label", { class: "check" }, allInput, " Include automated"),
     button("Apply", { small: true, type: "submit" }));
-  const query = el("input", { attrs: { type: "search", placeholder: "e.g. rollback", "aria-label": "Find text across sessions", size: "16" } });
-  query.value = view.query;
-  query.addEventListener("input", () => { view.query = query.value; });
+  queryInput = el("input", { attrs: { type: "search", placeholder: "e.g. rollback", "aria-label": "Find text across sessions", size: "16" } });
+  queryInput.value = view.query;
+  queryInput.addEventListener("input", () => { view.query = queryInput.value; });
+  clearBtn = button("Clear", { small: true, link: true, onClick: () => { view.query = ""; queryInput.value = ""; view.hits = null; load(); } });
+  clearBtn.hidden = !view.query.trim();
   const find = el("form", { class: "filters find", on: { submit: event => {
     event.preventDefault();
-    view.filters.workspace = workspace.value.trim();
-    view.query = query.value.trim(); view.offset = 0;
+    view.filters.workspace = workspaceInput.value.trim();
+    view.query = queryInput.value.trim(); view.offset = 0;
     if (view.query) runFind(); else { view.hits = null; load(); }
   } } },
-    el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), query),
+    el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), queryInput),
     button("Find", { type: "submit" }),
-    view.query ? button("Clear", { small: true, link: true, onClick: () => { view.query = ""; view.hits = null; load(); } }) : null);
+    clearBtn);
   return [form, find, el("p", { class: "quiet", text: "Text find covers all four tools, including OpenCode. Results are ranked across the sessions scanned; scan limits are reported." })];
 }
 
@@ -231,18 +234,27 @@ async function select(tool, id) {
 }
 
 function render() {
-  if (!root) return;
-  root.replaceChildren(banner() || "",
-    el("div", { class: "grid2" },
-      el("div", {}, el("div", { class: "view-heading" }, el("h1", { text: "Sessions" }),
-        el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code, OpenCode and Codex CLI on this computer. Read-only." })),
-        ...filterForm(), results()),
-      detailPanel()));
+  if (!root || !resultsSlot) return;
+  const b = banner();
+  bannerSlot.replaceChildren(...(b ? [b] : []));
+  if (allInput) allInput.checked = view.filters.all;
+  if (clearBtn) clearBtn.hidden = !view.query.trim();
+  resultsSlot.replaceChildren(results());
+  detailSlot.replaceChildren(detailPanel());
 }
 
 export default {
   mount(element, context) {
     root = element; ctx = context;
+    bannerSlot = el("div", {});
+    resultsSlot = el("div", {});
+    detailSlot = el("div", {});
+    root.replaceChildren(bannerSlot,
+      el("div", { class: "grid2" },
+        el("div", {}, el("div", { class: "view-heading" }, el("h1", { text: "Sessions" }),
+          el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code, OpenCode and Codex CLI on this computer. Read-only." })),
+          ...filterForm(), resultsSlot),
+        detailSlot));
     ctx.bus.on("status", () => { if (!root.hidden) render(); });
     ctx.bus.on("workspace-changed", () => { view.inventory = null; view.detail = null; view.selected = null; });
   },

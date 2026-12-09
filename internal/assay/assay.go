@@ -10,6 +10,7 @@ package assay
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -270,6 +271,20 @@ var classByKind = map[string]Class{
 	"unparsed": Exhaust,
 }
 
+var classByKindMu sync.RWMutex
+
+// RegisterKind maps a harness-native record kind to its assay Class.
+// Harness profiles register their declared record kinds here so new or
+// overridden harnesses classify records without editing assay.go.
+func RegisterKind(kind string, class Class) {
+	if strings.TrimSpace(kind) == "" {
+		return
+	}
+	classByKindMu.Lock()
+	defer classByKindMu.Unlock()
+	classByKind[kind] = class
+}
+
 // Classify maps a tool-native record kind to a class.
 //
 // Unknown kinds are classified structurally rather than optimistically: a
@@ -282,7 +297,10 @@ func Classify(kind string) Class {
 		kind == "event_msg" || strings.HasPrefix(kind, "event_msg.") {
 		return Bookkeeping
 	}
-	if c, ok := classByKind[kind]; ok {
+	classByKindMu.RLock()
+	c, ok := classByKind[kind]
+	classByKindMu.RUnlock()
+	if ok {
 		return c
 	}
 	k := strings.ToLower(kind)
@@ -304,7 +322,9 @@ func Classify(kind string) Class {
 // KnownKind reports whether a kind was explicitly classified rather than
 // inferred. Used to surface format drift.
 func KnownKind(kind string) bool {
+	classByKindMu.RLock()
 	_, ok := classByKind[kind]
+	classByKindMu.RUnlock()
 	return ok
 }
 

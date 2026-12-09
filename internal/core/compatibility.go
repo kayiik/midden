@@ -5,7 +5,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+var testedVersionsMu sync.RWMutex
 
 // TestedVersions states which recorded agent versions the readers were
 // checked with. This is about the writer of a session, not the installed CLI.
@@ -14,6 +17,13 @@ var TestedVersions = map[Tool][2]string{
 	ToolCopilot:  {"1.0.63", "1.0.96"},
 	ToolOpencode: {"1.17.11", "1.19.0"},
 	ToolCodex:    {"0.147.0", "0.162.1"},
+}
+
+// SetTestedVersions updates or adds a harness's declared tested version range.
+func SetTestedVersions(tool Tool, versions [2]string) {
+	testedVersionsMu.Lock()
+	defer testedVersionsMu.Unlock()
+	TestedVersions[tool] = versions
 }
 
 var recordedVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
@@ -94,7 +104,9 @@ func compareVersion(a, b string) (int, bool) {
 // Compatibility describes the recorded writer without refusing the read.
 // Missing or malformed metadata is unknown, never silently called tested.
 func (s Session) Compatibility() (status, warning string) {
+	testedVersionsMu.RLock()
 	range_, declared := TestedVersions[s.Tool]
+	testedVersionsMu.RUnlock()
 	if !declared {
 		return "unknown", "No tested writer-version range is declared for this source."
 	}

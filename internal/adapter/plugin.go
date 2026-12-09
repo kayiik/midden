@@ -1,7 +1,10 @@
 package adapter
 
 import (
+	"sync"
+
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
 
@@ -10,8 +13,6 @@ type builtinProvider struct {
 }
 
 func (p builtinProvider) New(config map[string]string) core.Adapter {
-	strict := config["strict"] == "true"
-	_ = strict
 	switch p.tool {
 	case core.ToolCopilot:
 		a := NewCopilot()
@@ -38,6 +39,9 @@ func (p builtinProvider) New(config map[string]string) core.Adapter {
 		}
 		return a
 	default:
+		if prof := harness.Get(p.tool); prof != nil && prof.Driver == harness.DriverJSONLTree {
+			return NewJSONLAdapter(prof, config[string(p.tool)])
+		}
 		return nil
 	}
 }
@@ -64,6 +68,52 @@ func (p builtinPlugin) Provider() middenplugin.ProviderFactory {
 	return builtinProvider{tool: p.tool}
 }
 
+var (
+	customProfileMu      sync.Mutex
+	customProfilePlugins = map[core.Tool]bool{}
+)
+
+// SyncHarnessPlugins registers any user-configured jsonl-tree harness profiles
+// as full SourcePlugins so they participate automatically in Collect, Harvest,
+// Assay, Usage, and material views with zero Go code changes.
+func SyncHarnessPlugins() {
+	customProfileMu.Lock()
+	defer customProfileMu.Unlock()
+	for _, p := range harness.All() {
+		tool := core.Tool(p.Tool)
+		if p.Driver != harness.DriverJSONLTree {
+			continue
+		}
+		if middenplugin.Find(tool) == nil {
+			if err := middenplugin.Register(builtinPlugin{tool: tool}); err == nil {
+				customProfilePlugins[tool] = true
+			}
+		}
+	}
+}
+
+// LoadHarnessDir loads user-supplied *.json harness profiles from dir,
+// updating existing harness mappings and registering any new jsonl-tree tools.
+func LoadHarnessDir(dir string) error {
+	if err := harness.LoadDir(dir); err != nil {
+		return err
+	}
+	SyncHarnessPlugins()
+	return nil
+}
+
+// ResetHarnesses restores embedded default harness profiles and unregisters
+// any dynamically registered custom profile plugins.
+func ResetHarnesses() error {
+	customProfileMu.Lock()
+	for tool := range customProfilePlugins {
+		middenplugin.Unregister(tool)
+		delete(customProfilePlugins, tool)
+	}
+	customProfileMu.Unlock()
+	return harness.ResetBuiltins()
+}
+
 func init() {
 	for _, tool := range []core.Tool{
 		core.ToolCopilot,
@@ -73,4 +123,5 @@ func init() {
 	} {
 		_ = middenplugin.Register(builtinPlugin{tool: tool})
 	}
+	SyncHarnessPlugins()
 }

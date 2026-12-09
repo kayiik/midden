@@ -1,0 +1,31 @@
+{
+  "schema": "midden.harness-profile/v1",
+  "tool": "opencode",
+  "display_name": "OpenCode",
+  "driver": "sqlite-store",
+  "tested_versions": ["1.17.11", "1.19.0"],
+  "discovery": {
+    "default_root": "~/.local/share/opencode/opencode.db",
+    "env_var": "MIDDEN_OPENCODE_DB",
+    "id_prefix": "ses_"
+  },
+  "resume": {
+    "command": "opencode --session {{id}}",
+    "command_with_instruction": "opencode run --session {{id}} {{instruction}}"
+  },
+  "assets": {
+    "binary_record_type": "file",
+    "binary_object_path": "",
+    "attachment_paths": [""]
+  },
+  "assay_kinds": {
+    "text": "signal",
+    "reasoning": "signal",
+    "tool": "exhaust",
+    "step-start": "bookkeeping",
+    "step-finish": "bookkeeping",
+    "file": "artifact",
+    "patch": "artifact",
+    "snapshot": "artifact"
+  }
+}

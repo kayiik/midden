@@ -71,6 +71,8 @@ func main() {
 		err = cmdResume(os.Args[2:])
 	case "doctor":
 		err = cmdDoctor(os.Args[2:])
+	case "harnesses":
+		err = cmdHarnesses(os.Args[2:])
 	case "brief":
 		err = cmdBrief(os.Args[2:])
 	case "watch":
@@ -116,6 +118,7 @@ DISCOVER AND MEASURE
   show           Inspect one session
   brief          Read a bounded conversation brief
   doctor         Report availability and resume-risk heuristics
+  harnesses      Inspect active declarative harness profiles and overrides
   scan           Refresh the derived core index
   assay          Measure record kinds, bytes and duplication
   resume         Print a resume command; does not launch an agent

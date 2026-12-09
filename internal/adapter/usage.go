@@ -3,7 +3,6 @@ package adapter
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/kayiik/midden/internal/cost"
 )
@@ -46,71 +45,6 @@ func (c *Copilot) Usage(sessionID string) (cost.Usage, error) {
 		u.Model = *model
 	}
 	return u, nil
-}
-
-// Usage reads what a Claude session actually consumed.
-//
-// Claude records usage on each assistant record in the transcript, so this
-// streams the file rather than loading it.
-func (c *Claude) Usage(sessionID string) (cost.Usage, error) {
-	path, err := c.transcriptFor(sessionID)
-	if err != nil {
-		return cost.Usage{}, err
-	}
-
-	var u cost.Usage
-	err = eachLine(path, func(line []byte) bool {
-		if !strings.Contains(string(line), `"usage"`) {
-			return true
-		}
-		var rec struct {
-			Message struct {
-				Model string `json:"model"`
-				Usage struct {
-					Input      int64 `json:"input_tokens"`
-					Output     int64 `json:"output_tokens"`
-					CacheWrite int64 `json:"cache_creation_input_tokens"`
-					CacheRead  int64 `json:"cache_read_input_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(line, &rec) != nil {
-			return true
-		}
-		usage := rec.Message.Usage
-		if usage.Input == 0 && usage.Output == 0 && usage.CacheRead == 0 && usage.CacheWrite == 0 {
-			return true
-		}
-		u.Turns++
-		u.InputTokens += usage.Input
-		u.OutputTokens += usage.Output
-		u.CacheRead += usage.CacheRead
-		u.CacheWrite += usage.CacheWrite
-		if rec.Message.Model != "" {
-			u.Model = rec.Message.Model
-		}
-		return true
-	})
-	if err != nil {
-		return cost.Usage{}, fmt.Errorf("claude usage: %w", err)
-	}
-	return u, nil
-}
-
-// transcriptFor locates a Claude transcript by session id. Claude keys
-// transcripts by encoded working directory, so the path is not derivable from
-// the id alone.
-func (c *Claude) transcriptFor(sessionID string) (string, error) {
-	sessions, err := c.Sessions(coreScopeForID(sessionID))
-	if err != nil {
-		return "", err
-	}
-	for _, s := range sessions {
-		if s.ID == sessionID {
-			return s.TranscriptPath, nil
-		}
-	}
-	return "", fmt.Errorf("claude session %s not found", sessionID)
 }
 
 // Usage reads what an opencode session actually consumed.

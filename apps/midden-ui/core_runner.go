@@ -84,7 +84,7 @@ var (
 	coreCommands = map[string]bool{"ls": true, "list": true, "find": true, "show": true, "read": true, "search": true, "collect": true,
 		"collection": true, "assets": true, "brief": true, "assay": true, "usage": true, "resume": true, "help": true, "--help": true, "version": true,
 		"style": true, "share-safe": true, "receipt": true, "replay": true, "video": true,
-		"context": true, "skill": true, "flow": true, "corpus": true}
+		"context": true, "skill": true, "flow": true, "corpus": true, "harnesses": true}
 	coreOperations = map[string]bool{"inspect": true, "read": true, "search": true, "select": true, "merge": true, "verify": true, "export": true}
 	coreSwitches   = map[string]bool{"--json": true, "--all": true, "--live": true, "--assets": true, "--include-tools": true, "--help": true,
 		"--h": true, "--group": true, "--sizes": true, "--handoff": true}

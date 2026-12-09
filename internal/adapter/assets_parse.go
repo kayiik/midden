@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 )
 
 type assetSpec struct {
@@ -36,14 +37,52 @@ func (o assetObject) object(key string) assetObject {
 	return value
 }
 
+func (o assetObject) pathObject(dotPath string) assetObject {
+	if dotPath == "" {
+		return o
+	}
+	cur := o
+	for _, part := range strings.Split(dotPath, ".") {
+		if cur == nil {
+			return nil
+		}
+		cur = cur.object(part)
+	}
+	return cur
+}
+
+func (o assetObject) pathRaw(dotPath string) json.RawMessage {
+	if dotPath == "" || o == nil {
+		return nil
+	}
+	parts := strings.Split(dotPath, ".")
+	cur := o
+	for _, part := range parts[:len(parts)-1] {
+		cur = cur.object(part)
+		if cur == nil {
+			return nil
+		}
+	}
+	return cur[parts[len(parts)-1]]
+}
+
 func parseAssetRecord(tool core.Tool, raw []byte) ([]assetSpec, error) {
 	var record assetObject
 	if err := json.Unmarshal(raw, &record); err != nil || record == nil {
 		return nil, fmt.Errorf("Asset inspection omitted: record is not a supported JSON object.")
 	}
+	profile := harness.Get(tool)
+	if profile == nil {
+		return nil, nil
+	}
+	ac := profile.Assets
+	if ac.RecordTypeFilter != "" && record.text("type") != ac.RecordTypeFilter {
+		return nil, nil
+	}
+
 	var specs []assetSpec
 	addAttachments := func(object assetObject) {
-		if len(specs) > MaxAssets {
+		if object == nil || len(specs) > MaxAssets {
 			return
 		}
 		if attachments, ok := object["attachments"]; ok {
@@ -56,22 +95,21 @@ func parseAssetRecord(tool core.Tool, raw []byte) ([]assetSpec, error) {
 			}
 		}
 	}
-	switch tool {
-	case core.ToolCopilot:
-		data := record.object("data")
-		if record.text("type") == "session.binary_asset" {
-			specs = append(specs, parseAssetObject(data))
-		}
-		addAttachments(record)
-		addAttachments(data)
-	case core.ToolClaude:
-		message := record.object("message")
-		content := bytes.TrimSpace(message["content"])
+
+	if ac.BinaryRecordType != "" && record.text("type") == ac.BinaryRecordType {
+		specs = append(specs, parseAssetObject(record.pathObject(ac.BinaryObjectPath)))
+	}
+
+	if ac.ContentArrayPath != "" {
+		content := bytes.TrimSpace(record.pathRaw(ac.ContentArrayPath))
 		if len(content) > 0 && content[0] == '[' {
+			allowed := toSet(ac.ContentBlockTypes)
 			err := eachAssetObject(content, func(block assetObject) bool {
-				switch block.text("type") {
-				case "image", "document", "file":
-					spec := parseAssetObject(block)
+				if len(allowed) > 0 && !allowed[block.text("type")] {
+					return len(specs) <= MaxAssets
+				}
+				spec := parseAssetObject(block)
+				if ac.ContentBlockMode == "anthropic-source" {
 					source := block.object("source")
 					switch source.text("type") {
 					case "base64":
@@ -82,44 +120,22 @@ func parseAssetRecord(tool core.Tool, raw []byte) ([]assetSpec, error) {
 					default:
 						spec.problem = "Unsupported image or document source format."
 					}
-					specs = append(specs, spec)
-				}
-				return len(specs) <= MaxAssets
-			})
-			if err != nil {
-				return nil, fmt.Errorf("Asset inspection omitted: unsupported content block array.")
-			}
-		}
-		addAttachments(record)
-		addAttachments(message)
-	case core.ToolOpencode:
-		if record.text("type") == "file" {
-			specs = append(specs, parseAssetObject(record))
-		}
-		addAttachments(record)
-	case core.ToolCodex:
-		// An image the person gave a message is an input_image block of the
-		// message's content, as a data URL or an address. The event_msg
-		// records repeat it for display and are left alone.
-		if record.text("type") != "response_item" {
-			break
-		}
-		content := bytes.TrimSpace(record.object("payload")["content"])
-		if len(content) > 0 && content[0] == '[' {
-			err := eachAssetObject(content, func(block assetObject) bool {
-				if block.text("type") == "input_image" {
-					spec := parseAssetObject(block)
-					if address := block.text("image_url"); address != "" {
+				} else if ac.BlockRefKey != "" {
+					if address := block.text(ac.BlockRefKey); address != "" {
 						spec.reference = address
 					}
-					specs = append(specs, spec)
 				}
+				specs = append(specs, spec)
 				return len(specs) <= MaxAssets
 			})
 			if err != nil {
 				return nil, fmt.Errorf("Asset inspection omitted: unsupported content block array.")
 			}
 		}
+	}
+
+	for _, attachPath := range ac.AttachmentPaths {
+		addAttachments(record.pathObject(attachPath))
 	}
 	return specs, nil
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 )
 
 // Opencode reads opencode sessions.
@@ -21,6 +22,9 @@ type Opencode struct {
 }
 
 func NewOpencode() *Opencode {
+	if p := harness.Get(core.ToolOpencode); p != nil {
+		return &Opencode{DB: p.ResolveDefaultRoot()}
+	}
 	return &Opencode{DB: homeJoin(".local", "share", "opencode", "opencode.db")}
 }
 
@@ -152,6 +156,13 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 }
 
 func (o *Opencode) ResumeCmd(s core.Session, instruction string) string {
+	if p := harness.Get(core.ToolOpencode); p != nil {
+		quoted := ""
+		if instruction != "" {
+			quoted = shellQuote(instruction)
+		}
+		return p.FormatResume(s.ID, quoted)
+	}
 	if instruction != "" {
 		// `run` delivers a message to an existing session non-interactively.
 		return fmt.Sprintf("opencode run --session %s %s", s.ID, shellQuote(instruction))
