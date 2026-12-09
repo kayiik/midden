@@ -63,6 +63,7 @@ claim. These fields refer to the session's writer, not the installed CLI.
 | `show ID` | One session: workspace, repository, times, turns, size, resume risk and the command that resumes it. ID may be a unique prefix, or use `--session ID`. |
 | `brief ID` | A short brief of a session: its goal, its last 10 turns (`--turns`) and its last answer. `--handoff` formats it as a prompt for a fresh session and saves it in `~/.midden/artifacts`. |
 | `doctor` | Sessions and bytes per tool, live sessions, sessions whose workspace is gone, and sessions at resume risk. |
+| `harnesses` | List active declarative harness profiles (`midden.harness-profile/v1`), their drivers, tested version ranges, default roots and whether each is built-in or overridden via `MIDDEN_HARNESS_DIR`. |
 | `scan` | Refresh the index. `--assay` also measures transcripts, skipping unchanged ones unless `--force`. |
 | `assay` | What transcripts are made of: record kinds, bytes and duplication. Without a session it reports the totals of the last `scan --assay`; with a session or `--live` it measures now. |
 | `resume ID` | Print the command that resumes a session in its own agent, such as `cd '<dir>' && claude --resume ID`. `--with TEXT` adds a first message. It doesn't run anything. |
