@@ -229,6 +229,9 @@ func TestCustomFifthHarnessWorksPurelyFromJSONConfig(t *testing.T) {
 	if err != nil || m.Counts[assay.Signal.String()] != 2 || m.Counts[assay.Exhaust.String()] != 1 {
 		t.Fatalf("gemini Assay failed: err=%v counts=%+v", err, m.Counts)
 	}
+	if len(m.Candidates) != 2 || !strings.Contains(m.Candidates[0].Preview, "zero-code harness loader") {
+		t.Fatalf("gemini Assay candidates missing extracted profile text: %+v", m.Candidates)
+	}
 	u, err := a.(cost.Reader).Usage("gem_001")
 	if err != nil || u.InputTokens != 300 || u.OutputTokens != 90 || u.CacheRead != 120 || u.Model != "gemini-2.5-pro" {
 		t.Fatalf("gemini Usage failed: err=%v usage=%+v", err, u)

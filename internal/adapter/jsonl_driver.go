@@ -462,8 +462,9 @@ func (j *JSONLAdapter) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.M
 			sc.Observe(kind, "tool", line, ts)
 			return true
 		}
+		extracted := ""
 		if containsString(rc.TurnTypes, kind) {
-			turnRole, _, isTurn, injected := j.inspectTurn(obj, kind)
+			turnRole, turnText, isTurn, injected := j.inspectTurn(obj, kind)
 			if isTurn && injected && rc.InjectedKind != "" {
 				sc.Observe(rc.InjectedKind, "", line, ts)
 				return true
@@ -471,8 +472,13 @@ func (j *JSONLAdapter) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.M
 			if turnRole != "" {
 				role = turnRole
 			}
+			if isTurn {
+				extracted = turnText
+			}
+		} else {
+			extracted = harness.ExtractText(obj, rc.TextPaths, rc.TextBlockTypes)
 		}
-		sc.Observe(kind, role, line, ts)
+		sc.ObserveWithText(kind, role, line, ts, extracted)
 		return true
 	})
 	if err != nil {
