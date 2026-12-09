@@ -274,10 +274,41 @@ func (c *coreArgs) when(set bool, flag string) {
 		c.add(flag)
 	}
 }
+func allowedSourceTool(value string) bool {
+	if coreSourceTools[value] {
+		return true
+	}
+	dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR"))
+	if dir == "" || coreToken("tool", value) != nil {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var header struct {
+			Schema string `json:"schema"`
+			Tool   string `json:"tool"`
+		}
+		if json.Unmarshal(raw, &header) == nil && header.Schema == "midden.harness-profile/v1" && header.Tool == value {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
-	case !coreSourceTools[value]:
+	case !allowedSourceTool(value):
 		c.fail("tool must be copilot, claude, opencode or codex")
 	default:
 		c.add("--tool", value)

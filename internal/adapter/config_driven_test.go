@@ -236,4 +236,10 @@ func TestCustomFifthHarnessWorksPurelyFromJSONConfig(t *testing.T) {
 	if got := a.ResumeCmd(s, ""); got != "gemini --resume gem_001" {
 		t.Fatalf("gemini ResumeCmd = %q", got)
 	}
+	if err := CheckDestination(filepath.Join(store, "out"), roots); err == nil {
+		t.Fatal("CheckDestination allowed writing inside custom gemini source store")
+	}
+	if err := CheckDestination(filepath.Join(t.TempDir(), "out"), roots); err != nil {
+		t.Fatalf("CheckDestination rejected safe destination outside custom gemini store: %v", err)
+	}
 }
