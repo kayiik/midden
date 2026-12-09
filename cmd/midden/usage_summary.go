@@ -76,7 +76,7 @@ func runUsageReport(args []string, out io.Writer, activity bool) error {
 			observations = append(observations, cost.Observation{Session: material.RedactSession(session), Event: e})
 		}
 		if _, warning := session.Compatibility(); warning != "" {
-			warnings = append(warnings, fmt.Sprintf("%s session %s: %s", session.Tool, session.ID, warning))
+			warnings = append(warnings, warning)
 		}
 	}
 	since := time.Time{}

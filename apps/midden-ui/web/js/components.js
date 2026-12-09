@@ -28,7 +28,8 @@ export function button(label, { primary = false, small = false, link = false, on
 }
 
 export function toolBadge(tool) {
-  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: toolShort[tool] || "?", attrs: { title: toolNames[tool] || tool, "aria-label": toolNames[tool] || tool } });
+  const short = toolShort[tool] || String(tool || "").slice(0, 2).toUpperCase() || "?";
+  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: short, attrs: { title: toolNames[tool] || tool, "aria-label": toolNames[tool] || tool } });
 }
 
 export function chip(text, kind = "") {

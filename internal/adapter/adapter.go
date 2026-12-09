@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
 
@@ -31,6 +32,9 @@ type Roots struct {
 	// Opencode is the DATABASE FILE, not a directory, because that is what
 	// the adapter opens.
 	Opencode string
+	// Extra supplies explicit roots for any user-configured harness profiles
+	// keyed by tool name (e.g. "gemini").
+	Extra map[string]string
 	// Strict disables ambient fallback to user-profile resolution, restricting
 	// adapters only to the explicitly supplied roots.
 	Strict bool
@@ -45,6 +49,11 @@ func AllWithRoots(r Roots) []core.Adapter {
 		"opencode": r.Opencode,
 		"codex":    r.Codex,
 		"strict":   fmt.Sprintf("%t", r.Strict),
+	}
+	for k, v := range r.Extra {
+		if v != "" {
+			config[k] = v
+		}
 	}
 	var out []core.Adapter
 	for _, source := range middenplugin.All() {
@@ -67,6 +76,15 @@ func AllWithRoots(r Roots) []core.Adapter {
 					continue
 				}
 			default:
+				if r.Extra != nil {
+					if v, ok := r.Extra[string(source.Tool())]; ok {
+						config[string(source.Tool())] = v
+						break
+					}
+				}
+				if _, isCustom := customProfilePlugins[source.Tool()]; isCustom {
+					continue
+				}
 				config[string(source.Tool())] = ""
 			}
 		}
@@ -428,14 +446,8 @@ func toolsForIDs(sc core.Scope, adapters []core.Adapter) map[core.Tool]bool {
 	return out
 }
 
-// toolFromID reports which tool an id belongs to when its shape says so.
-//
-// Only opencode prefixes its identifiers. Claude and Copilot use bare UUIDs
-// that carry no origin, so they are not narrowable and the caller falls back to
-// scanning -- correctness first, speed only where the id is self-describing.
+// toolFromID reports which tool an id belongs to when its shape says so,
+// driven by the id_prefix fields declared in active harness profiles.
 func toolFromID(id string) (core.Tool, bool) {
-	if strings.HasPrefix(id, "ses_") {
-		return core.ToolOpencode, true
-	}
-	return "", false
+	return harness.ToolForIDPrefix(id)
 }

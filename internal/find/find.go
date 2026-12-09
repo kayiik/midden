@@ -290,7 +290,7 @@ func extractReadableLineText(line, q string) string {
 				collect(item)
 			}
 		case map[string]any:
-			for _, key := range []string{"content", "text", "summary", "message", "data", "payload"} {
+			for _, key := range []string{"content", "text", "summary", "title", "message", "data", "payload", "parts", "result", "detailedContent", "textResultForLlm"} {
 				if child, ok := val[key]; ok {
 					collect(child)
 				}

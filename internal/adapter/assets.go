@@ -112,20 +112,6 @@ func (c *Copilot) ReadAssets(s core.Session, boundary assay.SourceView, digest s
 	return readFileAssets(s, c.Root, boundary, digest, records)
 }
 
-func (c *Claude) ReadAssets(s core.Session, boundary assay.SourceView, digest string, records []int64) (AssetRead, error) {
-	if s.Tool != core.ToolClaude || s.TranscriptPath == "" {
-		return AssetRead{}, fmt.Errorf("asset source is not a claude transcript")
-	}
-	return readFileAssets(s, c.Root, boundary, digest, records)
-}
-
-func (c *Codex) ReadAssets(s core.Session, boundary assay.SourceView, digest string, records []int64) (AssetRead, error) {
-	if s.Tool != core.ToolCodex || s.TranscriptPath == "" {
-		return AssetRead{}, fmt.Errorf("asset source is not a codex rollout")
-	}
-	return readFileAssets(s, c.Root, boundary, digest, records)
-}
-
 func readFileAssets(s core.Session, store string, boundary assay.SourceView, digest string, records []int64) (AssetRead, error) {
 	sc, err := newAssetScan(s, boundary, digest, records, "file-prefix-v1", store)
 	if err != nil {

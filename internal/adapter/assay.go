@@ -67,36 +67,6 @@ func (c *Copilot) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manife
 	return m, nil
 }
 
-// Assay streams a Claude transcript.
-func (c *Claude) Assay(s core.Session, maxCandidates int) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewScanner(s.ID, string(core.ToolClaude), maxCandidates))
-}
-
-func (c *Claude) ReadEvidence(s core.Session, selection assay.Selection) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewEvidenceScanner(s.ID, string(core.ToolClaude), selection))
-}
-
-func (c *Claude) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manifest, error) {
-	start := time.Now()
-
-	m, err := readFileView(s.TranscriptPath, sc, func(line []byte) bool {
-		var h assayHeader
-		if json.Unmarshal(line, &h) != nil {
-			sc.Observe("unparsed", "", line, time.Time{})
-			return true
-		}
-		sc.Observe(h.Type, h.Message.Role, line, parseISO(h.Timestamp))
-		return true
-	})
-	if err != nil {
-		return nil, fmt.Errorf("assay claude: %w", err)
-	}
-
-	m.Title = s.Title
-	m.Elapsed = time.Since(start)
-	return m, nil
-}
-
 // Assay reads opencode parts.
 //
 // opencode stores content in rows rather than a file, so record size is the
@@ -164,35 +134,6 @@ func (o *Opencode) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manif
 	}
 	m.SourceDigest = fingerprint.sum()
 	m.SourceView = assay.SourceView{Kind: rowPrefixKind, Records: m.TotalRecords}
-	m.Title = s.Title
-	m.Elapsed = time.Since(start)
-	return m, nil
-}
-
-// Assay streams a Codex CLI rollout.
-func (c *Codex) Assay(s core.Session, maxCandidates int) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewScanner(s.ID, string(core.ToolCodex), maxCandidates))
-}
-
-func (c *Codex) ReadEvidence(s core.Session, selection assay.Selection) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewEvidenceScanner(s.ID, string(core.ToolCodex), selection))
-}
-
-func (c *Codex) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manifest, error) {
-	start := time.Now()
-	m, err := readFileView(s.TranscriptPath, sc, func(line []byte) bool {
-		var rec codexRecord
-		if json.Unmarshal(line, &rec) != nil {
-			sc.Observe("unparsed", "", line, time.Time{})
-			return true
-		}
-		kind, role := codexKind(rec)
-		sc.Observe(kind, role, line, parseISO(rec.Timestamp))
-		return true
-	})
-	if err != nil {
-		return nil, fmt.Errorf("assay codex: %w", err)
-	}
 	m.Title = s.Title
 	m.Elapsed = time.Since(start)
 	return m, nil

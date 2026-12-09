@@ -1,0 +1,76 @@
+{
+  "schema": "midden.harness-profile/v1",
+  "tool": "claude",
+  "display_name": "Claude Code",
+  "driver": "jsonl-tree",
+  "tested_versions": ["2.1.233", "2.1.272"],
+  "discovery": {
+    "default_root": "~/.claude",
+    "env_var": "MIDDEN_CLAUDE_ROOT",
+    "sessions_subdir": "projects",
+    "file_ext": ".jsonl",
+    "exclude_dirs": ["subagents"],
+    "exclude_id_prefixes": ["agent-"],
+    "exclude_ids": ["journal"],
+    "live_markers_subdir": "sessions"
+  },
+  "resume": {
+    "command": "claude --resume {{id}}",
+    "command_with_instruction": "claude --resume {{id}} {{instruction}}"
+  },
+  "records": {
+    "peek_lines": 60,
+    "type_path": "type",
+    "timestamp_path": "timestamp",
+    "cwd_path": "cwd",
+    "version_paths": ["version"],
+    "summary_type": "summary",
+    "summary_path": "summary",
+    "role_path": "message.role",
+    "text_paths": ["message.content"],
+    "text_block_types": ["text"],
+    "turn_types": ["user", "assistant"],
+    "turn_roles": ["user", "assistant"],
+    "skip_text_prefixes": ["<local-command", "<command-name"],
+    "count_full_turns": true
+  },
+  "usage": {
+    "mode": "per-record",
+    "record_type": "assistant",
+    "event_id_path": "message.id",
+    "model_path": "message.model",
+    "usage_path": "message.usage",
+    "input_tokens": "input_tokens",
+    "output_tokens": "output_tokens",
+    "cache_read_tokens": "cache_read_input_tokens",
+    "cache_write_tokens": "cache_creation_input_tokens"
+  },
+  "assets": {
+    "content_array_path": "message.content",
+    "content_block_types": ["image", "document", "file"],
+    "content_block_mode": "anthropic-source",
+    "attachment_paths": ["", "message"]
+  },
+  "assay_kinds": {
+    "user": "signal",
+    "assistant": "signal",
+    "summary": "signal",
+    "ai-title": "signal",
+    "pr-link": "signal",
+    "tool_use": "exhaust",
+    "tool_result": "exhaust",
+    "file-history-snapshot": "artifact",
+    "attachment": "artifact",
+    "edited_text_file": "artifact",
+    "mode": "bookkeeping",
+    "last-prompt": "bookkeeping",
+    "permission-mode": "bookkeeping",
+    "queue-operation": "bookkeeping",
+    "queued_command": "bookkeeping",
+    "task_reminder": "bookkeeping",
+    "deferred_tools_delta": "bookkeeping",
+    "mcp_instructions_delta": "bookkeeping",
+    "hook_success": "bookkeeping",
+    "system": "bookkeeping"
+  }
+}
