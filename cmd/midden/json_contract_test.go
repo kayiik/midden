@@ -58,6 +58,66 @@ func runCLI(t *testing.T, args ...string) cliResult {
 	return result
 }
 
+func TestLeadingFlagsGetActionableCommandPlacement(t *testing.T) {
+	result := runCLI(t, "--days", "7")
+	if result.code != 2 {
+		t.Fatalf("exit %d, want 2\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+	}
+	want := "flags go after the command (for example: midden ls --days 7); set MIDDEN_HOME to change Midden's state directory for all commands.\n"
+	if result.stderr != want {
+		t.Fatalf("leading flag guidance:\n got %q\nwant %q", result.stderr, want)
+	}
+}
+
+func TestListCompatibilityWarningsAreDeduplicatedAndJSONRemainsPerSession(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "projects", "fixture")
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"list-a", "list-b"} {
+		path := filepath.Join(project, id+".jsonl")
+		text := `{"type":"user","cwd":"/synthetic/work","version":"2.1.273","timestamp":"2026-10-07T00:00:00Z","message":{"content":"Synthetic list warning."}}` + "\n"
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_CODEX_ROOT", "MIDDEN_OPENCODE_DB"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("MIDDEN_CLAUDE_ROOT", root)
+
+	text := runCLI(t, "ls", "--days", "0", "--limit", "100")
+	if text.code != 0 {
+		t.Fatalf("ls text exit %d\nstdout: %s\nstderr: %s", text.code, text.stdout, text.stderr)
+	}
+	want := "claude: 2 session(s) written by untested version(s) 2.1.273 (tested 2.1.233 to 2.1.272)"
+	if !strings.Contains(text.stderr, want) || strings.Count(text.stderr, "written by untested") != 1 {
+		t.Fatalf("ls text compatibility warnings:\n%s", text.stderr)
+	}
+
+	raw := runCLI(t, "ls", "--days", "0", "--limit", "100", "--json")
+	if raw.code != 0 {
+		t.Fatalf("ls json exit %d\nstdout: %s\nstderr: %s", raw.code, raw.stdout, raw.stderr)
+	}
+	var inventory struct {
+		Sessions []struct {
+			VersionWarning string `json:"version_warning"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(raw.stdout), &inventory); err != nil {
+		t.Fatalf("ls json: %v\n%s", err, raw.stdout)
+	}
+	if len(inventory.Sessions) != 2 {
+		t.Fatalf("ls json sessions: %+v", inventory.Sessions)
+	}
+	for _, session := range inventory.Sessions {
+		if !strings.Contains(session.VersionWarning, "untested agent version 2.1.273") {
+			t.Fatalf("session JSON compatibility warning: %+v", session)
+		}
+	}
+}
+
 // Synthetic credentials in shapes the credential filter recognises, built at
 // run time so no credential-shaped literal sits in the source. Each starts with
 // a marker that appears nowhere else, so a clipped fragment is caught too.

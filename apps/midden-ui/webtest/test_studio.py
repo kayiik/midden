@@ -16,6 +16,72 @@ class StudioTests(BrowserCase):
     def sources(self):
         self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[dict(path="sources/synthetic", record_count=4, source_count=2)])
 
+    def test_sources_cards_keep_four_starters_and_route_offline_outcomes_to_create(self):
+        self.sources()
+        self.open("#/sources")
+        card = self.page.locator('[data-path="sources/synthetic"]')
+        for name in ("Investigation", "Article", "Presentation", "Long-form"):
+            expect(card.get_by_role("button", name=name, exact=True)).to_be_visible()
+        expect(card.get_by_role("link", name="Open in Create", exact=True)).to_have_attribute(
+            "href", "#/studio/article/sources%2Fsynthetic")
+        details = card.locator("details.more-outcomes")
+        expect(details).to_contain_text("More outcomes (11)")
+        details.locator("summary").click()
+        expect(details.get_by_role("link", name="Session replay", exact=True)).to_have_attribute(
+            "href", "#/studio/replay/sources%2Fsynthetic")
+        expect(details.get_by_role("link", name="Context pack", exact=True)).to_have_attribute(
+            "href", "#/studio/context-pack/sources%2Fsynthetic")
+
+    def test_quote_checker_finds_and_fills_a_matching_record(self):
+        self.sources()
+        self.host.routes["POST", "/api/core/collection/search"] = lambda *_: dict(
+            records=[dict(id="claude:fixture:1", reference=dict(record_index=1),
+                          role="assistant", text="The exact synthetic quote appears here.")],
+            total=1, offset=0, next_offset=None)
+        self.open("#/files")
+        details = self.page.get_by_text("Check a quote against a source record", exact=True)
+        details.click()
+        self.page.get_by_label("Collection", exact=True).select_option("sources/synthetic")
+        self.page.get_by_label("Quote", exact=True).fill("**The exact** synthetic quote appears here. Use MIDDEN_API_KEY and `__init__`.")
+        self.page.get_by_role("button", name="Find matching records", exact=True).click()
+        match = self.page.get_by_role("button", name="#1 (assistant) — The exact synthetic quote appears here.", exact=True)
+        expect(match).to_be_visible()
+        match.click()
+        expect(self.page.get_by_label("Record", exact=True)).to_have_value("claude:fixture:1")
+        sent = next(call for call in self.host.calls if call[:2] == ("POST", "/api/core/collection/search"))
+        self.assertEqual(sent[2]["query"], "The exact synthetic quote appears here. Use MIDDEN_API_KEY and __init__.")
+
+    def test_offline_deep_link_selects_outcome_and_collection_once(self):
+        self.sources()
+        self.open("#/studio/replay/sources%2Fsynthetic")
+        expect(self.page.get_by_label("What would you like to make?", exact=True)).to_have_value("replay")
+        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("sources/synthetic")
+
+    def test_cold_start_guide_and_disabled_model_reason_are_explicit(self):
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[])
+        self.host.model.update(configured=False, defaultModel="", summary="")
+        self.open("#/studio")
+        guide = self.page.locator(".cold-start")
+        expect(guide).to_be_visible()
+        expect(guide).to_contain_text("Browse Sessions")
+        expect(guide).to_contain_text("Collect Evidence")
+        expect(guide).to_contain_text("Create")
+
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[
+            dict(path="sources/synthetic", record_count=4, source_count=2)])
+        with self.api_response("GET", "/api/core/collections"):
+            self.page.get_by_role("button", name="Refresh collections", exact=True).click()
+        self.page.get_by_label("Source collection", exact=True).select_option("sources/synthetic")
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("lessons")
+        expect(self.page.get_by_role("button", name="Prepare conversation", exact=True)).to_be_disabled()
+        expect(self.page.locator(".action-reason")).to_have_text(
+            "Connect a model to prepare a conversation, or choose a local bundle / replay.")
+
+    def test_one_collection_is_selected_without_override_state(self):
+        self.sources()
+        self.open("#/studio")
+        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("sources/synthetic")
+
     def test_outcome_preparation_preserves_the_previous_draft_and_never_auto_sends(self):
         self.sources()
         self.open("#/assistant")
@@ -120,6 +186,13 @@ class StudioTests(BrowserCase):
         expect(self.page.get_by_role("link", name="Recorded correction", exact=True)).to_have_attribute("href", "#/sessions/claude/source-one")
         expect(self.page.get_by_role("link", name="article.md", exact=True)).to_have_attribute("href", "#/files/article.md")
         expect(self.page.locator("#view-project")).to_contain_text("bounded and partial")
+
+    def test_empty_project_deliverables_link_to_files(self):
+        self.host.routes["GET", "/api/studio/project"] = lambda *_: dict(
+            repo="synthetic", sessions=dict(sessions=[]), collections=[], outputs=[],
+            partial=False, basis="Synthetic empty project snapshot")
+        self.open("#/project")
+        expect(self.page.get_by_role("link", name="Open Files", exact=True)).to_have_attribute("href", "#/files")
 
     def test_kernel_job_controls_preserve_disabled_state_and_target_delivery_conversation(self):
         job = dict(id="job-one", name="Weekly digest", enabled=True,

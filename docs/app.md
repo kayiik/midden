@@ -73,12 +73,19 @@ editable request; review it before sending. Each conversation keeps its own
 draft and pending source context. Replay export uses Core directly without
 a chat model and retains its timing/source metadata.
 
+When no source collection exists, Create shows a short cold-start guide. One
+collection is selected automatically only on the first load or when the list
+changes from none to one. A deep-linked collection or an explicit selection
+is not replaced. Model-assisted actions explain when a model is required,
+while replay and local bundles remain available offline.
+
 ### Project
 
 Filter recorded sessions by repository and follow explicit source IDs into
 collections and `midden.deliverables/v1` manifests. Only existing declared
 outputs appear; unrelated/unassociated files remain in Files. Bounded
 snapshots and unchecked collection/receipt integrity are stated separately.
+An empty deliverables section links directly to Files.
 
 ### Usage
 
@@ -120,6 +127,13 @@ first. Filter by tool, age and workspace, and choose whether to include
 automated sessions. **Find text across sessions** searches all four stores,
 including OpenCode's visible text parts, with bounded deterministic ranking.
 
+The Tool filter is built from the Core's active harness profiles and the
+stores currently read, so custom declarative harnesses appear without
+inventing providers or replacing an existing selection.
+
+Session titles are ordinary links to their evidence routes, and table rows
+retain mouse selection without adding extra row Tab stops.
+
 A session shows its workspace, times, size, recorded model usage and a brief:
 its goal, its recent turns and its last answer. From there you can open its
 evidence, copy the command that resumes it in its own agent, or ask the
@@ -143,6 +157,13 @@ assets and integrity. You can read, search and verify a collection, export it
 as a folder, JSON Lines or Markdown, merge collections into a new one, or
 start any of the shared creation/learning workflows from it.
 
+Each collection keeps the four primary starters visible: Investigation,
+Article, Presentation and Long-form. The remaining outcomes stay in a
+**More outcomes** drawer that remembers whether it was open. Replay,
+Context pack, Skill bundle, Flow bundle and Corpus export open the matching
+Create route with the collection preselected; model-assisted choices keep
+their normal assistant workflow.
+
 ### Files
 
 Everything in your files folder. Markdown files preview formatted, and **Show
@@ -157,7 +178,11 @@ Results become outdated when files or check inputs change.
 
 **Check a quote against a source record** confirms that quoted words appear
 in a record of a collection. It checks the text, not whether the quote is
-true.
+true. **Find matching records** normalizes a Markdown quote and searches the
+selected collection, then lets you fill the Record field with one result.
+
+**Filter files** searches the flat workspace file list without losing the
+selected filter when the file list refreshes or selection changes.
 
 ### Assistant
 
@@ -223,6 +248,9 @@ The assistant needs a model you connect here:
   assistant's turns the same way.
 - **Routes** list several models in order: if one is busy or fails, the next
   one answers. A route can be the default.
+
+The provider cards can be searched or filtered to All, Local or Custom
+without replacing open model details or an unsaved default selection.
 
 Model settings can't change while a turn runs.
 

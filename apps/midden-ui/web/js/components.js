@@ -129,7 +129,8 @@ export function recordRow(record, { selected = false, onToggle, onContext, conte
   const body = el("div", { class: "rec-body" }, meta, el("p", { class: "rec-text", text: record.text || "" }), el("div", { class: "rid mono", text: record.id }));
   const checkbox = onToggle ? el("input", { attrs: { type: "checkbox", "aria-label": `Select record ${Number.isFinite(index) ? index : record.id}` } }) : null;
   if (checkbox) { checkbox.checked = selected; checkbox.addEventListener("change", () => onToggle(checkbox.checked)); }
-  const row = el("div", { class: `rec${selected ? " selected" : ""}`, dataset: { record: record.id } }, checkbox || el("span"), body);
+  const checkboxTarget = checkbox ? el("label", { class: "record-checkbox" }, checkbox) : el("span");
+  const row = el("div", { class: `rec${selected ? " selected" : ""}`, dataset: { record: record.id } }, checkboxTarget, body);
   if (onContext) row.append(button(contextLabel, { small: true, onClick: onContext }));
   else row.append(el("span"));
   return row;

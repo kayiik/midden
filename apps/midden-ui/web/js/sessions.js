@@ -18,11 +18,30 @@ function banner() {
     el("span", { class: "spacer" }), el("a", { class: "button-link", text: "Connect a model", attrs: { href: "#/models" } }));
 }
 
+function rebuildToolOptions() {
+  if (!toolInput) return;
+  const selected = view.filters.tool || toolInput.value || "";
+  const names = { ...toolNames };
+  const harnesses = ctx.status()?.harnesses;
+  if (harnesses && typeof harnesses === "object") Object.assign(names, harnesses);
+  for (const tool of view.inventory?.stores_read || []) {
+    if (!names[tool]) names[tool] = toolNames[tool] || tool;
+  }
+  const entries = Object.entries(names).sort((left, right) => left[1].localeCompare(right[1]));
+  toolInput.replaceChildren(el("option", { text: "All tools", attrs: { value: "" } }),
+    ...entries.map(([value, label]) => el("option", { text: label, attrs: { value } })));
+  if (selected && names[selected]) {
+    toolInput.value = selected;
+  } else {
+    view.filters.tool = "";
+    toolInput.value = "";
+  }
+}
+
 function filterForm() {
   toolInput = el("select", { attrs: { "aria-label": "Tool" } },
-    el("option", { text: "All tools", attrs: { value: "" } }),
-    ...Object.entries(toolNames).map(([value, label]) => el("option", { text: label, attrs: { value } })));
-  toolInput.value = view.filters.tool;
+    el("option", { text: "All tools", attrs: { value: "" } }));
+  rebuildToolOptions();
   daysInput = el("select", { attrs: { "aria-label": "Updated" } },
     el("option", { text: "Last 7 days", attrs: { value: "7" } }), el("option", { text: "Last 30 days", attrs: { value: "30" } }),
     el("option", { text: "Any time", attrs: { value: "0" } }));
@@ -56,22 +75,22 @@ function filterForm() {
     el("label", { class: "field grow" }, el("span", { text: "Find text across sessions" }), queryInput),
     button("Find", { type: "submit" }),
     clearBtn);
-  return [form, find, el("p", { class: "quiet", text: "Text find covers all four tools, including OpenCode. Results are ranked across the sessions scanned; scan limits are reported." })];
+  return [form, find, el("p", { class: "quiet", text: "Text find covers the configured harnesses. Results are ranked across the sessions scanned; scan limits are reported." })];
 }
 
 function sessionRows(sessions) {
   const rows = sessions.map(session => {
     const size = formatBytes(session.bytes) || (session.tool === "opencode" ? "on request" : "");
-    const row = el("tr", { class: view.selected === keyOf(session) ? "sel" : "", attrs: { tabindex: "0", "aria-selected": String(view.selected === keyOf(session)) } },
+    const href = `#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}`;
+    const row = el("tr", { class: view.selected === keyOf(session) ? "sel" : "" },
       el("td", {}, toolBadge(session.tool)),
-      el("td", {}, el("span", { text: session.title || "Untitled session" }), session.live ? el("span", { class: "live", attrs: { title: "Live", "aria-label": "live" } }) : null),
+      el("td", {}, el("a", { class: "session-link", text: session.title || "Untitled session", attrs: { href } }), session.live ? el("span", { class: "live", attrs: { title: "Live", "aria-label": "live" } }) : null),
       el("td", { class: "mono", text: session.dir || "" }),
       el("td", { text: relativeTime(session.updated), attrs: { title: formatDate(session.updated) } }),
       el("td", { class: "num", text: Number.isFinite(session.turns) ? String(session.turns) : "" }),
       el("td", { class: "num" }, el("span", { class: size === "on request" ? "quiet" : "", text: size }), session.bytes >= RISK ? el("span", { class: "flag", text: "watch" }) : null));
     const open = () => ctx.navigate(`#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}`);
-    row.addEventListener("click", open);
-    row.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
+    row.addEventListener("click", event => { if (!event.target.closest("a")) open(); });
     return row;
   });
   return el("table", { class: "sessions" },
@@ -235,6 +254,7 @@ async function select(tool, id) {
 
 function render() {
   if (!root || !resultsSlot) return;
+  rebuildToolOptions();
   const b = banner();
   bannerSlot.replaceChildren(...(b ? [b] : []));
   if (allInput) allInput.checked = view.filters.all;
@@ -252,7 +272,7 @@ export default {
     root.replaceChildren(bannerSlot,
       el("div", { class: "grid2" },
         el("div", {}, el("div", { class: "view-heading" }, el("h1", { text: "Sessions" }),
-          el("p", { class: "sub", text: "Recorded work from Copilot CLI, Claude Code, OpenCode and Codex CLI on this computer. Read-only." })),
+        el("p", { class: "sub", text: "Recorded work from configured harnesses on this computer. Read-only." })),
           ...filterForm(), resultsSlot),
         detailSlot));
     ctx.bus.on("status", () => { if (!root.hidden) render(); });

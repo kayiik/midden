@@ -113,6 +113,91 @@ func TestSharedCoreBindingRefusesChangedOrIncompleteBytes(t *testing.T) {
 	}
 }
 
+func TestCustomHarnessProfilesAreValidatedAndForwardedSafely(t *testing.T) {
+	dir := t.TempDir()
+	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	invalid := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"SQLite Custom","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_ROOT"}}`
+	if err := os.WriteFile(filepath.Join(dir, "sqlite.json"), []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	builtinOverride := `{"schema":"midden.harness-profile/v1","tool":"claude","display_name":"Claude Custom","driver":"sqlite-store","tested_versions":["2.1.233","2.1.272"],"discovery":{"default_root":"~/.claude","env_var":"MIDDEN_CLAUDE_DB","sessions_subdir":"projects","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "claude.json"), []byte(builtinOverride), 0600); err != nil {
+		t.Fatal(err)
+	}
+	secretNamed := `{"schema":"midden.harness-profile/v1","tool":"secret-custom","display_name":"Secret Named","driver":"jsonl-tree","discovery":{"env_var":"MIDDEN_API_KEY_FILE","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "secret.json"), []byte(secretNamed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", dir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", filepath.Join(t.TempDir(), "gemini"))
+	t.Setenv("MIDDEN_SQLITE_ROOT", filepath.Join(t.TempDir(), "sqlite"))
+	t.Setenv("MIDDEN_CLAUDE_DB", filepath.Join(t.TempDir(), "claude.db"))
+	t.Setenv("MIDDEN_API_KEY_FILE", "synthetic-secret")
+
+	if !allowedSourceTool("gemini") {
+		t.Fatal("jsonl-tree custom profile was not allowed")
+	}
+	if allowedSourceTool("sqlite-custom") {
+		t.Fatal("sqlite custom profile was allowed")
+	}
+	if !allowedSourceTool("claude") {
+		t.Fatal("built-in sqlite profile override was rejected")
+	}
+	if allowedSourceTool("unknown-custom") {
+		t.Fatal("unknown custom profile was allowed")
+	}
+	app := &App{opts: Options{CoreEnv: map[string]string{"MIDDEN_HOME": filepath.Join(t.TempDir(), "core-state")}}, paths: appPaths{Files: t.TempDir(), Kernel: t.TempDir(), Workspace: t.TempDir(), App: t.TempDir()}}
+	setup := app.kernelSetup(os.Args[0])
+	if setup.CoreEnv["MIDDEN_HARNESS_DIR"] != dir {
+		t.Fatalf("harness directory not forwarded: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] == "" {
+		t.Fatalf("jsonl-tree custom env not forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_SQLITE_ROOT"]; ok {
+		t.Fatalf("sqlite custom env was forwarded: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_CLAUDE_DB"] == "" {
+		t.Fatalf("built-in override env was not forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_API_KEY_FILE"]; ok {
+		t.Fatalf("credential-shaped custom env was forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_HOME"]; !ok {
+		t.Fatalf("Core state missing: %+v", setup.CoreEnv)
+	}
+}
+
+func TestStatusReportsDiscoveredHarnessNames(t *testing.T) {
+	dir := t.TempDir()
+	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unsupported := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"SQLite Custom","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_ROOT"}}`
+	if err := os.WriteFile(filepath.Join(dir, "sqlite.json"), []byte(unsupported), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", dir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", filepath.Join(t.TempDir(), "gemini"))
+
+	app := coreApp(t)
+	status := app.Status()
+	harnesses, ok := status["harnesses"].(map[string]string)
+	if !ok {
+		t.Fatalf("status harnesses missing: %T %v", status["harnesses"], status)
+	}
+	if harnesses["gemini"] != "Gemini CLI" {
+		t.Fatalf("status harness names: %+v", harnesses)
+	}
+	if _, exists := harnesses["sqlite-custom"]; exists {
+		t.Fatalf("unsupported sqlite custom profile entered the status dropdown: %+v", harnesses)
+	}
+}
+
 // coreApp is an app bound to the real core and a synthetic Claude store only.
 func coreApp(t *testing.T) *App {
 	t.Helper()

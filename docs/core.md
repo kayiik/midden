@@ -10,7 +10,9 @@ midden <command> [flags]
 ```
 
 `midden help` lists the commands, and every command has `--help`. Flags may
-come before or after other arguments. `midden version` prints the version.
+come after the command, not before it. For example, use
+`midden ls --days 7`. A leading flag such as `--days 7` prints an actionable
+placement message and exits 2. `midden version` prints the version.
 
 ## Sources
 
@@ -51,6 +53,10 @@ of `tested`, `untested` or `unknown`, and a `version_warning` where needed.
 Core warns about untested versions while continuing to read the session.
 Missing or unrecognised writer metadata is unknown, not a supported-version
 claim. These fields refer to the session's writer, not the installed CLI.
+
+Session-list text and usage-summary text group repeated compatibility warnings
+by source tool and tested version range. Each session in `ls --json` and
+other JSON session results keeps its own `version_warning` verbatim.
 
 ## Commands
 
@@ -96,6 +102,10 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `video plan`, `video render` | Validate a cited narrated-video manifest, or compose already-created local clips/audio through an explicitly selected toolkit. Core does not generate speech/images. See the [integration contract](media-pipeline.md). |
 | `mcp` | Serve these deterministic operations over MCP stdio, for an existing host or the App's kernel. |
 | `mcp-config --host HOST` | Print or save a native four-host setup fragment without replacing existing host settings; see [MCP setup](mcp.md). |
+
+Custom profiles are discovered from `MIDDEN_HARNESS_DIR`. A custom profile
+must declare `driver: "jsonl-tree"` and the App forwards only its declared
+`MIDDEN_*` discovery environment variable, not arbitrary environment values.
 
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded

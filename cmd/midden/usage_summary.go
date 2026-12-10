@@ -50,6 +50,7 @@ func runUsageReport(args []string, out io.Writer, activity bool) error {
 	for _, err := range diagnostics {
 		warnings = append(warnings, err.Error())
 	}
+	compatibilitySessions := []core.Session{}
 	skipped := max(len(sessions)-*scan, 0)
 	if len(sessions) > *scan {
 		sessions = sessions[:*scan]
@@ -57,6 +58,9 @@ func runUsageReport(args []string, out io.Writer, activity bool) error {
 	observations := []cost.Observation{}
 	missing := 0
 	for _, session := range sessions {
+		if _, warning := session.Compatibility(); warning != "" {
+			compatibilitySessions = append(compatibilitySessions, session)
+		}
 		reader, ok := adapter.FindWithRoots(session.Tool, service.Roots).(cost.EventReader)
 		if !ok {
 			missing++
@@ -75,10 +79,8 @@ func runUsageReport(args []string, out io.Writer, activity bool) error {
 			e.Model = redact.Text(e.Model).Text
 			observations = append(observations, cost.Observation{Session: material.RedactSession(session), Event: e})
 		}
-		if _, warning := session.Compatibility(); warning != "" {
-			warnings = append(warnings, warning)
-		}
 	}
+	warnings = append(warnings, deduplicateCompatibilityWarnings(compatibilitySessions)...)
 	since := time.Time{}
 	if *days > 0 {
 		now := time.Now().UTC()

@@ -2,15 +2,16 @@ import { el, button, chip, emptyState, errorBox, loading, copyButton, shortId, r
 import { OUTCOMES as CREATION_OUTCOMES } from "/js/outcomes.js";
 
 let root, ctx;
-const view = { collections: null, error: "", focus: "", open: new Map(), verify: new Map(), message: "", request: 0 };
+const view = { collections: null, error: "", focus: "", open: new Map(), moreOpen: new Set(), verify: new Map(), message: "", request: 0 };
 const AUTO_VERIFY_LIMIT = 500;
-const OUTCOMES = [
+const PRIMARY_OUTCOMES = [
   ["Investigation", "What's worth explaining in these sources? Give grounded opportunities with record references and the gaps that remain."],
   ["Article", "Write an article from these sources. Ask me about the audience and length first if they're unclear."],
   ["Presentation", "Make a short presentation from these sources, with editable slides and a self-contained HTML copy."],
   ["Long-form", "Continue the long-form work using these sources, keeping the existing chapters consistent."],
 ];
-for (const outcome of CREATION_OUTCOMES) if (!["article", "slides", "long-form", "investigation"].includes(outcome.id)) OUTCOMES.push([outcome.label, outcome.prompt]);
+const MORE_OUTCOMES = CREATION_OUTCOMES.filter(outcome => !["article", "slides", "long-form", "investigation"].includes(outcome.id));
+const OFFLINE_OUTCOMES = new Set(["replay", "context-pack", "skill-bundle", "flow-bundle", "corpus"]);
 
 function contextFor(info) {
   const status = view.verify.get(info.path);
@@ -30,6 +31,26 @@ function badge(info) {
 function card(info) {
   const state = view.open.get(info.path);
   const status = view.verify.get(info.path);
+  const primary = el("div", { class: "row starters" }, el("span", { class: "sub", text: "Start an outcome from this collection:" }),
+    ...PRIMARY_OUTCOMES.map(([label, prompt]) => button(label, { small: true, onClick: () => {
+      ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(prompt); ctx.assistant.open();
+    } })),
+    el("a", { class: "button-link", text: "Open in Create", attrs: { href: `#/studio/article/${encodeURIComponent(info.path)}` } }));
+  const more = el("details", { class: "more-outcomes" });
+  more.append(el("summary", { text: `More outcomes (${MORE_OUTCOMES.length})` }));
+  if (view.moreOpen.has(info.path)) more.setAttribute("open", "");
+  more.addEventListener("toggle", () => {
+    if (more.open) view.moreOpen.add(info.path); else view.moreOpen.delete(info.path);
+  });
+  for (const outcome of MORE_OUTCOMES) {
+    if (OFFLINE_OUTCOMES.has(outcome.id)) {
+      more.append(el("a", { class: "button-link", text: outcome.label, attrs: { href: `#/studio/${outcome.id}/${encodeURIComponent(info.path)}` } }));
+    } else {
+      more.append(button(outcome.label, { small: true, onClick: () => {
+        ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(outcome.prompt); ctx.assistant.open();
+      } }));
+    }
+  }
   const element = el("div", { class: `card collection${view.focus === info.path ? " focus" : ""}`, dataset: { path: info.path } },
     el("div", { class: "row" }, el("h2", { class: "mono", text: info.path }), badge(info)),
     el("p", { class: "sub" }, `${info.record_count} record${info.record_count === 1 ? "" : "s"} · ${info.source_count} source session${info.source_count === 1 ? "" : "s"} · ${info.asset_count ? `${info.asset_count} asset${info.asset_count === 1 ? "" : "s"}` : "no assets"} · `,
@@ -44,8 +65,7 @@ function card(info) {
       button("Export…", { small: true, onClick: () => exportDialog(info) }),
       view.collections.length > 1 ? button("Merge…", { small: true, onClick: () => mergeDialog(info) }) : null,
       button("Use in chat", { small: true, link: true, onClick: () => { ctx.assistant.addContext(contextFor(info)); ctx.assistant.open(); } })),
-    el("div", { class: "row starters" }, el("span", { class: "sub", text: "Start an outcome from this collection:" }),
-      ...OUTCOMES.map(([label, prompt]) => button(label, { small: true, onClick: () => { ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(prompt); ctx.assistant.open(); } }))));
+    primary, more);
   if (state) element.append(panel(info, state));
   return element;
 }
