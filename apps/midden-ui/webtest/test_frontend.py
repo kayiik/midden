@@ -93,6 +93,7 @@ class MockHost:
         self.tokens = {self.csrf}
         self.replay = []
         self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion=COMPA_VERSION)
+        self.harnesses = dict(copilot="Copilot CLI", claude="Claude Code", opencode="OpenCode", codex="Codex CLI")
         self.model = dict(configured=True, defaultModel="synthetic/synthetic-model",
                           summary="synthetic/synthetic-model", setupError="")
         self.roster = [dict(id=kind, label=label, defaultEndpoint=f"https://{kind}.invalid/v1",
@@ -238,6 +239,7 @@ class MockHost:
                     host.tokens.add(host.csrf)
                     return self.reply(dict(workspace=host.workspace_name, workspaceId=host.workspace_id, **host.versions,
                         model=host.model, activeTurn=host.active,
+                        harnesses=host.harnesses,
                         notice="The assistant runs commands with your account; this is not an OS sandbox.",
                         csrfToken=host.csrf, skills=[
                             dict(name="Investigation", description="Understand source material and its limits."),
@@ -518,6 +520,29 @@ class FrontendTests(BrowserCase):
         self.page.locator("#newSession").click()
         expect(self.page.locator("#sessionTitle")).to_have_text("New conversation")
         expect(self.page.get_by_label("Message", exact=True)).to_have_value("")
+
+    def test_workspace_label_is_compact_but_full_path_stays_in_title(self):
+        self.host.workspace_name = "C:/data/workspace/files"
+        self.open()
+        workspace = self.page.locator("#workspace")
+        expect(workspace).to_have_text("…/data/workspace/files")
+        expect(workspace).to_have_attribute("title", "C:/data/workspace/files")
+        configure = self.page.get_by_text("Configure", exact=True)
+        expect(configure).to_be_visible()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        expect(configure).to_be_hidden()
+
+    def test_files_instant_filter_preserves_text_across_refresh(self):
+        self.open("#/files")
+        filtered = self.page.get_by_label("Filter files", exact=True)
+        filtered.fill("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        expect(self.page.locator("#fileList button")).to_contain_text("draft & notes.txt")
+        self.page.get_by_role("button", name="Refresh files", exact=True).click()
+        expect(filtered).to_have_value("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        filtered.fill("")
+        expect(self.page.locator("#fileList button")).to_have_count(2)
 
     def test_pending_conversation_creation_blocks_composer(self):
         self.open()

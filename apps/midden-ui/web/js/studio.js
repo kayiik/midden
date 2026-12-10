@@ -5,6 +5,8 @@ let root, ctx, outcome, sources, brief, destination, format, action, report, rep
 let budget, privacy, skillName, intentPath, corpusSeed, deterministicOut;
 let budgetField, privacyField, skillField, intentField, seedField;
 let collections = [], busy = false, request = 0;
+let coldStart, actionReason, pendingOutcome = "", pendingCollection = "";
+let initialCollectionLoad = true, explicitCollection = false;
 
 const DEFAULT_BUNDLE_OUTS = {
   "context-pack": "context-pack.json",
@@ -32,11 +34,15 @@ function update() {
   }
   action.textContent = busy ? (replay ? "Exporting replay…" : deterministic ? "Building bundle…" : "Preparing conversation…") : replay ? "Export replay" : deterministic ? "Build local bundle" : "Prepare conversation";
   action.disabled = busy || !sources.value || !ctx.status()?.csrfToken || (!replay && !deterministic && !ctx.status()?.model?.configured);
+  const modelReason = !busy && !replay && !deterministic && !ctx.status()?.model?.configured;
+  actionReason.hidden = !modelReason;
+  actionReason.textContent = modelReason ? "Connect a model to prepare a conversation, or choose a local bundle / replay." : "";
 }
 
 async function load() {
-  const id = ++request, selected = sources.value;
+  const id = ++request, selected = sources.value, previousCount = collections.length;
   report.replaceChildren(el("p", { class: "quiet", text: "Reading source collections…", attrs: { role: "status" } }));
+  coldStart.replaceChildren();
   try {
     const data = await ctx.api("/api/core/collections");
     if (id !== request) return;
@@ -44,8 +50,30 @@ async function load() {
     collections = data.collections;
     sources.replaceChildren(el("option", { text: collections.length ? "Choose a source collection" : "Collect source records first", attrs: { value: "" } }),
       ...collections.map(info => el("option", { text: `${info.path} · ${info.record_count} records`, attrs: { value: info.path } })));
-    if (collections.some(info => info.path === selected)) sources.value = selected;
-    report.replaceChildren(...(collections.length ? [] : [el("p", { class: "quiet", text: "Open sessions, choose evidence and save a source collection. Come back here to use it for several outcomes." })]));
+    if (pendingOutcome) {
+      if (OUTCOMES.some(item => item.id === pendingOutcome)) outcome.value = pendingOutcome;
+      pendingOutcome = "";
+    }
+    if (pendingCollection) {
+      if (collections.some(info => info.path === pendingCollection)) sources.value = pendingCollection;
+      pendingCollection = "";
+    } else if (collections.some(info => info.path === selected) && (explicitCollection || selected)) {
+      sources.value = selected;
+    } else if (!explicitCollection && collections.length === 1 && (initialCollectionLoad || previousCount === 0)) {
+      sources.value = collections[0].path;
+    }
+    if (!collections.length) {
+      sources.value = "";
+      coldStart.replaceChildren(
+        el("strong", { text: "Before you create" }),
+        el("ol", {},
+          el("li", { text: "Browse Sessions" }),
+          el("li", { text: "Collect Evidence" }),
+          el("li", { text: "Create" })),
+        el("p", { class: "quiet", text: "Replay and local bundles work offline. Model-assisted outcomes require a connected model." }));
+    }
+    initialCollectionLoad = false;
+    report.replaceChildren();
   } catch (reason) { if (id === request) report.replaceChildren(errorBox(reason)); }
   update();
 }
@@ -131,18 +159,27 @@ export default {
       budgetField, privacyField, skillField, intentField, seedField,
       field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten."));
     action = button("Prepare conversation", { primary: true, type: "submit", disabled: true });
+    actionReason = el("span", { class: "action-reason quiet", attrs: { role: "status" } });
+    actionReason.hidden = true;
+    coldStart = el("div", { class: "cold-start", attrs: { "aria-live": "polite" } });
     report = el("div", { class: "studio-report", attrs: { "aria-live": "polite" } });
-    outcome.addEventListener("change", update); sources.addEventListener("change", update);
+    outcome.addEventListener("change", () => { update(); });
+    sources.addEventListener("change", () => { explicitCollection = true; update(); });
     root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." })),
       el("form", { class: "studio-form", on: { submit: start } }, field("What would you like to make?", outcome), field("Source collection", sources),
         el("div", { class: "row" }, el("a", { text: "Browse sessions", attrs: { href: "#/sessions" } }), el("a", { text: "Inspect collections", attrs: { href: "#/sources" } }), button("Refresh collections", { small: true, onClick: load })),
         field("Audience, scope and delivery details", brief), replayFields, deterministicFields,
         el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." }),
-        el("div", { class: "row" }, action, el("a", { text: "Models and connections", attrs: { href: "#/models" } }))), report);
+        el("div", { class: "row" }, action, actionReason, el("a", { text: "Models and connections", attrs: { href: "#/models" } }))), coldStart, report);
     ctx.bus.on("status", update);
-    ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); request++; if (!root.hidden) load(); });
+    ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); explicitCollection = false; request++; if (!root.hidden) load(); });
     ctx.bus.on("files-changed", () => { if (!root.hidden && !busy) load(); });
   },
-  show() { load(); },
+  show(params = []) {
+    pendingOutcome = params.length >= 1 ? params[0] : "";
+    pendingCollection = params.length >= 2 ? params[1] : "";
+    if (!pendingOutcome && !pendingCollection) initialCollectionLoad = true;
+    load();
+  },
   hide() {},
 };

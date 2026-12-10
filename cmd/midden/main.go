@@ -20,6 +20,13 @@ import (
 var version = core.Version
 
 func main() {
+	if len(os.Args) > 1 {
+		arg := os.Args[1]
+		if strings.HasPrefix(arg, "-") && arg != "-h" && arg != "--help" && arg != "-v" && arg != "--version" {
+			fmt.Fprintln(os.Stderr, "flags go after the command (for example: midden ls --days 7); set MIDDEN_HOME to change Midden's state directory for all commands.")
+			os.Exit(2)
+		}
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "ls" || os.Args[1] == "list" || os.Args[1] == "show" || os.Args[1] == "find" || os.Args[1] == "doctor") {
 		if err := index.WarmPeekCache(); err != nil {
 			fmt.Fprintln(os.Stderr, "warning: derived cache unavailable:", err)
@@ -304,6 +311,9 @@ func cmdLs(args []string) error {
 	for _, warning := range inventory.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", warning)
 	}
+	for _, warning := range deduplicateCompatibilityWarnings(sessions) {
+		fmt.Fprintln(os.Stderr, "warning:", warning)
+	}
 
 	last := core.Tool("")
 	for i, s := range sessions {
@@ -354,7 +364,6 @@ func printHeader(sessions []core.Session, sc *core.Scope, hidden int) {
 }
 
 func printSession(n int, s core.Session) {
-	warnVersion(s)
 	fmt.Printf("  %s %s  %-9s %-11s %s%s\n",
 		render.Bold(fmt.Sprintf("[%d]", n)),
 		render.ToolColour(s.Tool),

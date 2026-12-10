@@ -26,6 +26,17 @@ func SetTestedVersions(tool Tool, versions [2]string) {
 	TestedVersions[tool] = versions
 }
 
+// TestedVersionRange returns the declared writer-version range for a harness.
+func TestedVersionRange(tool Tool) (low, high string, ok bool) {
+	testedVersionsMu.RLock()
+	defer testedVersionsMu.RUnlock()
+	versions, ok := TestedVersions[tool]
+	if !ok {
+		return "", "", false
+	}
+	return versions[0], versions[1], true
+}
+
 var recordedVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
 
 func versionParts(raw string) ([3]int64, string, bool) {

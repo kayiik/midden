@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/kayiik/midden/internal/adapter"
@@ -52,4 +53,75 @@ func warnVersion(s core.Session) {
 	if _, warning := s.Compatibility(); warning != "" {
 		reportErrs([]error{fmt.Errorf("%s", warning)})
 	}
+}
+
+func deduplicateCompatibilityWarnings(sessions []core.Session) []string {
+	type warningKey struct {
+		tool   core.Tool
+		status string
+		low    string
+		high   string
+	}
+	type warningGroup struct {
+		count    int
+		versions map[string]bool
+	}
+	groups := map[warningKey]*warningGroup{}
+	for _, session := range sessions {
+		status, warning := session.Compatibility()
+		if warning == "" {
+			continue
+		}
+		low, high, _ := core.TestedVersionRange(session.Tool)
+		key := warningKey{tool: session.Tool, status: status, low: low, high: high}
+		group := groups[key]
+		if group == nil {
+			group = &warningGroup{versions: map[string]bool{}}
+			groups[key] = group
+		}
+		group.count++
+		if session.Version != "" {
+			group.versions[session.Version] = true
+		}
+	}
+	keys := make([]warningKey, 0, len(groups))
+	for key := range groups {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].tool != keys[j].tool {
+			return keys[i].tool < keys[j].tool
+		}
+		if keys[i].status != keys[j].status {
+			return keys[i].status < keys[j].status
+		}
+		if keys[i].low != keys[j].low {
+			return keys[i].low < keys[j].low
+		}
+		return keys[i].high < keys[j].high
+	})
+	warnings := make([]string, 0, len(keys))
+	for _, key := range keys {
+		group := groups[key]
+		switch key.status {
+		case "untested":
+			versions := make([]string, 0, len(group.versions))
+			for version := range group.versions {
+				versions = append(versions, version)
+			}
+			sort.Strings(versions)
+			rangeText := ""
+			if key.low != "" || key.high != "" {
+				rangeText = fmt.Sprintf(" (tested %s to %s)", key.low, key.high)
+			}
+			warnings = append(warnings, fmt.Sprintf("%s: %d session(s) written by untested version(s) %s%s", key.tool, group.count, strings.Join(versions, ", "), rangeText))
+		case "unknown":
+			rangeText := "; no tested writer-version range is declared"
+			if key.low != "" || key.high != "" {
+				rangeText = fmt.Sprintf(" (tested %s to %s)", key.low, key.high)
+			}
+			warnings = append(warnings, fmt.Sprintf("%s: %d session(s) with unknown or missing writer version%s", key.tool, group.count, rangeText))
+		}
+	}
+	return warnings
 }

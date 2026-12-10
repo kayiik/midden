@@ -31,6 +31,7 @@
       <a href="#/files" data-nav="files">Files</a>
       <a href="#/assistant" data-nav="assistant">Assistant</a>
       <span class="grow" aria-hidden="true"></span>
+      <span class="nav-label" aria-hidden="true">Configure</span>
       <a href="#/usage" data-nav="usage">Usage</a>
       <a href="#/jobs" data-nav="jobs">Scheduled jobs</a>
       <a href="#/capabilities" data-nav="capabilities">Capabilities</a>
@@ -51,6 +52,7 @@
           <aside id="filesPane" class="files-pane" aria-label="Workspace files">
             <div class="pane-heading"><h2>Workspace files <span id="fileCount" class="count"></span></h2><button id="refreshFiles" class="compact" type="button" aria-label="Refresh files">Refresh</button></div>
             <p id="filesError" class="error" role="alert" hidden></p>
+            <input id="fileFilter" class="file-filter" type="search" placeholder="Filter files…" aria-label="Filter files">
             <ul id="fileList" class="file-list"><li class="quiet">Loading files...</li></ul>
           </aside>
           <div class="files-detail">

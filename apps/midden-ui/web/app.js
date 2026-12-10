@@ -26,7 +26,7 @@ const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map
   completed: new Set(), seq: 0, revision: 0, connected: false, sending: false, creating: false,
   canceling: false, interrupted: false, source: null, selectedFile: null, fileRequest: 0, filesRequest: 0, statusRequest: 0,
   workspaceId: "", scope: 0, booting: true, selectionMade: false, modelConfigured: false, modelSetupError: "", drafts: new Map(), visiblePermission: null,
-  questionInView: null, status: null, context: [], contexts: new Map(), contextOpen: false, focusComposer: false, stopped: false, fileSource: false };
+  questionInView: null, status: null, context: [], contexts: new Map(), contextOpen: false, focusComposer: false, stopped: false, fileSource: false, fileFilter: "" };
 const entry = (id = state.current) => {
   if (!state.cache.has(id)) state.cache.set(id, { messages: [], outcomes: [], activity: [], questions: [], live: null, loaded: false, loading: false, request: 0 });
   return state.cache.get(id);
@@ -200,7 +200,11 @@ async function loadStatus() {
   if (state.csrf && state.csrf !== data.csrfToken) { state.seq = 0; state.completed.clear(); }
   state.csrf = data.csrfToken;
   state.status = data;
-  $("workspace").textContent = data.workspace;
+  const workspace = String(data.workspace || "");
+  const workspaceText = /[\\/]/.test(workspace)
+    ? `…/${workspace.split(/[\\/]+/).filter(Boolean).slice(-3).join("/")}`
+    : workspace;
+  $("workspace").textContent = workspaceText;
   $("workspace").title = data.workspace;
   const coreVersion = String(data.coreVersion || "").replace(/^midden\s+/i, "");
   $("versions").textContent = `Midden ${data.uiVersion || "(version not reported)"} · powered by ${data.kernelName || "Compa"} ${data.kernelVersion || ""} · core ${coreVersion || "not reported"}`;
@@ -787,13 +791,17 @@ function connect() {
 }
 function renderFiles() {
   $("fileCount").textContent = String(state.files.length);
-  $("fileList").replaceChildren(...state.files.map(file => {
+  const filter = $("fileFilter");
+  if (filter) filter.value = state.fileFilter;
+  const query = state.fileFilter.trim().toLowerCase();
+  const shown = state.files.filter(file => !query || file.path.toLowerCase().includes(query));
+  $("fileList").replaceChildren(...shown.map(file => {
     const li = node("li"), button = node("button"); button.type = "button";
     button.setAttribute("aria-current", String(file.path === state.selectedFile));
     button.append(node("strong", "", file.path), node("small", "", `${size(file.size)} - ${file.kind || "file"}`));
     button.addEventListener("click", () => run(() => selectFile(file.path), "filesError")); li.append(button); return li;
   }));
-  if (!state.files.length) $("fileList").append(node("li", "quiet", "No workspace files yet."));
+  if (!shown.length) $("fileList").append(node("li", "quiet", query ? "No files match the filter." : "No workspace files yet."));
 }
 function clearMedia(element) {
   element.querySelectorAll("audio, video").forEach(player => { player.pause(); player.removeAttribute("src"); player.load(); });
@@ -1021,6 +1029,7 @@ $("stop").addEventListener("click", () => run(stop));
 $("activeSession").addEventListener("click", () => { if (state.active?.sessionId) run(() => choose(state.active.sessionId)); });
 $("refreshSessions").addEventListener("click", () => run(loadSessions));
 $("refreshFiles").addEventListener("click", () => run(loadFiles, "filesError"));
+$("fileFilter").addEventListener("input", () => { state.fileFilter = $("fileFilter").value; renderFiles(); });
 $("retryApp").addEventListener("click", () => { clearError("notice"); run(refresh); });
 $("dismissNotice").addEventListener("click", () => clearError("notice"));
 $("setupModel").addEventListener("click", () => ctx.navigate("#/models"));

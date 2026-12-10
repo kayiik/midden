@@ -275,41 +275,45 @@ func (c *coreArgs) when(set bool, flag string) {
 	}
 }
 func allowedSourceTool(value string) bool {
+	dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR"))
+	if coreToken("tool", value) != nil {
+		return false
+	}
 	if coreSourceTools[value] {
 		return true
 	}
-	dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR"))
-	if dir == "" || coreToken("tool", value) != nil {
-		return false
+	if dir != "" {
+		entries, err := os.ReadDir(dir)
+		if err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+					continue
+				}
+				raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+				if err != nil {
+					continue
+				}
+				var header struct {
+					Schema string `json:"schema"`
+					Tool   string `json:"tool"`
+					Driver string `json:"driver"`
+				}
+				if json.Unmarshal(raw, &header) == nil &&
+					header.Schema == "midden.harness-profile/v1" &&
+					strings.TrimSpace(header.Tool) == value {
+					return header.Driver == "jsonl-tree"
+				}
+			}
+		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var header struct {
-			Schema string `json:"schema"`
-			Tool   string `json:"tool"`
-		}
-		if json.Unmarshal(raw, &header) == nil && header.Schema == "midden.harness-profile/v1" && header.Tool == value {
-			return true
-		}
-	}
-	return false
+	return coreSourceTools[value]
 }
 
 func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
 	case !allowedSourceTool(value):
-		c.fail("tool must be copilot, claude, opencode or codex")
+		c.fail("tool must match an active configured Midden harness")
 	default:
 		c.add("--tool", value)
 	}

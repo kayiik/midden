@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,6 +57,41 @@ func (a *App) runCore(ctx context.Context, args []string) (coreOutput, error) {
 	result.Stdout, result.Stderr = stdout.String(), stderr.String()
 	result.StdoutClipped, result.StderrClipped = stdout.clipped, stderr.clipped
 	return result, err
+}
+
+// loadHarnesses caches the Core's active profile names once for the App status.
+func (a *App) loadHarnesses() {
+	a.harnesses = map[string]string{}
+	if strings.TrimSpace(a.opts.Core) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := a.runCore(ctx, []string{"harnesses", "--json"})
+	if err != nil || out.ExitCode != 0 || out.StdoutClipped || !json.Valid([]byte(out.Stdout)) {
+		return
+	}
+	var report struct {
+		Profiles []struct {
+			Tool        string `json:"tool"`
+			DisplayName string `json:"display_name"`
+			Driver      string `json:"driver"`
+		} `json:"profiles"`
+	}
+	if json.Unmarshal([]byte(out.Stdout), &report) != nil {
+		return
+	}
+	for _, profile := range report.Profiles {
+		tool := strings.TrimSpace(profile.Tool)
+		if tool == "" || (!coreSourceTools[tool] && profile.Driver != "jsonl-tree") {
+			continue
+		}
+		name := strings.TrimSpace(profile.DisplayName)
+		if name == "" {
+			name = tool
+		}
+		a.harnesses[tool] = name
+	}
 }
 
 // coreEnv is the person's environment, so Core keeps the one state it has at

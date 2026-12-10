@@ -7,6 +7,30 @@ from test_frontend import BrowserCase
 
 
 class SearchTests(BrowserCase):
+    def test_session_titles_are_real_links_without_row_tab_stops(self):
+        session = dict(id="fixture", tool="claude", dir="/synthetic/work", title="Synthetic title",
+                       created="2026-10-01T00:00:00Z", updated="2026-10-02T00:00:00Z", turns=3, bytes=400)
+        self.host.routes["GET", "/api/core/sessions"] = lambda *_: dict(
+            sessions=[session], total=1, matched=1, excluded_noise=0, offset=0,
+            stores_read=["claude"], warnings=[], partial=False)
+        self.open("#/sessions")
+        link = self.page.get_by_role("link", name="Synthetic title", exact=True)
+        expect(link).to_have_attribute("href", "#/sessions/claude/fixture")
+        row = self.page.locator("table.sessions tbody tr")
+        self.assertEqual(row.evaluate("node => node.getAttribute('tabindex')"), None)
+
+    def test_dynamic_harness_options_preserve_the_selected_tool(self):
+        self.host.harnesses["gemini"] = "Gemini CLI"
+        self.host.routes["GET", "/api/core/sessions"] = lambda *_: dict(
+            sessions=[], total=0, matched=0, excluded_noise=0, offset=0,
+            stores_read=["gemini", "opencode"], warnings=[], partial=False)
+        self.open("#/sessions")
+        tool = self.page.get_by_label("Tool", exact=True)
+        tool.select_option("gemini")
+        expect(tool).to_have_value("gemini")
+        expect(tool.locator('option[value="gemini"]')).to_have_text("Gemini CLI")
+        expect(tool.locator('option[value="opencode"]')).to_have_text("OpenCode")
+
     def test_find_uses_the_selected_source_scope_and_reports_omitted_hits(self):
         self.host.routes["GET", "/api/core/find"] = lambda *_: dict(hits=[], scanned=2, skipped=0, omitted=4, matched=4, truncated=False)
         self.open("#/sessions")

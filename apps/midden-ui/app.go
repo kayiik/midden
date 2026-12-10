@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -104,6 +105,7 @@ type App struct {
 	csrf, key   string
 	mu          sync.Mutex
 	modelMu     sync.Mutex // serializes model configuration changes; never held with mu across I/O
+	harnesses   map[string]string
 	sessions    map[string]*Session
 	active      *activeTurn
 	permissions map[string]*permission
@@ -156,7 +158,7 @@ func NewApp(opts Options) (*App, error) {
 	}
 	app := &App{opts: opts, paths: paths, notice: notice, csrf: randomID(), key: randomID(), sessions: map[string]*Session{},
 		permissions: map[string]*permission{}, questions: map[string]*pendingQuestion{}, watchers: map[chan Event]bool{},
-		skills: listSkills(opts.Skills)}
+		skills: listSkills(opts.Skills), harnesses: map[string]string{}}
 	raw, err := readBounded(filepath.Join(paths.App, "sessions.json"), 8<<20)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -188,6 +190,7 @@ func NewApp(opts Options) (*App, error) {
 			return nil, fmt.Errorf("save interrupted turn outcomes: %w", err)
 		}
 	}
+	app.loadHarnesses()
 	return app, nil
 }
 
@@ -210,8 +213,59 @@ func (a *App) kernelSetup(self string) kernelSetup {
 			}
 		}
 	}
+	if dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR")); dir != "" {
+		env["MIDDEN_HARNESS_DIR"] = dir
+		for key, value := range customHarnessEnvironment(dir) {
+			env[key] = value
+		}
+	}
 	return kernelSetup{Executable: a.opts.Kernel, Core: a.opts.Core, CoreEnv: env, Home: a.paths.Kernel, Workspace: a.paths.Workspace, Skills: a.opts.Skills,
 		Tools: a.opts.Tools, Install: a.opts.Install, Hook: []string{self, "kernel-hook"}, Log: filepath.Join(a.paths.App, "kernel.log")}
+}
+
+var customHarnessEnvName = regexp.MustCompile(`^MIDDEN_[A-Z0-9_]+$`)
+var customHarnessSourceEnvName = regexp.MustCompile(`^MIDDEN_(?:[A-Z0-9]+_)*(?:ROOT|DIR|DB|FILE|PATH)$`)
+var credentialHarnessEnvName = regexp.MustCompile(`(?i)(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORDS?|CREDENTIALS?|AUTH|COOKIE|BEARER)(?:_|$)`)
+
+func customHarnessEnvironment(dir string) map[string]string {
+	env := map[string]string{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return env
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var profile struct {
+			Schema    string `json:"schema"`
+			Tool      string `json:"tool"`
+			Driver    string `json:"driver"`
+			Discovery struct {
+				EnvVar string `json:"env_var"`
+			} `json:"discovery"`
+		}
+		if json.Unmarshal(raw, &profile) != nil ||
+			profile.Schema != "midden.harness-profile/v1" ||
+			strings.TrimSpace(profile.Tool) == "" ||
+			(!coreSourceTools[strings.TrimSpace(profile.Tool)] && profile.Driver != "jsonl-tree") {
+			continue
+		}
+		name := strings.TrimSpace(profile.Discovery.EnvVar)
+		if name == "" || name == "MIDDEN_HOME" || name == "MIDDEN_HARNESS_DIR" ||
+			!customHarnessEnvName.MatchString(name) || !customHarnessSourceEnvName.MatchString(name) ||
+			credentialHarnessEnvName.MatchString(name) {
+			continue
+		}
+		if value := os.Getenv(name); value != "" {
+			env[name] = value
+		}
+	}
+	return env
 }
 
 func (a *App) Close() {
@@ -257,7 +311,7 @@ func (a *App) Status() map[string]any {
 	identity := sha256.Sum256([]byte(a.paths.Files))
 	return map[string]any{"workspace": a.paths.Files, "workspaceId": hex.EncodeToString(identity[:]), "uiVersion": version,
 		"coreVersion": a.opts.CoreVersion, "kernelName": "Compa", "kernelVersion": kernelVersion, "kernel": kernel,
-		"skills": a.skills, "model": model, "activeTurn": active, "csrfToken": a.csrf, "notice": strings.Join(notices, " ")}
+		"skills": a.skills, "harnesses": a.harnesses, "model": model, "activeTurn": active, "csrfToken": a.csrf, "notice": strings.Join(notices, " ")}
 }
 func (a *App) NewSession(title string) (Session, error) {
 	a.mu.Lock()

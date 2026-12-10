@@ -1,7 +1,7 @@
 import { el, button, chip, emptyState, errorBox, loading, dialog, field } from "/js/components.js";
 
 let root, ctx;
-const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionLoading: false, extensionTyped: null, flows: new Map(), route: null };
+const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionLoading: false, extensionTyped: null, flows: new Map(), route: null, providerQuery: "", providerFilter: "all" };
 const FREE_STATUS = { answers_text: ["Answers text", "ok"], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
 const SOURCE = { free: "free", key: "API key", local: "local", extension: "extension" };
 // Messages from Midden never get to show back a secret the person just typed.
@@ -138,11 +138,16 @@ function connectDialog(entry) {
     // Closing restores focus natively when the Connect button still exists.
     // Only hand focus back when the card was re-rendered, and never take it
     // from a control the person has already moved to.
-    requestAnimationFrame(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active && active !== document.body) return;
-      [...root.querySelectorAll("[data-connect-provider]")].find(control => control.dataset.connectProvider === entry.id)?.focus({ preventScroll: true });
-    });
+      if (active && active !== document.body &&
+          (!active.dataset?.connectProvider || active.dataset.connectProvider !== entry.id)) {
+        if (active.matches("input, textarea, select, button, a")) return;
+      }
+      [...root.querySelectorAll("[data-connect-provider]")]
+        .find(control => control.dataset.connectProvider === entry.id)
+        ?.focus({ preventScroll: true });
+    }));
   } });
   modal.body.append(field(entry.requiresBaseUrl ? "Address" : "Address (optional)", endpoint),
     field(entry.requiresApiKey ? "API key" : "API key (optional)", key, "Saved in the App's data folder (kernel/auth.json) and never shown again."),
@@ -167,14 +172,64 @@ function connectDialog(entry) {
 }
 
 function keySection(state) {
-  const entries = state.roster.filter(entry => !entry.keyless);
+  const priority = new Map([
+    ["anthropic", 0], ["openai", 1], ["gemini", 2], ["azure_openai", 3],
+    ["ollama", 4], ["lmstudio", 5], ["localai", 6], ["custom_openai", 7],
+    ["custom_anthropic", 8],
+  ]);
+  const entries = state.roster.filter(entry => !entry.keyless).sort((left, right) => {
+    const li = priority.get(left.id), ri = priority.get(right.id);
+    if (li !== undefined && ri !== undefined) return li - ri;
+    if (li !== undefined) return -1;
+    if (ri !== undefined) return 1;
+    return String(left.label || left.id).localeCompare(String(right.label || right.id));
+  });
+  const loopback = entry => {
+    try {
+      const url = new URL(entry.defaultEndpoint || "");
+      return ["localhost", "[::1]", "::1"].includes(url.hostname) ||
+        /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+    } catch {
+      return /^(?:https?:\/\/)?(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)(?:[:/?]|$)/i.test(entry.defaultEndpoint || "");
+    }
+  };
+  const cards = [];
+  for (const entry of entries) {
+    const connected = state.instances.some(instance => instance.providerKind === entry.id);
+    const connect = button("Connect", { small: true, onClick: () => connectDialog(entry) });
+    connect.dataset.connectProvider = entry.id;
+    cards.push(el("div", { class: "card prov-card", dataset: { provider: entry.id } },
+      el("span", { class: "provider-label", text: entry.label }),
+      connected ? chip("connected", "ok") : null, connect));
+  }
+  const search = el("input", { attrs: { type: "search", "aria-label": "Filter providers", placeholder: "Filter providers…" } });
+  search.value = view.providerQuery;
+  const filters = el("div", { class: "provider-filters" });
+  const applyFilter = () => {
+    const query = view.providerQuery.toLowerCase();
+    cards.forEach((card, index) => {
+      const entry = entries[index];
+      const matchesQuery = !query || `${entry.label || ""} ${entry.id || ""}`.toLowerCase().includes(query);
+      const matchesFilter = view.providerFilter === "all" ||
+        (view.providerFilter === "local" && loopback(entry)) ||
+        (view.providerFilter === "custom" && !!entry.requiresBaseUrl);
+      card.hidden = !(matchesQuery && matchesFilter);
+    });
+  };
+  search.addEventListener("input", () => { view.providerQuery = search.value; applyFilter(); });
+  for (const [value, label] of [["all", "All"], ["local", "Local"], ["custom", "Custom"]]) {
+    const chipButton = el("button", { class: "provider-filter", text: label, attrs: { type: "button", "aria-pressed": String(view.providerFilter === value) } });
+    chipButton.addEventListener("click", () => {
+      view.providerFilter = value;
+      for (const control of filters.querySelectorAll("button")) control.setAttribute("aria-pressed", String(control === chipButton));
+      applyFilter();
+    });
+    filters.append(chipButton);
+  }
+  applyFilter();
   return el("section", { class: "section" }, el("h2", { text: "With an API key or address" }),
-    el("div", { class: "prov" }, ...entries.map(entry => {
-      const connected = state.instances.some(instance => instance.providerKind === entry.id);
-      const connect = button("Connect", { small: true, onClick: () => connectDialog(entry) }); connect.dataset.connectProvider = entry.id;
-      return el("div", { class: "card prov-card" }, el("span", { text: entry.label }),
-        connected ? chip("connected", "ok") : null, connect);
-    })), status("keys"));
+    el("div", { class: "provider-controls" }, el("label", { class: "field grow" }, el("span", { text: "Search providers" }), search), filters),
+    el("div", { class: "prov" }, ...cards), status("keys"));
 }
 
 function extensionSection(state) {

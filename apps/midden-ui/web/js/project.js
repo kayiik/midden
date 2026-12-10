@@ -20,7 +20,8 @@ async function load() {
     if (!data.collections.length) collections.append(el("p", { class: "quiet", text: "No collection declares a source in this snapshot. Save selected evidence in Sources." }));
     else collections.append(el("ul", { class: "plain-list" }, ...data.collections.map(path => el("li", {}, el("a", { text: path, attrs: { href: `#/sources/${encodeURIComponent(path)}` } })))));
     const outputs = el("section", { class: "studio-section" }, el("h2", { text: "Deliverables, digests and lessons" }));
-    if (!data.outputs.length) outputs.append(el("p", { class: "quiet", text: "No deliverables manifest links saved outputs to these sources. Other workspace files are available in Files." }));
+    if (!data.outputs.length) outputs.append(el("p", { class: "quiet" }, "No deliverables manifest links saved outputs to these sources. ",
+      el("a", { text: "Open Files", attrs: { href: "#/files" } })));
     else outputs.append(el("ul", { class: "plain-list" }, ...data.outputs.map(output => el("li", {},
       el("a", { text: output.path, attrs: { href: `#/files/${encodeURIComponent(output.path)}` } }), el("span", { class: "quiet", text: ` · ${output.kind || "output"} · ${output.sources}` }),
       output.receipt ? el("a", { class: "source-link", text: "Inspect receipt", attrs: { href: `#/files/${encodeURIComponent(output.receipt)}` } }) : el("span", { class: "quiet", text: " · receipt not recorded" })))));

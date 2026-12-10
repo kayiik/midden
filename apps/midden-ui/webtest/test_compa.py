@@ -11,6 +11,39 @@ from test_frontend import COMPA_VERSION, BrowserCase
 
 
 class CompaTests(BrowserCase):
+    def test_provider_priority_search_and_filters_never_invent_providers(self):
+        def provider(provider_id, label, endpoint="https://provider.invalid/v1", base_url=False):
+            return dict(id=provider_id, label=label, defaultEndpoint=endpoint,
+                        requiresApiKey=True, requiresBaseUrl=base_url, keyless=False)
+
+        self.host.roster = [
+            provider("custom_anthropic", "Custom Anthropic", base_url=True),
+            provider("ollama", "Ollama", "http://127.0.0.1:11434"),
+            provider("loopback-two", "Loopback Two", "http://127.0.0.2:11434"),
+            provider("openai", "OpenAI"),
+            provider("anthropic", "Anthropic"),
+            provider("custom_openai", "Custom OpenAI", "https://custom.invalid/v1", True),
+        ]
+        self.open("#/models")
+        cards = self.page.locator(".prov-card")
+        expect(cards).to_have_count(6)
+
+        labels = cards.evaluate_all("(nodes) => nodes.map(node => node.querySelector('.provider-label').textContent)")
+        self.assertEqual(labels, ["Anthropic", "OpenAI", "Ollama", "Custom OpenAI", "Custom Anthropic", "Loopback Two"])
+
+        search = self.page.get_by_label("Filter providers", exact=True)
+        search.fill("Oll")
+        expect(cards.filter(has_text="Ollama")).to_be_visible()
+        expect(cards.locator('[data-provider="anthropic"]')).to_be_hidden()
+
+        search.fill("")
+        self.page.get_by_role("button", name="Custom", exact=True).click()
+        expect(cards.filter(has_text="Custom OpenAI")).to_be_visible()
+        expect(cards.filter(has_text="Custom Anthropic")).to_be_visible()
+        expect(cards.filter(has_text="Ollama")).to_be_hidden()
+        self.page.get_by_role("button", name="Local", exact=True).click()
+        expect(self.page.locator('.prov-card[data-provider="loopback-two"]')).to_be_visible()
+        expect(self.page.locator('.prov-card[data-provider="ollama"]')).to_be_visible()
     def connections(self):
         return [call[2] for call in self.host.calls if call[:2] == ("POST", "/api/models/instances")]
 
