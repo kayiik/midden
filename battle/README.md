@@ -8,6 +8,16 @@ A self-contained, removable local CLI (`battle/run.py`) that runs **real-browser
 - Zero Go core edits required; removable by deleting `battle/` and its two `.gitignore` lines.
 - Always run with `python -B` so no `__pycache__` bytecode enters the checkout.
 
+## Scenarios (`python -B battle/run.py --list`)
+- **`s1_cli_and_five_harness_discovery`** — Full CLI (`ls`, `find`, `scan --assay`, `usage`, `harnesses`, `mcp-config`), cold-start Create, all 5 harnesses (Claude, Copilot SQLite, OpenCode SQLite, Codex + automated noise toggle, custom Gemini), cross-harness search & Models discovery.
+- **`s2_evidence_sources_and_all_bundles`** — Deep Evidence (`± context`, search, embedded PNG assets, collect with assets), Sources (`Read`, `Search`, `Export`, `Merge`, `More outcomes` persistence) & all 5 offline Studio bundles (`replay`, `context-pack`, `skill-bundle`, `flow-bundle`, `corpus`).
+- **`s3_files_media_revisions_and_quotes`** — Files instant filter, Markdown + `Show source` + `Expand preview`, sandboxed HTML deck preview, PNG + WAV players, Revisions snapshot/receipt/`share-safe`/side-by-side diff, and Quote Checker positive/negative verification.
+- **`s4_usage_project_capabilities_jobs`** — Multi-week Usage (`$0` vs unknown cost vs Copilot AIU), Project (`midden.deliverables/v1` + empty filter link), Capabilities, and Scheduled jobs full CRUD with live `compa-kernel`.
+- **`s5_models_assistant_mcp_and_turns`** — Real `compa-kernel` + real `midden-core` MCP + loopback OpenAI tool-calling LLM: connect provider, non-clipped `"connected"` badge, `Test tool calling`, Create → Assistant `Preview what's sent`, live MCP tool call, interactive Question & Permission cards, Markdown reply, reload persistence, `Stop`, and `Delete conversation`.
+- **`s6_scale_security_mcp_and_proxy`** — 70+ session pagination stress, missing-workspace `doctor`, real `midden mcp` stdio client, `midden-proxy` context-pack injection & sanitized telemetry, protected store refusal, non-overwrite, credential redaction, and SHA-256 read-only verification across all 5 stores.
+- **`s7_live_real_model_and_skills`** *(opt-in via `targets.live_model`)* — Real external/local LLM connection.
+- **`s8_dogfood_real_stores`** *(opt-in via `targets.dogfood`)* — Read-only personal stores (privacy-guarded).
+
 ## Quick Start
 
 ```bash
@@ -18,7 +28,7 @@ python -B battle/run.py --list
 python -B battle/run.py
 
 # Run a single scenario with visible Chromium
-python -B battle/run.py --only s1_first_run_and_discovery --headed
+python -B battle/run.py --only s5_models_assistant_mcp_and_turns --headed
 
 # Run independent scenarios in parallel (disjoint resource_keys)
 python -B battle/run.py --jobs 2

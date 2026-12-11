@@ -75,12 +75,17 @@ func (a *App) coreSkillBundle(w http.ResponseWriter, r *http.Request, _ string) 
 		return coreRequest{}, err
 	}
 	skill := strings.TrimSpace(input.Skill)
-	if skill != "" && a.opts.Skills != "" && !strings.HasPrefix(skill, "midden-") {
+	if skill != "" && a.opts.Skills != "" {
 		direct := filepath.Join(a.opts.Skills, skill, "SKILL.md")
-		prefixed := filepath.Join(a.opts.Skills, "midden-"+skill, "SKILL.md")
 		if _, err := os.Stat(direct); os.IsNotExist(err) {
-			if _, err2 := os.Stat(prefixed); err2 == nil {
-				skill = "midden-" + skill
+			var alt string
+			if strings.HasPrefix(skill, "midden-") {
+				alt = strings.TrimPrefix(skill, "midden-")
+			} else {
+				alt = "midden-" + skill
+			}
+			if _, err2 := os.Stat(filepath.Join(a.opts.Skills, alt, "SKILL.md")); err2 == nil {
+				skill = alt
 			}
 		}
 	}

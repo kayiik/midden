@@ -11,7 +11,7 @@ KEY_PARAM_RE = re.compile(r"([?&]key=)[^&\s\"']+", re.IGNORECASE)
 
 
 SENSITIVE_KEY_RE = re.compile(
-    r"(?:secret|token|api[_-]?key|password|credential|authorization|cookie|launchkey)",
+    r"(?:secret|api[_-]?key|password|credential|authorization|cookie|launchkey|csrftoken|(?:access|refresh|auth|session|bearer|web)[_-]?token|^token$)",
     re.IGNORECASE,
 )
 

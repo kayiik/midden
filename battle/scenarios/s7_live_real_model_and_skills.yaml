@@ -1,5 +1,5 @@
-id: s4_live_assistant_and_skills
-title: Opt-in live model connection, tool-calling check & skill-driven assistant workflow
+id: s7_live_real_model_and_skills
+title: Opt-in real external/local model connection and live content generation
 requires_slot: live_model
 resource_key: live_model
 store_mode: synthetic

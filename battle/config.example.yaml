@@ -59,7 +59,7 @@ judge:
   command: copilot
   model: ""                        # empty = use Copilot CLI's configured default model
   reasoning_effort: high
-  timeout_seconds: 300
+  timeout_seconds: 480
   # Privacy guard: refuses to upload screenshots/transcripts when real_sessions_used=true
   # unless explicitly opted in here.
   allow_real_sessions: false

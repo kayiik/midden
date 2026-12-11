@@ -1,0 +1,28 @@
+id: s3_files_media_revisions_and_quotes
+title: Files filter, Markdown/HTML-sandbox/PNG/WAV previews, Revision diff/receipts/share-safe & Quote picker
+resource_key: s3_synthetic
+store_mode: synthetic
+steps:
+  - id: open_app
+    verb: open_app
+
+  - id: open_claude_session
+    verb: filter_sessions
+    select_tool: "claude"
+    open_session_containing: "Fix the CSV importer rollback"
+
+  - id: collect_evidence_for_files_and_quotes
+    verb: collect_evidence
+    records: 2
+    out: "sources/importer-battle"
+
+  - id: seed_rich_workspace_artifacts
+    verb: seed_workspace_artifacts
+    collection: "sources/importer-battle"
+
+  - id: exercise_files_previews_revisions_diff_and_quote
+    verb: exercise_files_deep
+    collection: "sources/importer-battle"
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

@@ -41,10 +41,15 @@ export function revisionPanel(root, ctx) {
       };
       const snapshot = button("Save revision snapshot", { onClick: () => act(snapshot, async ticket => {
         const result = await ctx.api("/api/studio/snapshot", "POST", { path: selected, sources: sources.value });
-        if (!current(ticket)) return;
+        if (path !== selected) return;
         state.saved = result;
-        message.replaceChildren(el("p", { attrs: { role: "status" }, text: `Saved ${result.snapshot}${result.receipt ? ` with ${result.receipt}` : "; no source receipt was requested"}.` }));
-        await ctx.refreshFiles();
+        if (result.receipt) state.receipt = result.receipt;
+        if (current(ticket)) {
+          message.replaceChildren(el("p", { attrs: { role: "status" }, text: `Saved ${result.snapshot}${result.receipt ? ` with ${result.receipt}` : "; no source receipt was requested"}.` }));
+          await ctx.refreshFiles();
+        } else {
+          draw();
+        }
       }) });
       const verify = button("Verify receipt", { onClick: () => act(verify, async ticket => {
         const checked = receipt.value.trim();

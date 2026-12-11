@@ -1,4 +1,4 @@
-import { el, button, field, loading, errorBox, emptyState, toolNames } from "/js/components.js";
+import { el, button, field, loading, errorBox, emptyState, toolLabel } from "/js/components.js";
 
 let root, ctx, repo, result, refresh, request = 0;
 
@@ -15,7 +15,7 @@ async function load() {
     if (!data.sessions.sessions.length) sessions.append(emptyState("No sessions in this repository scope", "Try another repository name or inspect Sessions directly."));
     else sessions.append(el("ul", { class: "plain-list" }, ...data.sessions.sessions.map(session => el("li", {},
       el("a", { text: session.title || session.id, attrs: { href: `#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}` } }),
-      el("span", { class: "quiet", text: ` · ${toolNames[session.tool] || session.tool} · ${session.repo || session.dir || "workspace not recorded"}` })))));
+      el("span", { class: "quiet", text: ` · ${toolLabel(session.tool, ctx)} · ${session.repo || session.dir || "workspace not recorded"}` })))));
     const collections = el("section", { class: "studio-section" }, el("h2", { text: "Source collections" }));
     if (!data.collections.length) collections.append(el("p", { class: "quiet", text: "No collection declares a source in this snapshot. Save selected evidence in Sources." }));
     else collections.append(el("ul", { class: "plain-list" }, ...data.collections.map(path => el("li", {}, el("a", { text: path, attrs: { href: `#/sources/${encodeURIComponent(path)}` } })))));

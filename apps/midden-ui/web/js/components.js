@@ -3,6 +3,10 @@
 export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode", codex: "Codex CLI" };
 const toolShort = { copilot: "CP", claude: "CC", opencode: "OC", codex: "CX" };
 
+export function toolLabel(tool, ctx) {
+  return ctx?.status?.()?.harnesses?.[tool] || toolNames[tool] || tool;
+}
+
 export function el(tag, options = {}, ...children) {
   const element = document.createElement(tag);
   if (options.class) element.className = options.class;
@@ -27,9 +31,10 @@ export function button(label, { primary = false, small = false, link = false, on
   return element;
 }
 
-export function toolBadge(tool) {
+export function toolBadge(tool, label = "") {
   const short = toolShort[tool] || String(tool || "").slice(0, 2).toUpperCase() || "?";
-  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: short, attrs: { title: toolNames[tool] || tool, "aria-label": toolNames[tool] || tool } });
+  const text = label || toolNames[tool] || tool;
+  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: short, attrs: { title: text, "aria-label": text } });
 }
 
 export function chip(text, kind = "") {
