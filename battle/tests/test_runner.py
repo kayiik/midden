@@ -31,18 +31,26 @@ class BattleRunnerTests(unittest.TestCase):
     def test_all_tracked_scenarios_parse_cleanly(self):
         scenarios = load_scenarios(BATTLE_DIR / "scenarios")
         ids = [s["id"] for s in scenarios]
-        self.assertIn("s1_first_run_and_discovery", ids)
-        self.assertIn("s2_offline_evidence_to_artifacts", ids)
-        self.assertIn("s3_boundaries_privacy_and_proxy", ids)
-        self.assertIn("s4_live_assistant_and_skills", ids)
-        self.assertIn("s5_dogfood_or_bundle_host", ids)
+        for expected in (
+            "s1_cli_and_five_harness_discovery",
+            "s2_evidence_sources_and_all_bundles",
+            "s3_files_media_revisions_and_quotes",
+            "s4_usage_project_capabilities_jobs",
+            "s5_models_assistant_mcp_and_turns",
+            "s6_scale_security_mcp_and_proxy",
+            "s7_live_real_model_and_skills",
+            "s8_dogfood_real_stores",
+        ):
+            self.assertIn(expected, ids)
 
     def test_synthetic_stores_and_integrity_hash_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "stores"
             meta = create_synthetic_stores(root, include_security_profiles=True)
             before = snapshot_store_hashes(root)
-            self.assertGreaterEqual(len(before), 6)
+            self.assertGreaterEqual(len(before), 9)
+            self.assertTrue((meta["roots"]["copilot"] / "session-store.db").is_file())
+            self.assertTrue(meta["roots"]["opencode"].is_file())
             self.assertTrue((meta["roots"]["harnesses"] / "gemini.json").is_file())
             self.assertTrue((meta["roots"]["harnesses"] / "sqlite-custom.json").is_file())
             # Tamper with one file and verify hash catches it.
@@ -59,11 +67,13 @@ class BattleRunnerTests(unittest.TestCase):
             {
                 "csrfToken": "secret-csrf",
                 "MIDDEN_KERNEL_RELAY_SECRET": "relay-secret-value",
+                "pack_tokens": 17,
                 "nested": {"apiKey": "k", "ok": "yes"},
             }
         )
         self.assertEqual(obj["csrfToken"], "[redacted]")
         self.assertEqual(obj["MIDDEN_KERNEL_RELAY_SECRET"], "[redacted]")
+        self.assertEqual(obj["pack_tokens"], 17)
         self.assertEqual(obj["nested"]["apiKey"], "[redacted]")
         self.assertEqual(obj["nested"]["ok"], "yes")
 

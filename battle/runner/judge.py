@@ -41,21 +41,25 @@ def extract_judge_json(text: str) -> dict | None:
 
 def build_judge_prompt(run_dir: Path, rubric_path: Path) -> str:
     return (
-        "You are an independent, fresh-context UX & product quality judge reviewing a Midden battle-test run.\n"
+        "You are an independent, brutally honest Staff Product Designer & Principal Engineer acting as a fresh-context UX/product judge for a full Midden end-to-end battle-test run.\n"
         f"Evidence directory: {run_dir}\n"
         f"Scoring rubric: {rubric_path}\n\n"
         "Instructions:\n"
         f"1. Read `{rubric_path}` and `{run_dir / 'run_summary.json'}` using your read-only tools.\n"
-        "2. Inspect every scenario's `result.json`, key snapshots/logs, and VISUALLY INSPECT every PNG screenshot under `screenshots/` using the `view` tool.\n"
+        "2. Inspect every scenario's `result.json`, key snapshots/logs, and VISUALLY INSPECT every PNG screenshot under `*/screenshots/` using the `view` tool.\n"
         "3. Score every dimension defined in `rubric.yaml` from 1 to 5 with concrete citations (exact screenshot filenames, snapshot paths, or log lines).\n"
-        "4. Explicitly distinguish suspected PRODUCT findings vs. HARNESS/selector/rubric issues.\n"
-        "5. Never fabricate observations or claim visual perfection without viewing the screenshots. Remember this automated judge assists—never replaces—a human release review.\n"
-        "6. Output TWO parts in your response:\n"
-        "   Part A: A concise, crisp Markdown review (overall verdict, score table, concrete findings with citations, and a 5-minute human eyeball checklist).\n"
+        "4. Hunt specifically for **little UX/copy/visual/workflow frictions** that prevent Midden from feeling like a $10/month daily-driver product.\n"
+        "5. Explicitly distinguish suspected PRODUCT findings vs. HARNESS/fixture/config issues.\n"
+        "6. Provide: (a) a candid '$10/Month Verdict', (b) ranked Feature & UX Recommendations, and (c) concrete 'Other High-Value Things to Create with Midden' grounded in Midden's multi-harness session data.\n"
+        "7. Never fabricate observations or claim perfection without viewing the screenshots. Note that this automated judge assists—never replaces—human release sign-off.\n"
+        "8. Output TWO parts in your response:\n"
+        "   Part A: A sharp, scannable Markdown report covering: Verdict & Score Table, Little Frictions & Concrete Findings (with citations), $10/Month Gap & Top Feature Recommendations, Other Things Users Could Create with Midden, and a 5-Minute Human Eyeball Checklist.\n"
         "   Part B: At the very end, a single fenced ```json block with this exact shape:\n"
-        '   {"verdict": "PASS|WARN|FAIL", "overall_score": 4.5, "dimensions": [{"id": "...", "score": 5, "summary": "...", "citations": ["..."]}], '
+        '   {"verdict": "PASS|WARN|FAIL", "overall_score": 4.2, "worth_10_usd_today": false, "dimensions": [{"id": "...", "score": 4, "summary": "...", "citations": ["..."]}], '
         '"product_findings": [{"severity": "high|medium|low", "title": "...", "citation": "...", "detail": "..."}], '
         '"harness_findings": [{"severity": "high|medium|low", "title": "...", "citation": "...", "detail": "..."}], '
+        '"feature_recommendations": [{"priority": "P0|P1|P2", "title": "...", "why": "..."}], '
+        '"new_creation_ideas": [{"title": "...", "why": "..."}], '
         '"human_eyeball_checklist": ["..."]}\n'
     )
 

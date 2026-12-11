@@ -16,6 +16,7 @@ from . import HarnessFailure
 from .config import BinarySet
 from .evidence import EvidencePack, scrub_text
 from .fixtures import create_synthetic_stores, snapshot_store_hashes
+from .mock_llm import MockLLMServer
 
 sys.dont_write_bytecode = True
 
@@ -110,6 +111,9 @@ class ScenarioRuntime:
         store_mode: str = "synthetic",
         dogfood_cfg: dict | None = None,
         include_security_profiles: bool = False,
+        scale_sessions: int = 0,
+        include_missing_workspace: bool = False,
+        require_write_approval: bool = False,
         start_app: bool = True,
     ):
         self.scenario_id = scenario_id
@@ -119,6 +123,9 @@ class ScenarioRuntime:
         self.store_mode = store_mode
         self.dogfood_cfg = dogfood_cfg or {}
         self.include_security_profiles = include_security_profiles
+        self.scale_sessions = scale_sessions
+        self.include_missing_workspace = include_missing_workspace
+        self.require_write_approval = require_write_approval
         self.start_app = start_app
 
         self.data_dir = scenario_dir / "data"
@@ -138,6 +145,7 @@ class ScenarioRuntime:
         self.base_url: str = ""
         self.proxy_procs: list[tuple[str, subprocess.Popen]] = []
         self.upstreams: list[SyntheticUpstream] = []
+        self.mock_llm: MockLLMServer | None = None
 
     def setup(self):
         base_env = dict(os.environ)
@@ -180,14 +188,32 @@ class ScenarioRuntime:
             self.store_meta = {"mode": "dogfood", "env": {k: base_env[k] for k in mapping.values()}}
         else:
             self.store_meta = create_synthetic_stores(
-                self.stores_dir, include_security_profiles=self.include_security_profiles
+                self.stores_dir,
+                include_security_profiles=self.include_security_profiles,
+                scale_sessions=self.scale_sessions,
+                include_missing_workspace=self.include_missing_workspace,
             )
             base_env.update(self.store_meta["env"])
             self.before_hashes = snapshot_store_hashes(self.stores_dir)
 
+        if self.require_write_approval:
+            # Pre-seed an approval rule on write_file so real compa-kernel prompts the browser UI!
+            kernel_dir = self.data_dir / "kernel"
+            kernel_dir.mkdir(parents=True, exist_ok=True)
+            (kernel_dir / "config.json").write_text(
+                json.dumps({"tools": {"approval": {"rules": [{"tool": "write_file", "action": "ask"}]}}}, indent=2)
+                + "\n",
+                encoding="utf-8",
+            )
+
         self.env = base_env
         if self.start_app:
             self._start_midden_ui()
+
+    def start_mock_llm(self) -> MockLLMServer:
+        if self.mock_llm is None:
+            self.mock_llm = MockLLMServer()
+        return self.mock_llm
 
     def _start_midden_ui(self):
         log_path = self.evidence.logs_dir / "midden-ui.log"
@@ -321,6 +347,9 @@ class ScenarioRuntime:
             _terminate_process(proc, name, errors)
         for upstream in self.upstreams:
             upstream.close()
+        if self.mock_llm is not None:
+            self.evidence.write_snapshot("mock_llm_trace.json", self.mock_llm.trace)
+            self.mock_llm.close()
         _terminate_process(self.ui_proc, "midden-ui", errors)
         if self.ui_log_fh:
             try:

@@ -112,6 +112,9 @@ def execute_one_scenario(spec: dict, *, cfg: dict, binaries: BinarySet, run_dir:
         store_mode=store_mode,
         dogfood_cfg=(cfg.get("targets", {}) or {}).get("dogfood"),
         include_security_profiles=bool(spec.get("include_security_profiles", False)),
+        scale_sessions=int(spec.get("scale_sessions", 0)),
+        include_missing_workspace=bool(spec.get("include_missing_workspace", False)),
+        require_write_approval=bool(spec.get("require_write_approval", False)),
         start_app=bool(spec.get("start_app", True)),
     )
     driver = BattleDriver(cfg=cfg, runtime=runtime, evidence=evidence)
@@ -142,6 +145,18 @@ def execute_one_scenario(spec: dict, *, cfg: dict, binaries: BinarySet, run_dir:
         status = HARNESS_FAIL
         summary = f"Unhandled scenario exception: {err}"
     finally:
+        if status in (PRODUCT_FAIL, HARNESS_FAIL, EXTERNAL_FAIL) and driver.page is not None:
+            try:
+                fail_path = evidence.next_screenshot_path("failure_state", "desktop")
+                driver.page.screenshot(path=str(fail_path), full_page=True, animations="disabled", caret="hide")
+                evidence.record_screenshot(
+                    fail_path,
+                    route=driver.page.evaluate("() => location.hash || '#/'"),
+                    viewport="desktop",
+                    metrics={"failure_capture": True},
+                )
+            except Exception:
+                pass
         driver.close()
         runtime.teardown()
 

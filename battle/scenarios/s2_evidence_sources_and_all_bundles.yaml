@@ -1,0 +1,60 @@
+id: s2_evidence_sources_and_all_bundles
+title: Deep Evidence (assets, context, search), Sources (Read/Search/Export/Merge) & all 5 offline Studio bundles
+resource_key: s2_synthetic
+store_mode: synthetic
+steps:
+  - id: open_app
+    verb: open_app
+
+  - id: open_claude_session_with_embedded_asset
+    verb: filter_sessions
+    select_tool: "claude"
+    open_session_containing: "Fix the CSV importer rollback"
+
+  - id: evidence_assets_context_search_and_collect
+    verb: exercise_evidence_deep
+    out: "sources/importer-battle"
+    copy_assets: true
+
+  - id: capture_sources_primary
+    verb: capture_screen
+    name: sources_card_with_assets
+    mobile: true
+
+  - id: collect_second_collection_for_merge
+    verb: filter_sessions
+    select_tool: "copilot"
+    open_session_containing: "Review Copilot CLI rollback telemetry"
+
+  - id: collect_copilot_evidence
+    verb: collect_evidence
+    records: 2
+    out: "sources/copilot-battle"
+
+  - id: sources_read_search_export_merge_and_drawer
+    verb: exercise_sources_deep
+    collection: "sources/importer-battle"
+
+  - id: capture_sources_after_merge
+    verb: capture_screen
+    name: sources_merged_and_drawer
+    mobile: false
+
+  - id: seed_flow_intent_and_build_all_five_offline_outcomes
+    verb: exercise_all_offline_studio_outcomes
+    collection: "sources/importer-battle"
+
+  - id: capture_studio_offline_bundle
+    verb: capture_screen
+    name: studio_offline_bundles
+    mobile: true
+
+  - id: verify_disabled_model_reason_on_create
+    verb: run_studio_action
+    navigate: true
+    outcome: "article"
+    collection: "sources/importer-battle"
+    expect_disabled_reason: "Connect a model to prepare a conversation"
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

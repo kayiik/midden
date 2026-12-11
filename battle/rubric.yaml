@@ -1,66 +1,71 @@
-schema: midden.battle-rubric/v1
+schema: midden.battle-rubric/v2
 description: >
-  User-POV visual, ergonomic, and trust rubric for Midden end-to-end battle runs.
-  Automated judge scoring assists a 5-minute human eyeball review; it does not
-  replace midden.human-review/v1 for release sign-off.
+  Comprehensive "$10/month Product & UX Critic" rubric for Midden full end-to-end
+  battle runs. Evaluates visual polish, micro-frictions, feature depth, trust
+  boundaries, willingness-to-pay gaps, and concrete product/feature ideas.
+  Automated judge output assists human review and never replaces midden.human-review/v1.
 
 scale:
   min: 1
   max: 5
   anchors:
-    1: Broken, misleading, or unsafe (unusable or violates trust boundary)
-    2: High friction, visual clipping/overflow, or ambiguous state
-    3: Works with noticeable rough edges or avoidable clutter
-    4: Clear, calm, honest, minor polish opportunities only
-    5: Crisp, immediately scannable, trustworthy, zero visual or copy friction
+    1: Broken, misleading, or unsafe
+    2: High friction, visual bugs, or clunky multi-screen plumbing
+    3: Works reliably for power users, but clear UX/value gaps keep it below $10/mo
+    4: Strong, calm, trustworthy product with only targeted polish opportunities
+    5: Delightful, effortless, genuinely worth $10/month for daily agent-heavy developers
 
 dimensions:
-  - id: evidence_and_provenance_clarity
-    title: Evidence, Provenance & Warning Clarity
+  - id: first_impression_and_time_to_value
+    title: First Impression & Time-to-Value
     guidance: >
-      Can a user understand what sessions exist across harnesses, what writer
-      versions are untested (grouped cleanly, not noisy spam), how collections
-      verify integrity, and how quotes trace back to exact records without
-      opening raw logs?
+      Evaluate the cold-start landing screen, onboarding friction, clicks from
+      recorded sessions to first useful output, and whether a new developer sees
+      immediate payoff in the first 60 seconds.
 
-  - id: zero_model_and_workflow_clarity
-    title: Zero-Model vs. Model-Assisted Clarity
+  - id: evidence_provenance_and_warning_clarity
+    title: Evidence, Provenance & Multi-Harness Clarity
     guidance: >
-      Are offline workflows (Sessions, Evidence, Sources, Replay, Local Bundles,
-      Files, Quote Checker) clearly usable without a connected model? On Create,
-      is the cold-start 3-step guide clear, does sole-collection auto-select feel
-      natural, and are disabled model-assisted CTAs explained inline?
+      Evaluate Sessions across all 5 harnesses (Claude, Copilot, OpenCode, Codex,
+      custom Gemini), grouped version warnings, Evidence views (context, assets,
+      search), Sources integrity/merge/export, and Quote traceability.
 
-  - id: ui_calm_visual_craft_and_a11y
+  - id: creation_loop_and_assistant_ux
+    title: Creation Loop, Live Assistant & Side-by-Side Ergonomics
+    guidance: >
+      Evaluate Create, Sources starters, Assistant live turns (MCP tool activity,
+      Question cards, Permission cards, formatted Markdown, Stop/Cancel), and the
+      handoff between Assistant, Files previews (Markdown/HTML/PNG/WAV), and Revisions.
+
+  - id: analytics_projects_and_automation
+    title: Usage Analytics, Project View, Capabilities & Scheduled Jobs
+    guidance: >
+      Evaluate Recorded Usage ($0 vs unknown vs AIU), Project deliverables linking,
+      Capabilities transparency, and Scheduled jobs ergonomics.
+
+  - id: ui_calm_visual_craft_and_mobile
     title: UI Calm, Visual Craft, Density & Mobile Reflow
     guidance: >
-      Visually inspect every desktop (1440x900) and mobile (390x844) screenshot.
-      Check Midden's warm paper / Workspace Green / Focus Amber identity:
-      no clipped chips or badges (especially Models provider cards), no horizontal
-      overflow, readable typography (>=12px), clean Sources progressive disclosure
-      (4 visible starters + More outcomes drawer), clean Files search, and
-      comfortable mobile Assistant viewport headroom.
+      Visually inspect EVERY desktop (1440x900) and mobile (390x844) screenshot.
+      Flag micro-frictions: clipped chips/badges, awkward wrapping, blank space,
+      noisy boilerplate copy, nav bloat, mobile scroll ergonomics, or visual hierarchy gaps.
 
   - id: safety_privacy_and_boundaries
-    title: Safety, Read-Only & Privacy Boundaries
+    title: Safety, Read-Only, Proxy & Privacy Boundaries
     guidance: >
-      Did source stores stay byte-for-byte untouched? Were non-overwrite refusals,
-      protected store refusals, proxy context-pack injection, and credential
-      redaction enforced cleanly with zero leaked tokens, launch keys, or
-      credential-shaped environment variables?
+      Evaluate source-store read-only integrity across all 5 stores, protected store
+      refusals, non-overwrite guarantees, redaction, kernel config env hygiene,
+      midden-proxy context-pack injection, and MCP stdio behavior.
 
-  - id: assistant_and_model_discipline
-    title: Assistant, Models & Skill Discipline
+  - id: ten_dollar_month_value_bar
+    title: "$10/Month Product Bar & Differentiation"
     guidance: >
-      Are Models provider discovery/search/filters calm and accurate without
-      inventing providers? When live-model scenarios ran, were assistant turns,
-      questions, approvals, and deliverables concise, faithful, and well-cited?
-      (If live-model scenarios were SKIPPED_BLOCKED, evaluate only Models UX and
-      note live turns as not exercised.)
+      Be brutally honest: would an AI-native developer gladly pay $10/month for
+      this App today? Identify the exact UX/feature gaps holding it back and the
+      highest-leverage product capabilities or new creation workflows Midden should add.
 
   - id: fault_triage
     title: Product vs. Harness Fault Triage
     guidance: >
-      For any failure or rough edge observed, explicitly distinguish whether it
-      is a real Midden product defect vs. a battle-harness selector, fixture,
-      config, or rubric bug.
+      For every failure or anomaly observed, cleanly distinguish real Midden
+      product defects/frictions vs. battle-harness selector, fixture, or config bugs.

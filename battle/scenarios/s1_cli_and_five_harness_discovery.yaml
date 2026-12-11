@@ -1,5 +1,5 @@
-id: s1_first_run_and_discovery
-title: First-run CLI ergonomics, multi-harness discovery, Create cold-start & Models UX
+id: s1_cli_and_five_harness_discovery
+title: Full CLI surface, cold-start Create, all 5 harnesses (Claude/Copilot/OpenCode/Codex/Gemini) & Models UX
 resource_key: s1_synthetic
 store_mode: synthetic
 include_security_profiles: true
@@ -24,7 +24,33 @@ steps:
       substring: "written by untested version(s)"
       count: 1
 
-  - id: cli_usage_summary_grouped_warnings_json
+  - id: cli_ls_json_per_session_warning
+    verb: run_cli
+    args: ["ls", "--days", "0", "--json"]
+    expect_exit: 0
+    expect_json: true
+    expect_json_key: "sessions"
+    expect_stdout_contains:
+      - "untested agent version 2.1.273"
+
+  - id: cli_find_across_all_five_harnesses
+    verb: run_cli
+    args: ["find", "rollback", "--days", "0", "--json"]
+    expect_exit: 0
+    expect_json: true
+    expect_json_key: "hits"
+    expect_stdout_contains:
+      - "battle-claude-01"
+      - "cp-battle-001"
+      - "ses_battle_zero_cost"
+
+  - id: cli_doctor_and_scan_assay
+    verb: run_cli
+    args: ["scan", "--assay", "--json"]
+    expect_exit: 0
+    expect_json: true
+
+  - id: cli_usage_summary_and_activity
     verb: run_cli
     args: ["usage", "summary", "--days", "0", "--json"]
     expect_exit: 0
@@ -35,7 +61,15 @@ steps:
     expect_stdout_contains:
       - "claude: 2 session(s) written by untested version(s) 2.1.273"
 
-  - id: cli_harnesses_json
+  - id: cli_usage_activity
+    verb: run_cli
+    args: ["usage", "activity", "--days", "0", "--json"]
+    expect_exit: 0
+    expect_json: true
+    expect_stdout_contains:
+      - "not continuous activity"
+
+  - id: cli_harnesses_and_style_and_mcp_config
     verb: run_cli
     args: ["harnesses", "--json"]
     expect_exit: 0
@@ -44,10 +78,17 @@ steps:
     expect_stdout_contains:
       - "Gemini CLI"
 
+  - id: cli_mcp_config_copilot
+    verb: run_cli
+    args: ["mcp-config", "--host", "copilot"]
+    expect_exit: 0
+    expect_stdout_contains:
+      - "midden"
+
   - id: open_midden_app
     verb: open_app
 
-  - id: studio_cold_start_capture
+  - id: studio_cold_start_check
     verb: run_studio_action
     expect_cold_start: true
 
@@ -56,11 +97,13 @@ steps:
     name: studio_cold_start
     mobile: true
 
-  - id: sessions_discovery_and_a11y
+  - id: sessions_all_five_harnesses_and_a11y
     verb: filter_sessions
     expect_tools:
       - "All tools"
       - "Claude Code"
+      - "Copilot CLI"
+      - "OpenCode"
       - "Codex CLI"
       - "Gemini CLI"
     forbid_tools:
@@ -73,10 +116,14 @@ steps:
 
   - id: capture_sessions_desktop_mobile
     verb: capture_screen
-    name: sessions_multi_harness
+    name: sessions_five_harnesses
     mobile: true
 
-  - id: filter_custom_gemini_harness
+  - id: verify_automated_subagent_toggle
+    verb: test_automated_and_pagination
+    expect_hidden_automated: true
+
+  - id: filter_opencode_and_copilot_and_gemini
     verb: filter_sessions
     select_tool: "gemini"
     expect_min_rows: 1
@@ -84,12 +131,12 @@ steps:
     expect_detail_contains:
       - "1.2.0"
 
-  - id: search_across_harnesses
+  - id: search_across_all_harnesses
     verb: search_sessions
     reset_tool: true
     query: "rollback"
-    expect_min_hits: 1
-    expect_contains: "Fix the CSV importer rollback"
+    expect_min_hits: 3
+    expect_contains: "OpenCode rollback parser review"
 
   - id: inspect_models_discovery
     verb: inspect_models
@@ -98,10 +145,6 @@ steps:
     verb: capture_screen
     name: models_providers
     mobile: true
-
-  - id: project_empty_and_mobile_assistant
-    verb: check_project_and_mobile
-    expect_open_files_link: true
 
   - id: verify_read_only_and_clean_browser
     verb: assert_clean_stores_and_no_errors

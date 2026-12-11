@@ -1,4 +1,4 @@
-import { el, button, toolBadge, toolNames, chip, formatBytes, formatDate, relativeTime, formatCount, emptyState, errorBox, loading, copyButton, pager } from "/js/components.js";
+import { el, button, toolBadge, toolNames, toolLabel, chip, formatBytes, formatDate, relativeTime, formatCount, emptyState, errorBox, loading, copyButton, pager } from "/js/components.js";
 
 const RISK = 300 * 1048576;
 let root, ctx, bannerSlot, resultsSlot, detailSlot;
@@ -83,7 +83,7 @@ function sessionRows(sessions) {
     const size = formatBytes(session.bytes) || (session.tool === "opencode" ? "on request" : "");
     const href = `#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}`;
     const row = el("tr", { class: view.selected === keyOf(session) ? "sel" : "" },
-      el("td", {}, toolBadge(session.tool)),
+      el("td", {}, toolBadge(session.tool, toolLabel(session.tool, ctx))),
       el("td", {}, el("a", { class: "session-link", text: session.title || "Untitled session", attrs: { href } }), session.live ? el("span", { class: "live", attrs: { title: "Live", "aria-label": "live" } }) : null),
       el("td", { class: "mono", text: session.dir || "" }),
       el("td", { text: relativeTime(session.updated), attrs: { title: formatDate(session.updated) } }),
@@ -131,7 +131,7 @@ function detailPanel() {
   const session = detail.session;
   if (!session) return el("aside", { class: "stack detail" }, loading("Loading session..."));
 	  const facts = el("dl", { class: "facts" },
-    el("dt", { text: "Tool" }), el("dd", { text: toolNames[session.tool] || session.tool }, session.live ? el("span", { class: "live" }) : null, session.live ? " live" : ""),
+    el("dt", { text: "Tool" }), el("dd", { text: toolLabel(session.tool, ctx) }, session.live ? el("span", { class: "live" }) : null, session.live ? " live" : ""),
     el("dt", { text: "Writer version" }), el("dd", { text: session.version || "not recorded" }),
     el("dt", { text: "Session" }), el("dd", { class: "mono" }, session.id, " ", copyButton(session.id)),
     el("dt", { text: "Workspace" }), el("dd", { class: "mono", text: session.dir || "not recorded" }),
@@ -141,8 +141,9 @@ function detailPanel() {
   const open = button("Open evidence", { primary: true, onClick: () => openEvidence(session, open) });
   const resume = button("Copy resume command", { onClick: () => copyResume(session, resume) });
   const ask = button("Ask the assistant about this session", { link: true, onClick: () => {
-    ctx.assistant.addContext({ kind: "session", label: `${toolNames[session.tool] || session.tool}: ${session.title || session.id}`,
-      text: `${toolNames[session.tool] || session.tool} session ${session.id} (“${session.title || "untitled"}”, workspace ${session.dir || "not recorded"}). Read it with the midden tool before answering.` });
+    const label = toolLabel(session.tool, ctx);
+    ctx.assistant.addContext({ kind: "session", label: `${label}: ${session.title || session.id}`,
+      text: `${label} session ${session.id} (“${session.title || "untitled"}”, workspace ${session.dir || "not recorded"}). Read it with the midden tool before answering.` });
     ctx.assistant.open();
   } });
   const usage = detail.usage;

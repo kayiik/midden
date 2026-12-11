@@ -18,8 +18,10 @@ from .fixtures import (
     SYNTH_GITHUB_TOKEN,
     SYNTH_QUOTE_MARKDOWN,
     SYNTH_SECRET_MARKERS,
+    seed_workspace_artifacts,
 )
 from .lifecycle import ScenarioRuntime
+from .mcp_client import exercise_midden_mcp
 
 sys.dont_write_bytecode = True
 
@@ -132,7 +134,7 @@ class BattleDriver:
         return fn(self, step, self.state)
 
     def _wait_settled(self, extra_ms: int = 250):
-        self.page.wait_for_load_state("networkidle")
+        self.page.wait_for_load_state("domcontentloaded")
         self.page.evaluate(
             "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
         )
@@ -849,3 +851,503 @@ class BattleDriver:
             f"Server 5xx responses observed: {self.evidence.http_errors}",
         )
         return integrity
+
+    # --- Deep 100%-Coverage Verbs ------------------------------------------
+
+    def verb_test_automated_and_pagination(self, step: dict):
+        self.verb_open_route({"route": "#/sessions", "expect_heading": "Sessions"})
+        self.page.get_by_label("Updated", exact=True).select_option("0")
+        self._wait_settled(400)
+        res = {}
+        if step.get("expect_hidden_automated"):
+            show_btn = self.page.locator("#view-sessions").get_by_role("button", name="Show them", exact=True)
+            _assert_product(show_btn.is_visible(), "Expected 'automated session hidden — Show them' button in Sessions")
+            before_count = self.page.locator("table.sessions tbody tr").count()
+            show_btn.click()
+            self._wait_settled(400)
+            after_count = self.page.locator("table.sessions tbody tr").count()
+            _assert_product(after_count > before_count, f"Show automated did not increase rows ({before_count} -> {after_count})")
+            res["automated_revealed"] = after_count - before_count
+        if step.get("expect_pagination"):
+            next_btn = self.page.locator("#view-sessions").get_by_role("button", name="Next", exact=True)
+            _assert_product(next_btn.is_enabled(), "Expected Sessions pagination Next button enabled with 60+ sessions")
+            next_btn.click()
+            self._wait_settled(400)
+            prev_btn = self.page.locator("#view-sessions").get_by_role("button", name="Previous", exact=True)
+            _assert_product(prev_btn.is_enabled(), "Expected Sessions pagination Previous button enabled on page 2")
+            prev_btn.click()
+            self._wait_settled(400)
+            res["pagination_ok"] = True
+        return res
+
+    def verb_exercise_evidence_deep(self, step: dict):
+        open_btn = self.page.get_by_role("button", name="Open evidence", exact=True)
+        open_btn.wait_for(state="visible")
+        open_btn.click()
+        self.page.locator("#view-evidence .rec").first.wait_for(state="visible")
+        self._wait_settled(300)
+
+        # 1. List assets & verify embedded PNG asset tile renders.
+        assets_btn = self.page.locator("#view-evidence").get_by_role("button", name="List assets", exact=True)
+        assets_btn.click()
+        self.page.locator("#view-evidence .assets .tile").first.wait_for(state="visible")
+        asset_count = self.page.locator("#view-evidence .assets .tile").count()
+        _assert_product(asset_count >= 1, f"Expected >=1 embedded asset tile in Evidence, got {asset_count}")
+
+        # 2. Expand ± context on record #1 and verify neighbor row appears.
+        ctx_btn = self.page.locator("#view-evidence .rec").nth(1).get_by_role("button", name="± context", exact=True)
+        ctx_btn.click()
+        self.page.locator("#view-evidence .ctx").first.wait_for(state="visible")
+        ctx_count = self.page.locator("#view-evidence .ctx").count()
+        _assert_product(ctx_count >= 1, "± context did not reveal surrounding records")
+
+        # 3. Search inside pinned view -> verify hit -> Back to sample.
+        self.page.get_by_label("Search this view", exact=True).fill("CSV_IMPORT_MODE")
+        self.page.locator("#view-evidence").get_by_role("button", name="Search", exact=True).click()
+        self._wait_settled(400)
+        _assert_product(
+            "CSV_IMPORT_MODE" in self.page.locator("#view-evidence").inner_text(),
+            "Evidence view search did not return matching CSV_IMPORT_MODE record",
+        )
+        self.page.locator("#view-evidence").get_by_role("button", name="Back to sample", exact=True).click()
+        self.page.locator("#view-evidence .rec").first.wait_for(state="visible")
+        self._wait_settled(300)
+
+        # 4. Tick 3 records and Collect WITH assets into out folder.
+        boxes = self.page.locator("#view-evidence .rec input[type='checkbox']")
+        for i in range(min(3, boxes.count())):
+            boxes.nth(i).check()
+        self.page.get_by_role("button", name="Collect into workspace…", exact=True).click()
+        dlg = self.page.locator("dialog.app-dialog")
+        dlg.wait_for(state="visible")
+        out_folder = step.get("out", "sources/importer-battle")
+        dlg.get_by_label("New folder in the workspace", exact=True).fill(out_folder)
+        if step.get("copy_assets", True):
+            dlg.get_by_label("Copy available images and files").check()
+        dlg.get_by_role("button", name="Collect", exact=True).click()
+        self.page.wait_for_function("() => location.hash.startsWith('#/sources')")
+        self._wait_settled(500)
+        self.state["collection"] = out_folder
+        return {"collection": out_folder, "asset_tiles": asset_count, "context_rows": ctx_count}
+
+    def verb_exercise_sources_deep(self, step: dict):
+        self.verb_open_route({"route": "#/sources", "expect_heading": "Sources"})
+        primary = step.get("collection") or self.state.get("collection")
+        card = self.page.locator(f'.card.collection[data-path="{primary}"]')
+        card.wait_for(state="visible")
+        self.page.wait_for_function(
+            """(path) => {
+                const c = document.querySelector(`.card.collection[data-path="${CSS.escape(path)}"]`);
+                return c && c.textContent.includes("Integrity verified");
+            }""",
+            arg=primary,
+        )
+
+        # Inline Read
+        card.get_by_role("button", name="Read", exact=True).click()
+        card.locator(".collection-panel .rec").first.wait_for(state="visible")
+        read_rows = card.locator(".collection-panel .rec").count()
+        _assert_product(read_rows >= 1, "Sources inline Read showed 0 records")
+
+        # Inline Search
+        card.get_by_role("button", name="Search", exact=True).click()
+        card.locator('.collection-panel input[type="search"]').fill("CSV_IMPORT_MODE")
+        card.locator('.collection-panel button[type="submit"]').click()
+        card.locator(".collection-panel .rec").first.wait_for(state="visible")
+        card.locator(".collection-panel").get_by_role("button", name="Close", exact=True).click()
+        self._wait_settled(200)
+
+        # Export dialog (directory copy)
+        card.get_by_role("button", name="Export…", exact=True).click()
+        dlg = self.page.locator("dialog.app-dialog")
+        dlg.wait_for(state="visible")
+        dlg.get_by_role("button", name="Export", exact=True).click()
+        dlg.wait_for(state="detached")
+        self._wait_settled(300)
+
+        # Merge dialog (when >=2 collections exist)
+        merged_ok = False
+        merge_btn = card.get_by_role("button", name="Merge…", exact=True)
+        if merge_btn.count() > 0 and merge_btn.is_visible():
+            merge_btn.click()
+            mdlg = self.page.locator("dialog.app-dialog")
+            mdlg.wait_for(state="visible")
+            mdlg.locator('input[type="checkbox"]').first.check()
+            mdlg.get_by_role("button", name="Merge", exact=True).click()
+            mdlg.wait_for(state="detached")
+            self._wait_settled(500)
+            merged_ok = True
+
+        # Check More outcomes drawer persists across Verify redraw.
+        more = card.locator("details.more-outcomes")
+        if not more.evaluate("el => el.open"):
+            more.locator("summary").click()
+        card.get_by_role("button", name="Verify", exact=True).click()
+        self._wait_settled(400)
+        _assert_product(card.locator("details.more-outcomes").evaluate("el => el.open"), "More outcomes collapsed after Verify")
+        return {"read_rows": read_rows, "exported": True, "merged": merged_ok}
+
+    def verb_seed_workspace_artifacts(self, step: dict):
+        files_dir = self.runtime.data_dir / "workspace" / "files"
+        collection = step.get("collection") or self.state.get("collection") or "sources/importer-battle"
+        seed_workspace_artifacts(files_dir, collection_rel=collection)
+        return {"seeded_dir": str(files_dir), "collection": collection}
+
+    def verb_exercise_all_offline_studio_outcomes(self, step: dict):
+        collection = step.get("collection") or self.state.get("collection")
+        _assert_product(bool(collection), "Collection required for offline Studio outcomes")
+        files_dir = self.runtime.data_dir / "workspace" / "files"
+        if not (files_dir / "intent.json").is_file():
+            seed_workspace_artifacts(files_dir, collection_rel=collection)
+
+        built = {}
+        outcomes = [
+            ("replay", "battle-replay.cast", "Saved"),
+            ("context-pack", "context-pack.json", "Context pack selected"),
+            ("skill-bundle", "skill-bundle-out", "Built skill bundle"),
+            ("flow-bundle", "flow-bundle-out", "Built flow bundle"),
+            ("corpus", "corpus-out", "Built deterministic corpus"),
+        ]
+        for outcome_id, out_name, expected in outcomes:
+            res = self.verb_run_studio_action(
+                {
+                    "id": f"offline_{outcome_id}",
+                    "navigate": True,
+                    "outcome": outcome_id,
+                    "collection": collection,
+                    "output": out_name,
+                    "expect_report_contains": expected,
+                }
+            )
+            _assert_product((files_dir / out_name).exists(), f"Studio {outcome_id} did not create {out_name}")
+            built[outcome_id] = res["report"][:120]
+        return built
+
+    def verb_exercise_files_deep(self, step: dict):
+        self.verb_open_route({"route": "#/files", "expect_heading": "Files"})
+        self.page.get_by_role("button", name="Refresh files", exact=True).click()
+        self._wait_settled(400)
+
+        # 1. Instant filter + refresh persistence.
+        flt = self.page.get_by_label("Filter files", exact=True)
+        flt.fill("article-draft")
+        self._wait_settled(150)
+        self.page.get_by_role("button", name="Refresh files", exact=True).click()
+        self._wait_settled(300)
+        _assert_product(flt.input_value() == "article-draft", "Filter text lost across Refresh")
+        self.page.locator("#fileList button").filter(has_text="article-draft.md").first.click()
+        self.page.locator("#fileMarkdown").wait_for(state="visible")
+
+        # Verify Markdown rendered + XSS img blocked + Show source + Expand preview modal!
+        _assert_product(
+            self.page.locator("#fileMarkdown img").count() == 0,
+            "Unsafe raw HTML <img> rendered inside Markdown preview",
+        )
+        self.page.get_by_role("button", name="Show source", exact=True).click()
+        _assert_product(self.page.locator("#fileContent").is_visible(), "Show source did not display raw Markdown")
+        _assert_product(
+            self.page.locator("#toggleSource").get_attribute("aria-pressed") == "true",
+            "Show source did not set aria-pressed=true",
+        )
+        self.page.get_by_role("button", name="Show source", exact=True).click()
+        _assert_product(
+            self.page.locator("#fileMarkdown").is_visible(),
+            "Toggling Show source off did not restore formatted Markdown",
+        )
+        self.page.get_by_role("button", name="Expand preview", exact=True).click()
+        self.page.locator("#previewDialog").wait_for(state="visible")
+        self.page.get_by_role("button", name="Close preview", exact=True).click()
+
+        # 2. Revisions: Save snapshot with evidence pack -> Verify receipt -> Check before sharing -> Side-by-side diff!
+        collection = step.get("collection") or self.state.get("collection")
+        rev = self.page.locator("#revisionPanel details.revisions")
+        if not rev.evaluate("el => el.open"):
+            rev.locator("summary").click()
+        self._wait_settled(400)
+        if collection:
+            rev.get_by_label("Evidence pack for snapshot and sharing review", exact=True).select_option(collection)
+        rev.get_by_role("button", name="Save revision snapshot", exact=True).click()
+        self.page.wait_for_function(
+            "() => document.querySelector('#revisionPanel')?.textContent?.includes('Saved revision:')"
+        )
+        self._wait_settled(400)
+
+        # Compare side by side with versions/v1/article-draft.md
+        rev.get_by_label("Compare with", exact=True).select_option("versions/v1/article-draft.md")
+        rev.get_by_role("button", name="Compare side by side", exact=True).click()
+        rev.locator(".revision-grid").wait_for(state="visible")
+        diff_text = rev.locator(".revision-grid").inner_text()
+        _assert_product("Initial hypothesis" in diff_text, "Side-by-side comparison missing v1 content")
+
+        # Check before sharing (share-safe)
+        rev.get_by_role("button", name="Check before sharing", exact=True).click()
+        self._wait_settled(500)
+        self.evidence.write_snapshot("files_revisions_and_diff.txt", rev.inner_text())
+
+        # Capture Markdown + Revisions + Side-by-side diff!
+        self.verb_capture_screen({"name": "files_markdown_and_diff", "scroll_top": True, "mobile": False})
+
+        # 3. Quote Checker positive + negative checks.
+        if collection:
+            qc = self.page.locator("#quoteCheck details.quote-check")
+            if not qc.evaluate("el => el.open"):
+                qc.locator("summary").click()
+            self._wait_settled(400)
+            qc.get_by_label("Collection", exact=True).select_option(collection)
+            qc.get_by_label("Quote", exact=True).fill(SYNTH_QUOTE_MARKDOWN)
+            qc.get_by_role("button", name="Find matching records", exact=True).click()
+            qc.locator(".quote-matches button").first.wait_for(state="visible")
+            qc.locator(".quote-matches button").first.click()
+            qc.get_by_label("Quote", exact=True).fill("Explicit presence checks preserved zero-valued quantities")
+            qc.get_by_role("button", name="Check", exact=True).click()
+            self.page.wait_for_function("() => document.querySelector('#quoteCheck [role=\"status\"]')?.textContent?.includes('Matched')")
+            self.verb_capture_screen({"name": "files_quote_matched", "scroll_into_view": "#quoteCheck", "mobile": True})
+
+            # Negative check: mismatched quote must say Not found!
+            qc.get_by_label("Quote", exact=True).fill("This fabricated quote never existed anywhere")
+            qc.get_by_role("button", name="Check", exact=True).click()
+            self.page.wait_for_function("() => document.querySelector('#quoteCheck [role=\"status\"]')?.textContent?.includes('Not found')")
+
+        # 4. Sandboxed HTML deck preview (verify script runs + parent blocked!).
+        flt.fill("")
+        self._wait_settled(150)
+        self.page.locator("#fileList button").filter(has_text="deck-preview.html").first.click()
+        self.page.locator("#fileFrame").wait_for(state="visible")
+        self._wait_settled(400)
+        frame = self.page.frame_locator("#fileFrame")
+        _assert_product(
+            "Sandbox parent access blocked" in frame.locator("#sandboxCheck").inner_text(),
+            "HTML deck sandbox check failed",
+        )
+        frame.locator("#nextSlide").click()
+        _assert_product(
+            "Slide 2" in frame.locator("#slideText").inner_text(),
+            "Interactive script inside sandboxed HTML deck did not run",
+        )
+        self.verb_capture_screen({"name": "files_html_deck_preview", "scroll_top": True, "mobile": False})
+
+        # 5. PNG image & WAV audio native media previews.
+        self.page.locator("#fileList button").filter(has_text="architecture-diagram.png").first.click()
+        img = self.page.locator("#fileMedia img")
+        img.wait_for(state="visible")
+        _assert_product(img.evaluate("el => el.complete && el.naturalWidth === 1"), "PNG artifact did not decode in preview")
+
+        self.page.locator("#fileList button").filter(has_text="narration-sample.wav").first.click()
+        audio = self.page.locator("#fileMedia audio")
+        audio.wait_for(state="visible")
+
+        return {"markdown": True, "diff": True, "quote_pos_neg": True, "html_sandbox": True, "png": True, "wav": True}
+
+    def verb_exercise_usage_screen(self, step: dict):
+        self.verb_open_route({"route": "#/usage", "expect_heading": "Recorded usage"})
+        self.page.get_by_label("Call period", exact=True).select_option("0")
+        self.page.get_by_role("button", name="Read usage", exact=True).click()
+        self.page.locator("#view-usage table.usage-table tbody tr").first.wait_for(state="visible")
+        self._wait_settled(300)
+        table_text = self.page.locator("#view-usage table.usage-table").inner_text()
+        self.evidence.write_snapshot("usage_table.txt", table_text)
+
+        row_count = self.page.locator("#view-usage table.usage-table tbody tr").count()
+        _assert_product(row_count >= 4, f"Expected multi-harness multi-week usage rows (>=4), got {row_count}")
+        for expected in ("Claude Code", "Copilot CLI", "OpenCode", "Gemini CLI"):
+            _assert_product(expected in table_text, f"Usage table missing harness {expected!r}")
+        _assert_product("Not recorded" in table_text, "Usage table did not preserve 'Not recorded' for missing cost")
+        _assert_product("2.5" in table_text, "Usage table missing Copilot AIU (2.5)")
+        return {"rows": row_count}
+
+    def verb_exercise_project_screen(self, step: dict):
+        self.verb_open_route({"route": "#/project", "expect_heading": "Project work"})
+        self.page.locator("#view-project .plain-list").first.wait_for(state="visible")
+        text = self.page.locator("#view-project").inner_text()
+        self.evidence.write_snapshot("project_snapshot.txt", text)
+        _assert_product("article-draft.md" in text, "Project deliverables missing article-draft.md")
+        _assert_product("deck-preview.html" in text, "Project deliverables missing deck-preview.html")
+        self.verb_capture_screen({"name": "project_linked_deliverables", "mobile": True})
+
+        # Empty repository filter must show Open Files link!
+        self.page.locator("#view-project").get_by_label("Repository contains", exact=True).fill("nonexistent-repo-xyz")
+        self.page.locator("#view-project").get_by_role("button", name="Read project", exact=True).click()
+        self._wait_settled(500)
+        link = self.page.locator("#view-project").get_by_role("link", name="Open Files", exact=True)
+        _assert_product(link.is_visible() and link.get_attribute("href") == "#/files", "Empty Project deliverables missing Open Files link")
+        return {"deliverables_linked": True, "empty_link_ok": True}
+
+    def verb_exercise_capabilities_and_jobs(self, step: dict):
+        # 1. Capabilities screen (desktop + mobile).
+        self.verb_open_route({"route": "#/capabilities", "expect_heading": "Capabilities and voice"})
+        self._wait_settled(400)
+        self.verb_capture_screen({"name": "capabilities_and_voice", "mobile": True})
+
+        # 2. Create one conversation via API so Jobs has a real delivery target!
+        conv = self.page.evaluate(
+            """async () => {
+                const st = await (await fetch('/api/status')).json();
+                const res = await fetch('/api/sessions', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-Midden-CSRF': st.csrfToken},
+                    body: JSON.stringify({title: 'Weekly digest delivery'})
+                });
+                return res.json();
+            }"""
+        )
+        _assert_product(bool(conv.get("id")), f"Failed creating delivery conversation for Jobs: {conv}")
+        # Reload so app.js refreshes ctx.conversations() with the new delivery target.
+        self.page.reload(wait_until="networkidle")
+        self._wait_settled(300)
+
+        # 3. Scheduled jobs full CRUD against live compa-kernel!
+        self.verb_open_route({"route": "#/jobs", "expect_heading": "Scheduled reports"})
+        # Wait for kernel ready & conversation option populated.
+        self.page.wait_for_function(
+            "(convId) => document.querySelector(`#view-jobs select option[value=\"${convId}\"]`) !== null",
+            arg=conv["id"],
+        )
+        self.page.get_by_label("Job name", exact=True).fill("Weekly Importer Digest")
+        self.page.get_by_label("Delivery conversation", exact=True).select_option(conv["id"])
+        self.page.get_by_label("Report request and selected sources", exact=True).fill(
+            "Summarize this week's importer sessions and cite exact records."
+        )
+        self.page.get_by_role("button", name="Save scheduled job", exact=True).click()
+        self.page.locator("#view-jobs table tbody tr").first.wait_for(state="visible")
+        self._wait_settled(300)
+        self.verb_capture_screen({"name": "scheduled_jobs_active", "mobile": True})
+
+        # Reload and confirm persistence in kernel scheduler store!
+        self.page.reload(wait_until="networkidle")
+        self.page.locator("#view-jobs table tbody tr").first.wait_for(state="visible")
+        # Toggle Disable -> Enable -> Remove cleanly
+        self.page.locator("#view-jobs").get_by_role("button", name="Disable", exact=True).click()
+        self.page.locator("#view-jobs").get_by_role("button", name="Enable", exact=True).wait_for(state="visible")
+        self.page.locator("#view-jobs").get_by_role("button", name="Remove job", exact=True).click()
+        self._wait_settled(400)
+        _assert_product(
+            self.page.locator("#view-jobs table tbody tr").count() == 0,
+            "Scheduled job was not removed cleanly",
+        )
+        return {"conversation_id": conv["id"], "jobs_crud_ok": True}
+
+    def verb_exercise_live_kernel_assistant(self, step: dict):
+        llm = self.runtime.start_mock_llm()
+
+        # 1. Connect loopback OpenAI-compatible server via real Models UI!
+        self.verb_open_route({"route": "#/models", "expect_heading": "Models"})
+        self.page.locator(".prov-card").first.wait_for(state="visible")
+        card = self.page.locator('.prov-card[data-provider="custom_openai"]')
+        card.get_by_role("button", name="Connect", exact=True).click()
+        dlg = self.page.locator("dialog.app-dialog")
+        dlg.wait_for(state="visible")
+        dlg.get_by_label("Address", exact=True).fill(llm.url)
+        dlg.get_by_label("API key (optional)", exact=True).fill("synthetic-battle-key")
+        dlg.get_by_role("button", name="Connect", exact=True).click()
+        dlg.wait_for(state="detached")
+        self._wait_settled(500)
+
+        # Verify connected badge is visible & NOT clipped on desktop OR mobile!
+        _assert_product(
+            "connected" in card.inner_text().lower(),
+            "Expected 'connected' chip on Custom OpenAI-compatible card after connecting",
+        )
+        self.verb_capture_screen({"name": "models_connected_badge", "mobile": True})
+        metrics = self._measure_layout()
+        _assert_product(metrics["clippedProviderCards"] == 0, "Connected provider card chip/button clipped!")
+
+        # Expand instance models & run real Test tool calling probe!
+        inst = self.page.locator(".card.instance").first
+        inst.locator("summary").click()
+        inst.get_by_role("button", name="Test tool calling", exact=True).first.click()
+        self.page.wait_for_function(
+            "() => document.querySelector('.card.instance')?.textContent?.includes('Tool calling: tested')"
+        )
+        self._wait_settled(300)
+
+        # Confirm model chip in topbar turned green (ok) with connected model!
+        chip_text = self.page.locator("#modelChip").inner_text().strip()
+        _assert_product("battle-tool-model" in chip_text, f"Expected battle-tool-model in topbar chip, got {chip_text!r}")
+
+        # 2. Prepare conversation from Create -> lands in Assistant with context tray!
+        collection = step.get("collection") or self.state.get("collection")
+        self.verb_open_route({"route": "#/studio", "expect_heading": "Create from your recorded work"})
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("article")
+        self.page.get_by_label("Source collection", exact=True).select_option(collection)
+        self.page.get_by_label("Audience, scope and delivery details", exact=True).fill("BATTLE_FULL_WORKFLOW")
+        self.page.locator("#view-studio button[type='submit']").click()
+        self.page.wait_for_function("() => location.hash.startsWith('#/assistant')")
+        self._wait_settled(400)
+
+        # Verify context tray + Preview what's sent!
+        _assert_product(not self.page.locator("#contextTray").is_hidden(), "Expected #contextTray visible after Prepare")
+        self.page.locator("#contextPreviewToggle").click()
+        _assert_product(not self.page.locator("#contextPreview").is_hidden(), "Context preview did not expand")
+        self.page.locator("#contextPreviewToggle").click()
+
+        # 3. Send the real turn to compa-kernel!
+        #    Kernel -> midden-core MCP midden_list -> ask_user Question card -> write_file Permission card -> Markdown reply!
+        self.page.locator("#send").click()
+
+        # Wait for real Question card from ask_user and answer it in the browser!
+        qcard = self.page.locator(".question-card")
+        qcard.wait_for(state="visible", timeout=30000)
+        self.verb_capture_screen({"name": "assistant_live_question_card", "mobile": True})
+        qcard.get_by_role("radio", name="Engineers", exact=False).click()
+        qcard.get_by_role("button", name="Send answer", exact=True).click()
+
+        # Wait for real Permission card for write_file and approve it!
+        pcard = self.page.locator(".permission")
+        pcard.wait_for(state="visible", timeout=30000)
+        self.verb_capture_screen({"name": "assistant_live_permission_card", "mobile": True})
+        pcard.get_by_role("button", name="Allow", exact=True).click()
+
+        # Wait for turn completion + formatted Markdown reply!
+        self.page.wait_for_function(
+            "() => document.querySelector('#messages')?.textContent?.includes('Draft Ready') && document.getElementById('turnStatus')?.textContent?.includes('Ready')",
+            timeout=30000,
+        )
+        self._wait_settled(400)
+        self.verb_capture_screen({"name": "assistant_live_completed_turn", "mobile": True})
+
+        # Verify the real article was written to workspace/files by compa-kernel!
+        written = self.runtime.data_dir / "workspace" / "files" / "battle-article.md"
+        _assert_product(written.is_file(), f"compa-kernel write_file did not create {written}")
+        self.evidence.write_snapshot("assistant_transcript.txt", self.page.locator("#messages").inner_text())
+
+        # 4. Reload persistence + draft preservation + Stop mid-turn + Delete conversation!
+        self.page.reload(wait_until="networkidle")
+        self.page.locator("#messages").wait_for(state="visible")
+        _assert_product("Draft Ready" in self.page.locator("#messages").inner_text(), "Assistant reply lost after page reload")
+
+        # Draft preservation across new conversation switch
+        self.page.get_by_label("Message", exact=True).fill("Unsent follow-up draft")
+        self.page.locator("#newSession").click()
+        self._wait_settled(400)
+        self.page.get_by_label("Message", exact=True).fill("BATTLE_SLOW_TURN")
+        self.page.locator("#send").click()
+        self.page.locator("#stop").wait_for(state="visible", timeout=10000)
+        self.page.locator("#stop").click()
+        self.page.wait_for_function(
+            "() => document.getElementById('turnStatus')?.textContent?.includes('Ready')",
+            timeout=15000,
+        )
+        self._wait_settled(300)
+
+        # Delete the stopped conversation (handles window.confirm via dialog handler).
+        self.page.once("dialog", lambda d: d.accept())
+        self.page.locator("#deleteSession").click()
+        self._wait_settled(400)
+
+        return {
+            "llm_calls": len(llm.trace),
+            "question_answered": True,
+            "permission_approved": True,
+            "article_written": written.name,
+            "stop_and_delete_ok": True,
+        }
+
+    def verb_exercise_mcp_stdio(self, step: dict):
+        result = exercise_midden_mcp(
+            self.runtime.binaries.midden,
+            self.runtime.env,
+            self.runtime.root,
+            SYNTH_SECRET_MARKERS,
+        )
+        self.evidence.write_snapshot("mcp_stdio_result.json", result)
+        return result

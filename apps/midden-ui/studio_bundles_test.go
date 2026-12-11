@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -43,5 +47,27 @@ func TestValidateCoreArgsAllowsStudioBundlesAndConfinesPaths(t *testing.T) {
 		if err := app.validateCoreArgs(args); err == nil {
 			t.Fatalf("expected invalid studio core args %v to fail", args)
 		}
+	}
+}
+
+func TestCoreSkillBundleNormalizesInstalledAndSourceSkillFolderNames(t *testing.T) {
+	files := t.TempDir()
+	bundlesDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(bundlesDir, "skill-builder"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundlesDir, "skill-builder", "SKILL.md"), []byte("# Skill\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{opts: Options{Skills: bundlesDir}, paths: appPaths{Files: files}}
+	req := httptest.NewRequest(http.MethodPost, "/api/core/skill/bundle",
+		bytes.NewBufferString(`{"collection":"sources/demo","skill":"midden-skill-builder","out":"skill-out"}`))
+	rec := httptest.NewRecorder()
+	coreReq, err := app.coreSkillBundle(rec, req, "")
+	if err != nil {
+		t.Fatalf("coreSkillBundle: %v", err)
+	}
+	if !slices.Contains(coreReq.args, "skill-builder") {
+		t.Fatalf("expected skill-builder in resolved args, got %v", coreReq.args)
 	}
 }

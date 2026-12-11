@@ -1,0 +1,38 @@
+id: s4_usage_project_capabilities_jobs
+title: Usage ($0 vs unknown vs AIU), Project deliverables linking, Capabilities & Scheduled Jobs CRUD
+resource_key: s4_synthetic
+store_mode: synthetic
+steps:
+  - id: open_app
+    verb: open_app
+
+  - id: collect_evidence_for_project_links
+    verb: filter_sessions
+    select_tool: "claude"
+    open_session_containing: "Fix the CSV importer rollback"
+
+  - id: save_project_collection
+    verb: collect_evidence
+    records: 2
+    out: "sources/importer-battle"
+
+  - id: seed_project_deliverables_manifest
+    verb: seed_workspace_artifacts
+    collection: "sources/importer-battle"
+
+  - id: verify_usage_table_multi_harness_and_costs
+    verb: exercise_usage_screen
+
+  - id: capture_usage_desktop_mobile
+    verb: capture_screen
+    name: usage_multi_harness_costs
+    mobile: true
+
+  - id: verify_project_linked_and_empty_views
+    verb: exercise_project_screen
+
+  - id: verify_capabilities_and_scheduled_jobs_crud
+    verb: exercise_capabilities_and_jobs
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

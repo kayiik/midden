@@ -1,11 +1,27 @@
-id: s3_boundaries_privacy_and_proxy
-title: Protected stores, non-overwrite, kernel secret hygiene, redaction & midden-proxy pack injection
-resource_key: s3_synthetic
+id: s6_scale_security_mcp_and_proxy
+title: 70+ session pagination scale, missing-workspace doctor, midden mcp stdio, midden-proxy & security boundaries
+resource_key: s6_synthetic
 store_mode: synthetic
 include_security_profiles: true
+scale_sessions: 65
+include_missing_workspace: true
 steps:
+  - id: cli_doctor_missing_workspace
+    verb: run_cli
+    args: ["doctor"]
+    expect_exit: 0
+    expect_stdout_contains:
+      - "missing"
+
+  - id: exercise_real_mcp_stdio_server
+    verb: exercise_mcp_stdio
+
   - id: open_app
     verb: open_app
+
+  - id: verify_sessions_pagination_under_scale
+    verb: test_automated_and_pagination
+    expect_pagination: true
 
   - id: open_session_with_synthetic_secrets
     verb: filter_sessions

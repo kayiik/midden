@@ -1,5 +1,5 @@
-id: s5_dogfood_or_bundle_host
-title: Opt-in read-only dogfood inspection over configured local session stores
+id: s8_dogfood_real_stores
+title: Opt-in read-only dogfood inspection over configured local personal stores
 requires_slot: dogfood
 resource_key: dogfood_stores
 store_mode: dogfood

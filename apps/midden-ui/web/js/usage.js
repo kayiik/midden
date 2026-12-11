@@ -1,4 +1,4 @@
-import { el, button, field, errorBox, loading, emptyState, toolNames } from "/js/components.js";
+import { el, button, field, errorBox, loading, emptyState, toolLabel } from "/js/components.js";
 
 let root, ctx, repo, days, results, refresh;
 let request = 0, offset = 0;
@@ -19,7 +19,7 @@ async function load(next = 0) {
       el("thead", {}, el("tr", {}, ...["Project / week", "Model / harness", "Calls", "Input / output", "USD recorded", "AIU recorded", "Unpriced calls"].map(text => el("th", { text })))),
       el("tbody", {}, ...data.rows.map(row => el("tr", {},
         el("td", {}, el("strong", { text: row.project || "Project not recorded" }), el("div", { class: "quiet", text: row.week })),
-        el("td", {}, row.model, el("div", { class: "quiet", text: toolNames[row.tool] || row.tool })),
+        el("td", {}, row.model, el("div", { class: "quiet", text: toolLabel(row.tool, ctx) })),
         el("td", { class: "num", text: amount(row.calls) }), el("td", { class: "num", text: `${amount(row.input_tokens)} / ${amount(row.output_tokens)}` }),
         el("td", { class: "num", text: amount(row.usd) }), el("td", { class: "num", text: amount(row.aiu) }), el("td", { class: "num", text: amount(row.calls_without_cost) })))));
     results.append(el("p", { class: "table-hint quiet", text: "Scroll the table horizontally to read recorded costs and unpriced calls." }),
