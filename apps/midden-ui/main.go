@@ -91,6 +91,15 @@ func runArgs(args []string, output io.Writer) error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("listen address must use a loopback IP")
 	}
+	opts.SourceEnv = map[string]string{}
+	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
+		if value := os.Getenv(key); value != "" {
+			opts.SourceEnv[key] = value
+		}
+	}
+	if err := protectSourceStores(opts); err != nil {
+		return err
+	}
 	release, err := lockData(opts.Data)
 	if errors.Is(err, errAlreadyRunning) {
 		address, ok := runningLaunchAddress(dataPaths(opts.Data))
@@ -114,12 +123,6 @@ func runArgs(args []string, output io.Writer) error {
 	opts.CoreVersion = strings.TrimSpace(string(probe))
 	if !strings.HasPrefix(opts.CoreVersion, "midden ") {
 		return fmt.Errorf("not a Midden core executable")
-	}
-	opts.SourceEnv = map[string]string{}
-	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
-		if value := os.Getenv(key); value != "" {
-			opts.SourceEnv[key] = value
-		}
 	}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {

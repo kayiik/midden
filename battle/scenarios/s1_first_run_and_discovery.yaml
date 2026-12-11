@@ -1,0 +1,107 @@
+id: s1_first_run_and_discovery
+title: First-run CLI ergonomics, multi-harness discovery, Create cold-start & Models UX
+resource_key: s1_synthetic
+store_mode: synthetic
+include_security_profiles: true
+steps:
+  - id: cli_leading_flag_guidance
+    verb: run_cli
+    args: ["--days", "7"]
+    expect_exit: 2
+    expect_stderr_contains:
+      - "flags go after the command (for example: midden ls --days 7)"
+      - "MIDDEN_HOME"
+
+  - id: cli_ls_grouped_warnings
+    verb: run_cli
+    args: ["ls", "--days", "0", "--limit", "50"]
+    expect_exit: 0
+    expect_stdout_contains:
+      - "SESSIONS"
+    expect_stderr_contains:
+      - "claude: 2 session(s) written by untested version(s) 2.1.273 (tested 2.1.233 to 2.1.272)"
+    expect_stderr_count:
+      substring: "written by untested version(s)"
+      count: 1
+
+  - id: cli_usage_summary_grouped_warnings_json
+    verb: run_cli
+    args: ["usage", "summary", "--days", "0", "--json"]
+    expect_exit: 0
+    expect_json: true
+    expect_json_key: "warnings"
+    expect_json_fields:
+      partial: true
+    expect_stdout_contains:
+      - "claude: 2 session(s) written by untested version(s) 2.1.273"
+
+  - id: cli_harnesses_json
+    verb: run_cli
+    args: ["harnesses", "--json"]
+    expect_exit: 0
+    expect_json: true
+    expect_json_key: "profiles"
+    expect_stdout_contains:
+      - "Gemini CLI"
+
+  - id: open_midden_app
+    verb: open_app
+
+  - id: studio_cold_start_capture
+    verb: run_studio_action
+    expect_cold_start: true
+
+  - id: capture_studio_cold_start
+    verb: capture_screen
+    name: studio_cold_start
+    mobile: true
+
+  - id: sessions_discovery_and_a11y
+    verb: filter_sessions
+    expect_tools:
+      - "All tools"
+      - "Claude Code"
+      - "Codex CLI"
+      - "Gemini CLI"
+    forbid_tools:
+      - "Unsupported SQLite Custom"
+      - "sqlite-custom"
+    open_session_containing: "Fix the CSV importer rollback"
+    expect_detail_contains:
+      - "2.1.273"
+      - "untested agent version"
+
+  - id: capture_sessions_desktop_mobile
+    verb: capture_screen
+    name: sessions_multi_harness
+    mobile: true
+
+  - id: filter_custom_gemini_harness
+    verb: filter_sessions
+    select_tool: "gemini"
+    expect_min_rows: 1
+    open_session_containing: "Design a declarative harness loader"
+    expect_detail_contains:
+      - "1.2.0"
+
+  - id: search_across_harnesses
+    verb: search_sessions
+    reset_tool: true
+    query: "rollback"
+    expect_min_hits: 1
+    expect_contains: "Fix the CSV importer rollback"
+
+  - id: inspect_models_discovery
+    verb: inspect_models
+
+  - id: capture_models_desktop_mobile
+    verb: capture_screen
+    name: models_providers
+    mobile: true
+
+  - id: project_empty_and_mobile_assistant
+    verb: check_project_and_mobile
+    expect_open_files_link: true
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

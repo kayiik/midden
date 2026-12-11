@@ -1,0 +1,14 @@
+id: s4_live_assistant_and_skills
+title: Opt-in live model connection, tool-calling check & skill-driven assistant workflow
+requires_slot: live_model
+resource_key: live_model
+store_mode: synthetic
+steps:
+  - id: open_app
+    verb: open_app
+
+  - id: connect_live_model
+    hook: runner.live_hooks:connect_and_exercise_live_model
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

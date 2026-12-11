@@ -179,6 +179,7 @@ tr.sel td { background: #eef5f0; }
 .more-outcomes summary { min-height: 32px; cursor: pointer; color: var(--green); }
 .more-outcomes > .button-link, .more-outcomes > button { margin: 4px 6px 4px 0; }
 .quote-matches { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.quote-matches button { text-align: left; }
 
 /* Models */
 .section { margin: 22px 0; }
@@ -212,7 +213,7 @@ dialog::backdrop { background: #1c2c2a80; }
 
 /* Files */
 .files-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
-.files-pane { border: 1px solid var(--line); border-radius: 10px; background: #f9f9f4; min-width: 0; }
+.files-pane { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 10px; background: #f9f9f4; min-width: 0; }
 .pane-heading { padding: 12px 12px 6px; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 .pane-heading h2 { font-size: .9rem; }
 .count { color: var(--muted); font-size: 12px; font-weight: 400; }
@@ -375,15 +376,20 @@ body[data-route="assistant"] main { overflow: hidden; padding: 0; display: flex;
   .nav-label, nav.side .grow { display: none; }
   main { flex: 1; padding: 12px; }
   .grid2, .files-layout { grid-template-columns: minmax(0, 1fr); }
-  .tray { position: static; }
+  .tray, .files-pane { position: static; }
   table.sessions th:nth-child(3), table.sessions td:nth-child(3) { display: none; }
   .assistant-layout { display: flex; flex-direction: column; }
-  .sessions-pane { max-height: 30%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sessions-pane { max-height: 22%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sessions-pane .pane-heading { padding: 6px 12px 4px; }
+  .new-session { min-height: 36px; padding: 4px 10px; margin: 2px 12px 6px; }
+  .session-list { min-height: 0; }
   .skills { display: none; }
   .chat-heading { padding: 8px 12px; gap: 8px; }
   .chat-heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 1rem; }
   .chat-scroll { padding: 12px; }
-  .composer { padding: 10px 12px; }
+  .welcome { margin: 8px auto 16px; }
+  .composer { padding: 8px 12px; }
+  .composer textarea { min-height: 52px; }
   .activity { margin: 12px 0 0; padding: 10px 12px; }
   body.has-permissions .composer textarea, body.has-questions .composer textarea { height: 48px; min-height: 48px; max-height: 100px; padding: 8px 10px; }
   body.has-permissions #composerHelp, body.has-questions #composerHelp { display: none; }
