@@ -1,0 +1,9 @@
+id: s5_dogfood_or_bundle_host
+title: Opt-in read-only dogfood inspection over configured local session stores
+requires_slot: dogfood
+resource_key: dogfood_stores
+store_mode: dogfood
+start_app: false
+steps:
+  - id: run_dogfood_doctor
+    hook: runner.live_hooks:inspect_dogfood_or_bundle_host

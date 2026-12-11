@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -157,5 +158,19 @@ func TestConfiguredSourceStoreCannotHoldTheAppData(t *testing.T) {
 	opts.SourceEnv = map[string]string{"MIDDEN_CLAUDE_ROOT": opts.Data}
 	if _, err := NewApp(opts); err == nil {
 		t.Fatal("a session record store was accepted as the App's data folder")
+	}
+}
+
+func TestRunArgsRefusesDataInsideSourceStoreWithoutCreatingLock(t *testing.T) {
+	store := t.TempDir()
+	nested := filepath.Join(store, "nested-app-data")
+	t.Setenv("MIDDEN_CLAUDE_ROOT", store)
+	var out strings.Builder
+	err := runArgs([]string{"-data", nested, "-listen", "127.0.0.1:0", "-no-open"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "separate from session records") {
+		t.Fatalf("expected source-store refusal, got err=%v out=%q", err, out.String())
+	}
+	if _, statErr := os.Stat(nested); !os.IsNotExist(statErr) {
+		t.Fatalf("refused launch created directory/lock inside protected store: %v", statErr)
 	}
 }

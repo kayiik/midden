@@ -1,0 +1,126 @@
+"""Unit tests for Midden's standalone battle-test runner."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+
+BATTLE_DIR = Path(__file__).resolve().parent.parent
+if str(BATTLE_DIR) not in sys.path:
+    sys.path.insert(0, str(BATTLE_DIR))
+
+from runner import HARNESS_FAIL, PASS, PRODUCT_FAIL, SKIPPED_BLOCKED, HarnessFailure  # noqa: E402
+from runner.config import BinarySet, load_config, validate_config  # noqa: E402
+from runner.evidence import scrub_object, scrub_text  # noqa: E402
+from runner.fixtures import create_synthetic_stores, snapshot_store_hashes  # noqa: E402
+from runner.judge import extract_judge_json, run_judge  # noqa: E402
+from runner.scheduler import check_slot_available, load_scenarios, run_scenarios  # noqa: E402
+
+
+class BattleRunnerTests(unittest.TestCase):
+    def test_example_config_loads_and_rejects_inline_api_key(self):
+        cfg = load_config()
+        self.assertEqual(cfg["browser"]["engine"], "chromium")
+        bad = dict(cfg)
+        bad["targets"] = {"live_model": {"enabled": True, "api_key": "synthetic-inline"}}
+        with self.assertRaises(HarnessFailure):
+            validate_config(bad)
+
+    def test_all_tracked_scenarios_parse_cleanly(self):
+        scenarios = load_scenarios(BATTLE_DIR / "scenarios")
+        ids = [s["id"] for s in scenarios]
+        self.assertIn("s1_first_run_and_discovery", ids)
+        self.assertIn("s2_offline_evidence_to_artifacts", ids)
+        self.assertIn("s3_boundaries_privacy_and_proxy", ids)
+        self.assertIn("s4_live_assistant_and_skills", ids)
+        self.assertIn("s5_dogfood_or_bundle_host", ids)
+
+    def test_synthetic_stores_and_integrity_hash_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "stores"
+            meta = create_synthetic_stores(root, include_security_profiles=True)
+            before = snapshot_store_hashes(root)
+            self.assertGreaterEqual(len(before), 6)
+            self.assertTrue((meta["roots"]["harnesses"] / "gemini.json").is_file())
+            self.assertTrue((meta["roots"]["harnesses"] / "sqlite-custom.json").is_file())
+            # Tamper with one file and verify hash catches it.
+            target = next(root.rglob("*.jsonl"))
+            target.write_text(target.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            after = snapshot_store_hashes(root)
+            self.assertNotEqual(before, after)
+
+    def test_evidence_scrubbing_removes_launch_keys_and_csrf_tokens(self):
+        cleaned = scrub_text("Midden App: http://127.0.0.1:18991/?key=abcdef123456 ready")
+        self.assertIn("?key=[redacted]", cleaned)
+        self.assertNotIn("abcdef123456", cleaned)
+        obj = scrub_object(
+            {
+                "csrfToken": "secret-csrf",
+                "MIDDEN_KERNEL_RELAY_SECRET": "relay-secret-value",
+                "nested": {"apiKey": "k", "ok": "yes"},
+            }
+        )
+        self.assertEqual(obj["csrfToken"], "[redacted]")
+        self.assertEqual(obj["MIDDEN_KERNEL_RELAY_SECRET"], "[redacted]")
+        self.assertEqual(obj["nested"]["apiKey"], "[redacted]")
+        self.assertEqual(obj["nested"]["ok"], "yes")
+
+    def test_scheduler_skip_on_failure_and_resource_poisoning(self):
+        specs = [
+            {"id": "a_fails", "title": "A", "resource_key": "shared"},
+            {"id": "b_dependent", "title": "B", "depends_on": ["a_fails"]},
+            {"id": "c_same_resource", "title": "C", "resource_key": "shared"},
+            {"id": "d_independent", "title": "D", "resource_key": "other"},
+        ]
+
+        def fake_exec(spec, *, cfg, binaries, run_dir):
+            sid = spec["id"]
+            if sid == "a_fails":
+                return {"scenario_id": sid, "status": PRODUCT_FAIL, "summary": "boom", "duration_seconds": 0.1, "screenshots": 0, "real_sessions": False}
+            return {"scenario_id": sid, "status": PASS, "summary": "ok", "duration_seconds": 0.1, "screenshots": 0, "real_sessions": False}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            bins = BinarySet(run_dir / "m", run_dir / "u", run_dir / "p", None, run_dir)
+            results = run_scenarios(specs, cfg={}, binaries=bins, run_dir=run_dir, jobs=2, executor=fake_exec)
+            by_id = {r["scenario_id"]: r["status"] for r in results}
+            self.assertEqual(by_id["a_fails"], PRODUCT_FAIL)
+            self.assertEqual(by_id["b_dependent"], SKIPPED_BLOCKED)
+            self.assertEqual(by_id["c_same_resource"], SKIPPED_BLOCKED)
+            self.assertEqual(by_id["d_independent"], PASS)
+
+    def test_optional_slot_gates_unconfigured_targets(self):
+        cfg = load_config()
+        ok_syn, _ = check_slot_available(cfg, "synthetic")
+        ok_live, _ = check_slot_available(cfg, "live_model")
+        ok_dog, _ = check_slot_available(cfg, "dogfood")
+        self.assertTrue(ok_syn)
+        self.assertFalse(ok_live)
+        self.assertFalse(ok_dog)
+
+    def test_judge_json_parsing_and_privacy_guard(self):
+        sample = '## Review\nLooks calm.\n```json\n{"verdict": "PASS", "overall_score": 4.7, "product_findings": []}\n```\n'
+        parsed = extract_judge_json(sample)
+        self.assertEqual(parsed["verdict"], "PASS")
+        self.assertEqual(parsed["overall_score"], 4.7)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            summary = {
+                "run_id": "20261210T000000Z",
+                "source": {"branch": "test", "revision": "deadbeef", "dirty": False},
+                "counts": {"PASS": 1},
+                "real_sessions_used": True,
+            }
+            (run_dir / "run_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+            cfg = load_config()
+            meta = run_judge(run_dir, cfg)
+            self.assertEqual(meta["status"], "SKIPPED_PRIVACY_GUARD")
+            self.assertTrue((run_dir / "REPORT.md").is_file())
+            self.assertIn("Privacy Guard", (run_dir / "REPORT.md").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

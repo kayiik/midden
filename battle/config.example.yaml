@@ -1,0 +1,65 @@
+# Template configuration for Midden's standalone local battle-test runner.
+# Copy to battle/config.local.yaml (gitignored) to override binaries, enable
+# live model providers, or opt into read-only dogfood session stores.
+# NEVER put inline API keys or personal transcripts in tracked files.
+
+binaries:
+  # Leave blank to auto-build fresh binaries into battle/runs/<run_id>/_bin/.
+  midden: ""
+  midden_ui: ""
+  midden_proxy: ""
+  # Leave blank to use MIDDEN_TEST_KERNEL or auto-fetch pinned compa-kernel into battle/runs/_cache/compa/.
+  compa_kernel: ""
+  skills_dir: ""
+  auto_fetch_kernel: true
+
+browser:
+  engine: chromium   # chromium | firefox | webkit
+  headed: false
+  timeout_ms: 15000
+  desktop_viewport:
+    width: 1440
+    height: 900
+  mobile_viewport:
+    width: 390
+    height: 844
+
+targets:
+  # Always enabled: built-in multi-harness synthetic stores (Claude, Codex, custom Gemini).
+  synthetic:
+    enabled: true
+
+  # Optional: enables s4_live_assistant_and_skills against a real model endpoint or local server.
+  live_model:
+    enabled: false
+    provider_kind: custom_openai   # e.g. openai, anthropic, ollama, custom_openai
+    endpoint: ""                   # e.g. http://127.0.0.1:11434/v1
+    api_key_file: ""               # path to local text file containing API key (optional for local servers)
+    model: ""                      # optional explicit model ID to select after connecting
+
+  # Optional: enables s5_dogfood_or_bundle_host against read-only local stores.
+  dogfood:
+    enabled: false
+    allow_real_sessions: false     # must be true to read real local session stores
+    stores:
+      claude_root: ""
+      copilot_root: ""
+      codex_root: ""
+      opencode_db: ""
+      harness_dir: ""
+
+  # Optional: external CLI host command to validate installed Midden skills/MCP.
+  bundle_host:
+    enabled: false
+    host: ""                       # e.g. copilot, claude, codex, opencode
+    command: ""
+
+judge:
+  enabled: true
+  command: copilot
+  model: ""                        # empty = use Copilot CLI's configured default model
+  reasoning_effort: high
+  timeout_seconds: 300
+  # Privacy guard: refuses to upload screenshots/transcripts when real_sessions_used=true
+  # unless explicitly opted in here.
+  allow_real_sessions: false
