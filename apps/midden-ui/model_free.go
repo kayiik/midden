@@ -58,6 +58,14 @@ func (a *App) connectFree(ctx context.Context) ([]freeOutcome, error) {
 		return nil, err
 	}
 	output, err := freeRunner(ctx, a.opts.Kernel, kernelCommandEnv(a.paths.Kernel))
+	if a.kernel != nil {
+		// Compa's CLI re-saves config.json through its redacting marshaler, which
+		// replaces hook and MCP server env values with "[NOT_HERE]". Restore
+		// Midden's owned hook relay and Core MCP settings before reloading.
+		if _, prepErr := prepareKernelSettings(a.kernel.setup, a.kernel.relayURL(), a.kernel.relaySecret); prepErr != nil && err == nil {
+			return nil, modelFailure(http.StatusInternalServerError, "restore assistant hook and core settings: %v", prepErr)
+		}
+	}
 	if err != nil {
 		reason := lastLine(string(output))
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || reason == "" {
