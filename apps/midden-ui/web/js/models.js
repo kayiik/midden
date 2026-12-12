@@ -82,7 +82,7 @@ function instanceCard(instance, state) {
       const target = `${instance.id}/${model.id}`;
       return el("div", { class: "model-row" }, el("span", { class: "mono grow", text: model.displayName ? `${model.displayName} (${model.id})` : model.id }), checkChip(instance, model),
         button("Test tool calling", { small: true, link: true, onClick: () => act(where, async () => {
-          const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id });
+          const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id }, undefined, 65000);
           view.message = `${target}: ${result.message}`; view.failed = result.status !== "tested";
           return null;
         }) }),
@@ -94,7 +94,7 @@ function instanceCard(instance, state) {
     el("p", { class: "sub mono", text: `${instance.id} · ${instance.endpoint || "default endpoint"}` }),
     models,
     el("div", { class: "row" },
-      button("Refresh models", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/sync`, "POST", {})) }),
+      button("Refresh models", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/sync`, "POST", {}, undefined, 65000)) }),
       instance.source === "extension" ? null : button("Remove", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}`, "DELETE")) })),
     status(where));
 }
@@ -103,7 +103,7 @@ function freeSection(state) {
   const outcomes = view.free?.outcomes || [];
   return el("section", { class: "section" }, el("h2", { text: "Free models, no key" }),
     el("div", { class: "row" }, button("Try free models", { primary: !state?.configured, disabled: !!view.busy, onClick: () => act("free", async () => {
-      const result = await ctx.api("/api/models/free", "POST", {});
+      const result = await ctx.api("/api/models/free", "POST", {}, undefined, 130000);
       view.free = result; return result;
     }) }), el("span", { class: "sub", text: "Checks a few public services. Your prompts go to the service that answers." })),
     status("free"),
@@ -119,7 +119,7 @@ function localSection() {
   const servers = view.local?.servers;
   return el("section", { class: "section" }, el("h2", { text: "On this computer" }),
     el("div", { class: "row" }, button("Find local model servers", { disabled: !!view.busy, onClick: () => act("local", async () => {
-      view.local = await ctx.api("/api/models/local", "POST", {}); return null;
+      view.local = await ctx.api("/api/models/local", "POST", {}, undefined, 65000); return null;
     }) }), el("span", { class: "sub", text: "Looks for Ollama, LM Studio, llama.cpp, vLLM, LocalAI and Jan on their usual local ports." })),
     status("local"),
     servers ? (servers.length ? el("ul", { class: "list" }, ...servers.map(server => el("li", {},

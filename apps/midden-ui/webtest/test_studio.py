@@ -364,3 +364,17 @@ class StudioTests(BrowserCase):
         expect(meta).to_contain_text("…/nested/importer")
         expect(meta).to_have_attribute("title", long_path)
 
+    def test_directory_bundle_deep_link_filters_files_and_opens_manifest(self):
+        self.host.contents.update({
+            "corpus-export/manifest.json": '{"schema":"midden.corpus/v1"}',
+            "corpus-export/train.jsonl": '{"id":"r1"}\n',
+            "notes.md": "# Unrelated note",
+        })
+        self.original_files = dict(self.host.contents)
+        self.open("#/files/corpus-export")
+        expect(self.page.locator("#fileFilter")).to_have_value("corpus-export/")
+        expect(self.page.locator("#fileName")).to_have_text("corpus-export/manifest.json")
+        expect(self.page.locator("#fileContent")).to_contain_text("midden.corpus/v1")
+        expect(self.page.locator("#fileCount")).to_have_text("2 of 5")
+
+

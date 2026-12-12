@@ -125,13 +125,14 @@ function bindWorkspace(id) {
   if (rebinding) bus.emit("workspace-changed", id);
   return true;
 }
-async function request(path, method = "GET", body, signal) {
+async function request(path, method = "GET", body, signal, timeoutMs = 30000) {
   if (method !== "GET" && !state.csrf) throw new Error("Midden has not supplied a CSRF token. Reload Midden before trying again.");
   const headers = method === "GET" ? {} : { "X-Midden-CSRF": state.csrf };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  const timeout = AbortSignal.timeout(Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30000);
   const response = await fetch(path, { method, headers, credentials: "same-origin", cache: "no-store",
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000) });
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!response.ok) {
     let failure;
     try { failure = await response.json(); } catch { throw new Error(`HTTP ${response.status}: Midden returned a non-JSON error.`); }
@@ -139,8 +140,8 @@ async function request(path, method = "GET", body, signal) {
   }
   return response;
 }
-async function api(path, method = "GET", body, signal) {
-  const response = await request(path, method, body, signal);
+async function api(path, method = "GET", body, signal, timeoutMs) {
+  const response = await request(path, method, body, signal, timeoutMs);
   if (response.status === 204) return null;
   try { return await response.json(); } catch { throw new Error(`Invalid JSON response from ${path}.`); }
 }
@@ -841,6 +842,24 @@ function clearMedia(element) {
   element.querySelectorAll("audio, video").forEach(player => { player.pause(); player.removeAttribute("src"); player.load(); });
   element.replaceChildren();
 }
+function resolveFileTarget(target) {
+  if (!target) return null;
+  if (state.files.some(file => file.path === target)) return { file: target, filter: null };
+  const prefix = `${target.replace(/\/+$/, "")}/`;
+  const entries = state.files.filter(file => file.path.startsWith(prefix));
+  if (!entries.length) return null;
+  const preferred = ["manifest.json", "SKILL.md", "flow.json", "README.md"]
+    .map(name => `${prefix}${name}`)
+    .find(candidate => entries.some(file => file.path === candidate));
+  return { file: preferred || entries[0].path, filter: prefix };
+}
+async function openFileTarget(target) {
+  const match = resolveFileTarget(target);
+  if (!match) return false;
+  if (match.filter && state.fileFilter !== match.filter) { state.fileFilter = match.filter; renderFiles(); }
+  if (match.file !== state.selectedFile) await selectFile(match.file);
+  return true;
+}
 async function loadFiles() {
   const version = ++state.filesRequest, scope = state.scope;
   $("refreshFiles").disabled = true; clearError("filesError");
@@ -853,6 +872,8 @@ async function loadFiles() {
       state.selectedFile = null; state.fileRequest++; $("filePreview").hidden = true; $("fileEmpty").hidden = false;
       $("previewDialog").close();
       $("fileFrame").removeAttribute("src"); throw new Error("The selected file is no longer listed in the workspace.");
+    } else if (route.name === "files" && route.params[0]) {
+      await openFileTarget(route.params[0]);
     }
   } catch (reason) {
     if (scope !== state.scope) return;
@@ -975,7 +996,7 @@ function applyRoute() {
     renderChat(); renderActivity();
   }
   if (next.name === "files" && previous && previous !== "files") run(loadFiles, "filesError");
-  if (next.name === "files" && next.params[0] && next.params[0] !== state.selectedFile && state.files.some(file => file.path === next.params[0])) run(() => selectFile(next.params[0]), "filesError");
+  if (next.name === "files" && next.params[0]) run(() => openFileTarget(next.params[0]), "filesError");
   if ((previous && previous !== next.name) || state.focusComposer) requestAnimationFrame(() => {
     if (route.name !== next.name) return;
     // Move focus to the new view only if it has not already moved there. A fast
@@ -1002,7 +1023,7 @@ async function refreshWorkspace() {
       }
     }), run(async () => {
       await loadFiles();
-      if (route.name === "files" && route.params[0] && state.files.some(file => file.path === route.params[0])) await selectFile(route.params[0]);
+      if (route.name === "files" && route.params[0]) await openFileTarget(route.params[0]);
     }, "filesError")]);
   } finally { if (scope === state.scope) { state.booting = false; controls(); } }
 }

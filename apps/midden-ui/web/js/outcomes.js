@@ -18,5 +18,5 @@ export const OUTCOMES = [
 ];
 
 export function collectionContext(info) {
-  return { kind: "collection", label: info.path, text: `Selected collection ${info.path}. Read and verify its retained records with midden collection read/verify ${info.path} before using them (midden_read expects a view ID or tool+session, not a collection path); recorded claims are not independently proven facts.` };
+  return { kind: "collection", label: info.path, text: `Selected collection ${info.path}. Read and verify its retained records with midden collection read/verify ${info.path} before using them; recorded claims are not independently proven facts.` };
 }
