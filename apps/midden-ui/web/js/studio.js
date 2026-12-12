@@ -1,7 +1,7 @@
 import { el, button, field, errorBox } from "/js/components.js";
 import { OUTCOMES, collectionContext } from "/js/outcomes.js";
 
-let root, ctx, outcome, sources, brief, destination, format, action, report, replayFields, deterministicFields;
+let root, ctx, outcome, sources, brief, briefField, destination, format, action, report, replayFields, deterministicFields, prepNote, modelsLink, viewSub;
 let budget, privacy, skillName, intentPath, corpusSeed, deterministicOut;
 let budgetField, privacyField, skillField, intentField, seedField;
 let collections = [], busy = false, request = 0;
@@ -20,8 +20,17 @@ function update() {
   const kind = outcome.value;
   const replay = kind === "replay";
   const deterministic = kind in DEFAULT_BUNDLE_OUTS;
+  const offline = replay || deterministic;
   replayFields.hidden = !replay;
   deterministicFields.hidden = !deterministic;
+  briefField.hidden = offline;
+  modelsLink.hidden = offline;
+  if (viewSub) viewSub.textContent = offline
+    ? "Run deterministic local exports directly from your collected evidence — no model required."
+    : "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files.";
+  prepNote.textContent = offline
+    ? "Runs locally without a model and writes ordinary files to your workspace."
+    : "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools.";
   if (deterministic) {
     budgetField.hidden = kind !== "context-pack";
     privacyField.hidden = kind !== "context-pack" && kind !== "corpus";
@@ -64,13 +73,16 @@ async function load() {
     }
     if (!collections.length) {
       sources.value = "";
+      coldStart.hidden = false;
       coldStart.replaceChildren(
         el("strong", { text: "Before you create" }),
         el("ol", {},
-          el("li", { text: "Browse Sessions" }),
+          el("li", {}, el("a", { text: "Browse Sessions", attrs: { href: "#/sessions" } })),
           el("li", { text: "Collect Evidence" }),
           el("li", { text: "Create" })),
         el("p", { class: "quiet", text: "Replay and local bundles work offline. Model-assisted outcomes require a connected model." }));
+    } else {
+      coldStart.hidden = true;
     }
     initialCollectionLoad = false;
     report.replaceChildren();
@@ -155,22 +167,28 @@ export default {
     skillField = field("Skill folder", skillName, "For skill bundles: e.g. midden-skill-builder, midden-flow-builder, midden-corpus-builder, short-form, report or teaching.");
     intentField = field("Flow intent file", intentPath, "For flow bundles: a Midden flow-intent JSON file in this workspace.");
     seedField = field("Corpus seed", corpusSeed, "The same seed and records produce the same splits.");
+    const outField = field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten.");
+    outField.classList.add("span-full");
     deterministicFields = el("div", { class: "studio-fields" },
-      budgetField, privacyField, skillField, intentField, seedField,
-      field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten."));
+      budgetField, privacyField, skillField, intentField, seedField, outField);
     action = button("Prepare conversation", { primary: true, type: "submit", disabled: true });
     actionReason = el("span", { class: "action-reason quiet", attrs: { role: "status" } });
     actionReason.hidden = true;
     coldStart = el("div", { class: "cold-start", attrs: { "aria-live": "polite" } });
+    coldStart.hidden = true;
     report = el("div", { class: "studio-report", attrs: { "aria-live": "polite" } });
+    briefField = field("Audience, scope and delivery details", brief);
+    prepNote = el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." });
+    modelsLink = el("a", { text: "Models and connections", attrs: { href: "#/models" } });
+    viewSub = el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." });
     outcome.addEventListener("change", () => { update(); });
     sources.addEventListener("change", () => { explicitCollection = true; update(); });
-    root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." })),
+    root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), viewSub),
+      coldStart,
       el("form", { class: "studio-form", on: { submit: start } }, field("What would you like to make?", outcome), field("Source collection", sources),
         el("div", { class: "row" }, el("a", { text: "Browse sessions", attrs: { href: "#/sessions" } }), el("a", { text: "Inspect collections", attrs: { href: "#/sources" } }), button("Refresh collections", { small: true, onClick: load })),
-        field("Audience, scope and delivery details", brief), replayFields, deterministicFields,
-        el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." }),
-        el("div", { class: "row" }, action, actionReason, el("a", { text: "Models and connections", attrs: { href: "#/models" } }))), coldStart, report);
+        briefField, replayFields, deterministicFields, prepNote,
+        el("div", { class: "row" }, action, actionReason, modelsLink)), report);
     ctx.bus.on("status", update);
     ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); explicitCollection = false; request++; if (!root.hidden) load(); });
     ctx.bus.on("files-changed", () => { if (!root.hidden && !busy) load(); });

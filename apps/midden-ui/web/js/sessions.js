@@ -1,4 +1,4 @@
-import { el, button, toolBadge, toolNames, toolLabel, chip, formatBytes, formatDate, relativeTime, formatCount, emptyState, errorBox, loading, copyButton, pager } from "/js/components.js";
+import { el, button, toolBadge, toolNames, toolLabel, compactDir, breakablePath, chip, formatBytes, formatDate, relativeTime, formatCount, emptyState, errorBox, loading, copyButton, pager } from "/js/components.js";
 
 const RISK = 300 * 1048576;
 let root, ctx, bannerSlot, resultsSlot, detailSlot;
@@ -9,12 +9,6 @@ const view = {
 };
 
 function keyOf(session) { return `${session.tool}/${session.id}`; }
-
-function compactDir(dir) {
-  const text = String(dir || "");
-  const parts = text.split(/[\\/]+/).filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : text;
-}
 
 function banner() {
   const configured = ctx.status()?.model?.configured === true;
@@ -140,7 +134,7 @@ function detailPanel() {
     el("dt", { text: "Tool" }), el("dd", { text: toolLabel(session.tool, ctx) }, session.live ? el("span", { class: "live" }) : null, session.live ? " live" : ""),
     el("dt", { text: "Writer version" }), el("dd", { text: session.version || "not recorded" }),
     el("dt", { text: "Session" }), el("dd", { class: "mono" }, session.id, " ", copyButton(session.id)),
-    el("dt", { text: "Workspace" }), el("dd", { class: "mono", text: session.dir || "not recorded" }),
+    el("dt", { text: "Workspace" }), session.dir ? el("dd", { class: "mono path-wrap" }, breakablePath(session.dir), " ", copyButton(session.dir)) : el("dd", { class: "mono", text: "not recorded" }),
     session.repo ? el("dt", { text: "Repository" }) : null, session.repo ? el("dd", { class: "mono", text: session.repo }) : null,
     el("dt", { text: "Updated" }), el("dd", { text: `${formatDate(session.updated)} · started ${formatDate(session.created)}` }),
     el("dt", { text: "Turns" }), el("dd", { text: `${session.turns}${formatBytes(session.bytes) ? ` · transcript ${formatBytes(session.bytes)}` : ""}` }, session.bytes >= RISK ? el("span", { class: "flag", text: "watch" }) : null));

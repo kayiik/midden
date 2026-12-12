@@ -52,7 +52,7 @@ export function quoteCheck(root, ctx) {
         [el("option", { text: "No collections in this workspace", attrs: { value: "" } })]));
     } catch (reason) { loaded = false; result.textContent = reason.message; }
   }
-  const check = button("Check", { onClick: async () => {
+  const check = button("Check", { primary: true, onClick: async () => {
     if (!collection.value || !record.value.trim() || !quote.value.trim()) { result.textContent = "Choose a collection, a record id and the quoted text."; return; }
     check.disabled = true; result.textContent = "Checking...";
     try {
@@ -86,7 +86,13 @@ export function quoteCheck(root, ctx) {
       matches.replaceChildren(...records.map(match => {
         const index = match.reference?.record_index;
         const role = match.role || match.kind || "record";
-        const text = String(match.text || match.excerpt || "").replace(/\s+/g, " ").trim().slice(0, 160);
+        const rawText = String(match.text || match.excerpt || "").replace(/\s+/g, " ").trim();
+        let text = rawText;
+        if (rawText.length > 160) {
+          const cut = rawText.slice(0, 160);
+          const space = cut.lastIndexOf(" ");
+          text = `${space > 80 ? cut.slice(0, space) : cut}…`;
+        }
         const label = `#${Number.isFinite(index) ? index : ""}${Number.isFinite(index) ? " " : ""}(${role}) — ${text}`;
         return button(label, { small: true, onClick: () => {
           record.value = match.id || "";
@@ -101,7 +107,7 @@ export function quoteCheck(root, ctx) {
   } });
   const details = el("details", { class: "card quote-check" }, el("summary", { text: "Check a quote against a source record" }),
     field("Collection", collection), field("Record", record), field("Quote", quote),
-    el("div", { class: "row" }, check, find), matches, result);
+    el("div", { class: "row" }, check, find), result, matches);
   details.addEventListener("toggle", () => { if (details.open) loadCollections(); });
   ctx.bus.on("files-changed", () => { loaded = false; if (details.open) loadCollections(); });
   root.replaceChildren(details);

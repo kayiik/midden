@@ -99,10 +99,10 @@ function instanceCard(instance, state) {
     status(where));
 }
 
-function freeSection() {
+function freeSection(state) {
   const outcomes = view.free?.outcomes || [];
   return el("section", { class: "section" }, el("h2", { text: "Free models, no key" }),
-    el("div", { class: "row" }, button("Try free models", { primary: true, disabled: !!view.busy, onClick: () => act("free", async () => {
+    el("div", { class: "row" }, button("Try free models", { primary: !state?.configured, disabled: !!view.busy, onClick: () => act("free", async () => {
       const result = await ctx.api("/api/models/free", "POST", {});
       view.free = result; return result;
     }) }), el("span", { class: "sub", text: "Checks a few public services. Your prompts go to the service that answers." })),
@@ -380,7 +380,7 @@ function render() {
   body.push(defaultSection(state));
   body.push(el("section", { class: "section" }, el("h2", { text: "Connected" }),
     state.instances.length ? el("div", { class: "stack" }, ...state.instances.map(instance => instanceCard(instance, state))) : emptyState("Nothing connected yet", "Try the free models, connect a local server, or add a provider below.")));
-  body.push(freeSection(), localSection(), keySection(state), extensionSection(state), routesSection(state));
+  body.push(freeSection(state), localSection(), keySection(state), extensionSection(state), routesSection(state));
   root.replaceChildren(...body);
 }
 
