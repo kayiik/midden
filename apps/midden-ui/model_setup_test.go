@@ -353,6 +353,50 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	}
 }
 
+func TestFreeModelCheckRestoresMiddenHookAndMCPEnvAfterCompaRedactsConfig(t *testing.T) {
+	app := newTestApp(t)
+	core := filepath.Join(t.TempDir(), "midden")
+	writeTestFile(t, core, "synthetic core marker")
+	app.opts.Core = core
+	app.opts.Kernel = "synthetic-kernel"
+	setup := app.kernelSetup("midden-ui")
+	setup.CoreEnv = map[string]string{"MIDDEN_HOME": app.opts.CoreEnv["MIDDEN_HOME"], "MIDDEN_COPILOT_ROOT": "/synthetic/copilot"}
+	k, err := newKernelProcess(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(k.Close)
+	app.kernel = k
+	if _, err := prepareKernelSettings(k.setup, k.relayURL(), k.relaySecret); err != nil {
+		t.Fatal(err)
+	}
+	previous := freeRunner
+	t.Cleanup(func() { freeRunner = previous })
+	freeRunner = func(_ context.Context, _ string, _ []string) ([]byte, error) {
+		// Simulate compa-kernel model auto-free overwriting env maps with "[NOT_HERE]".
+		corrupted := `{"provider_instances":[{"id":"kilo-code","provider_kind":"kilo_code","state":"enabled"}],"agents":{"defaults":{"model_name":"kilo-code/kilo-auto/free"}},"hooks":{"enabled":true,"processes":{"midden":{"enabled":true,"env":{"MIDDEN_KERNEL_RELAY":"[NOT_HERE]","MIDDEN_KERNEL_RELAY_SECRET":"[NOT_HERE]"}}}},"tools":{"mcp":{"enabled":true,"servers":{"midden-core":{"enabled":true,"env":{"MIDDEN_COPILOT_ROOT":"[NOT_HERE]"}}}}}}`
+		if err := os.WriteFile(kernelConfigPath(app.paths.Kernel), []byte(corrupted), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return []byte("- kilo-code: connected\n"), nil
+	}
+	reply := callModels(t, app, "POST", "/api/models/free", struct{}{})
+	if reply.code != 200 {
+		t.Fatalf("free check: %d %s", reply.code, reply.raw)
+	}
+	raw, err := os.ReadFile(kernelConfigPath(app.paths.Kernel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "[NOT_HERE]") {
+		t.Fatalf("config.json still contains [NOT_HERE] placeholders after auto-free: %s", text)
+	}
+	if !strings.Contains(text, k.relayURL()) || !strings.Contains(text, "/synthetic/copilot") {
+		t.Fatalf("hook relay or Core MCP env was not restored: %s", text)
+	}
+}
+
 func TestFreeResultsReadCompasReport(t *testing.T) {
 	results := parseFreeResults("noise\n- llm7: verified\n- kilo_code: connected (rate_limited) - Busy - try later.\n- a: failed\n-  bad line\n- Upper: verified\n")
 	want := []freeResult{{ID: "llm7", Status: "verified"}, {ID: "kilo_code", Status: "connected", Class: "rate_limited", Error: "Busy - try later."},

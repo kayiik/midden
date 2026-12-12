@@ -5,10 +5,16 @@ let root, ctx, bannerSlot, resultsSlot, detailSlot;
 let toolInput, daysInput, workspaceInput, allInput, queryInput, clearBtn;
 const view = {
   filters: { tool: "", days: "7", workspace: "", all: false },
-  query: "", offset: 0, inventory: null, hits: null, selected: null, detail: null, request: 0,
+  query: "", offset: 0, prevOffsets: [], inventory: null, hits: null, selected: null, detail: null, request: 0,
 };
 
 function keyOf(session) { return `${session.tool}/${session.id}`; }
+
+function compactDir(dir) {
+  const text = String(dir || "");
+  const parts = text.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : text;
+}
 
 function banner() {
   const configured = ctx.status()?.model?.configured === true;
@@ -52,7 +58,7 @@ function filterForm() {
   allInput = el("input", { attrs: { type: "checkbox" } }); allInput.checked = view.filters.all;
   const apply = () => {
     view.filters = { tool: toolInput.value, days: daysInput.value, workspace: workspaceInput.value.trim(), all: allInput.checked };
-    view.offset = 0; view.query = ""; view.hits = null; queryInput.value = ""; load();
+    view.offset = 0; view.prevOffsets = []; view.query = ""; view.hits = null; queryInput.value = ""; load();
   };
   [toolInput, daysInput, allInput].forEach(input => input.addEventListener("change", apply));
   const form = el("form", { class: "filters", on: { submit: event => { event.preventDefault(); apply(); } } },
@@ -85,7 +91,7 @@ function sessionRows(sessions) {
     const row = el("tr", { class: view.selected === keyOf(session) ? "sel" : "" },
       el("td", {}, toolBadge(session.tool, toolLabel(session.tool, ctx))),
       el("td", {}, el("a", { class: "session-link", text: session.title || "Untitled session", attrs: { href } }), session.live ? el("span", { class: "live", attrs: { title: "Live", "aria-label": "live" } }) : null),
-      el("td", { class: "mono", text: session.dir || "" }),
+      el("td", { class: "mono", text: compactDir(session.dir), attrs: { title: session.dir || "" } }),
       el("td", { text: relativeTime(session.updated), attrs: { title: formatDate(session.updated) } }),
       el("td", { class: "num", text: Number.isFinite(session.turns) ? String(session.turns) : "" }),
       el("td", { class: "num" }, el("span", { class: size === "on request" ? "quiet" : "", text: size }), session.bytes >= RISK ? el("span", { class: "flag", text: "watch" }) : null));
@@ -106,7 +112,7 @@ function results() {
     for (const hit of hits) {
       const session = hit.session;
       box.append(el("button", { class: "hit", attrs: { type: "button" }, on: { click: () => ctx.navigate(`#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}`) } },
-        el("span", { class: "row" }, toolBadge(session.tool), el("strong", { text: session.title || "Untitled session" }), el("span", { class: "quiet", text: `${hit.matches} match${hit.matches === 1 ? "" : "es"} · ${relativeTime(session.updated)}` })),
+        el("span", { class: "row" }, toolBadge(session.tool, toolLabel(session.tool, ctx)), el("strong", { text: session.title || "Untitled session" }), el("span", { class: "quiet", text: `${hit.matches} match${hit.matches === 1 ? "" : "es"} · ${relativeTime(session.updated)}` })),
         el("span", { class: "mono excerpt", text: hit.excerpt || "" })));
     }
     return box;
@@ -115,12 +121,12 @@ function results() {
   const inventory = view.inventory;
   const hidden = !view.filters.all && inventory.excluded_noise > 0 ?
     el("p", { class: "quiet" }, `${inventory.excluded_noise} automated session${inventory.excluded_noise === 1 ? "" : "s"} hidden. `,
-      button("Show them", { small: true, link: true, onClick: () => { view.filters.all = true; view.offset = 0; load(); } })) : null;
+      button("Show them", { small: true, link: true, onClick: () => { view.filters.all = true; view.offset = 0; view.prevOffsets = []; load(); } })) : null;
   if (!inventory.sessions.length) return el("div", {}, emptyState("No sessions in this range", "Widen the time range or include automated sessions."), hidden);
   return el("div", {}, sessionRows(inventory.sessions), hidden,
     pager({ offset: inventory.offset, shown: inventory.sessions.length, total: inventory.total, nextOffset: inventory.next_offset, label: "Sessions",
-      onNext: () => { view.offset = inventory.next_offset; load(); },
-      onPrevious: () => { view.offset = Math.max(0, view.offset - 50); load(); } }),
+      onNext: () => { view.prevOffsets.push(view.offset); view.offset = inventory.next_offset; load(); },
+      onPrevious: () => { view.offset = view.prevOffsets.length ? view.prevOffsets.pop() : Math.max(0, view.offset - 50); load(); } }),
     inventory.warnings?.length ? el("ul", { class: "warnings" }, ...inventory.warnings.map(text => el("li", { class: "quiet", text }))) : null);
 }
 
