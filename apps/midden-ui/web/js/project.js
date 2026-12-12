@@ -1,4 +1,4 @@
-import { el, button, field, loading, errorBox, emptyState, toolLabel } from "/js/components.js";
+import { el, button, field, loading, errorBox, emptyState, toolLabel, compactDir } from "/js/components.js";
 
 let root, ctx, repo, result, refresh, request = 0;
 
@@ -15,7 +15,7 @@ async function load() {
     if (!data.sessions.sessions.length) sessions.append(emptyState("No sessions in this repository scope", "Try another repository name or inspect Sessions directly."));
     else sessions.append(el("ul", { class: "plain-list" }, ...data.sessions.sessions.map(session => el("li", {},
       el("a", { text: session.title || session.id, attrs: { href: `#/sessions/${encodeURIComponent(session.tool)}/${encodeURIComponent(session.id)}` } }),
-      el("span", { class: "quiet", text: ` · ${toolLabel(session.tool, ctx)} · ${session.repo || session.dir || "workspace not recorded"}` })))));
+      el("span", { class: "quiet", text: ` · ${toolLabel(session.tool, ctx)} · ${compactDir(session.repo || session.dir) || "workspace not recorded"}`, attrs: { title: session.dir || session.repo || "" } })))));
     const collections = el("section", { class: "studio-section" }, el("h2", { text: "Source collections" }));
     if (!data.collections.length) collections.append(el("p", { class: "quiet", text: "No collection declares a source in this snapshot. Save selected evidence in Sources." }));
     else collections.append(el("ul", { class: "plain-list" }, ...data.collections.map(path => el("li", {}, el("a", { text: path, attrs: { href: `#/sources/${encodeURIComponent(path)}` } })))));
@@ -33,7 +33,7 @@ async function load() {
 export default {
   mount(element, context) {
     root = element; ctx = context;
-    repo = el("input", { attrs: { type: "search", placeholder: "All repositories / workspace outputs" } });
+    repo = el("input", { attrs: { type: "search", placeholder: "All repositories" } });
     refresh = button("Read project", { primary: true, type: "submit" }); result = el("div");
     root.append(el("div", { class: "view-heading" }, el("h1", { text: "Project work" }), el("p", { class: "sub", text: "Follow recorded sessions into their collections and saved deliverables. Associations are explicit source IDs and ordinary manifests." })),
       el("form", { class: "filters", on: { submit: event => { event.preventDefault(); load(); } } }, field("Repository contains", repo), refresh), result);

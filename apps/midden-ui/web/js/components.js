@@ -7,6 +7,23 @@ export function toolLabel(tool, ctx) {
   return ctx?.status?.()?.harnesses?.[tool] || toolNames[tool] || tool;
 }
 
+export function compactDir(dir) {
+  const text = String(dir || "").trim();
+  const parts = text.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : text;
+}
+
+export function breakablePath(path) {
+  const fragment = document.createDocumentFragment();
+  const chunks = String(path || "").split(/([\\/])/);
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    fragment.append(document.createTextNode(chunk));
+    if (chunk === "/" || chunk === "\\") fragment.append(document.createElement("wbr"));
+  }
+  return fragment;
+}
+
 export function el(tag, options = {}, ...children) {
   const element = document.createElement(tag);
   if (options.class) element.className = options.class;

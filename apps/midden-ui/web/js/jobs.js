@@ -44,6 +44,7 @@ async function load() {
     if (id !== request) return;
     if (!Array.isArray(data.jobs)) throw new Error("Midden returned an invalid job list.");
     notice.textContent = `${data.notice} Kernel: ${data.kernel_state}.`;
+    notice.className = data.kernel_state === "ready" ? "info-notice" : "setup-notice";
     const selected = conversation.value, conversations = ctx.conversations();
     const key = JSON.stringify(conversations.map(item => [item.id, item.title]));
     if (key !== deliveryKey && document.activeElement !== conversation) {
@@ -85,7 +86,7 @@ export default {
     expression = el("input", { attrs: { value: "0 9 * * 1-5", maxlength: 100, spellcheck: "false" } });
     zone = el("input", { attrs: { value: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", maxlength: 100 } });
     at = el("input", { attrs: { type: "datetime-local" } });
-    notice = el("p", { class: "setup-notice", attrs: { role: "note" } }); listing = el("div"); status = el("div", { attrs: { "aria-live": "polite" } });
+    notice = el("p", { class: "info-notice", attrs: { role: "note" } }); listing = el("div"); status = el("div", { attrs: { "aria-live": "polite" } });
     save = button("Save scheduled job", { primary: true, type: "submit" }); cancel = button("Cancel editing", { onClick: reset }); cancel.hidden = true;
     refreshJobs = button("Refresh jobs", { small: true, onClick: load });
     const timed = el("div", { class: "studio-fields" }, field("Cron expression", expression, "Five fields, for example 0 9 * * 1-5."), field("Time zone", zone, "An IANA name, for example UTC or Europe/Prague."));
@@ -94,15 +95,18 @@ export default {
     const choose = () => { timed.hidden = kind.value !== "cron"; repeated.hidden = kind.value !== "every"; once.hidden = kind.value !== "at"; };
     kind.addEventListener("change", choose); choose();
     root.append(el("div", { class: "view-heading" }, el("h1", { text: "Scheduled reports" }), el("p", { class: "sub", text: "Kernel-managed digests and reports, delivered to the selected conversation and ordinary workspace files." })), notice,
-      el("form", { class: "studio-form", on: { submit: event => { event.preventDefault(); act(async () => {
-        const body = { conversation: conversation.value, name: name.value.trim(), message: message.value.trim(), kind: kind.value };
-        if (kind.value === "every") body.everySeconds = Number(seconds.value);
-        else if (kind.value === "cron") { body.expression = expression.value.trim(); body.timeZone = zone.value.trim(); }
-        else { if (!at.value) throw new Error("Choose a one-time date/time."); body.at = new Date(at.value).toISOString(); }
-        const result = await ctx.api(editing ? `/api/jobs/${encodeURIComponent(editing)}` : "/api/jobs", editing ? "PUT" : "POST", body);
-        reset(); choose(); return result;
-      }); } } }, field("Job name", name), field("Delivery conversation", conversation), field("Report request and selected sources", message), field("Schedule type", kind), timed, repeated, once,
-        el("div", { class: "row" }, save, cancel)), status, el("section", { class: "studio-section" }, el("div", { class: "row" }, el("h2", { text: "Saved jobs" }), refreshJobs), listing));
+      el("div", { class: "jobs-grid" },
+        el("div", {},
+          el("form", { class: "studio-form", on: { submit: event => { event.preventDefault(); act(async () => {
+            const body = { conversation: conversation.value, name: name.value.trim(), message: message.value.trim(), kind: kind.value };
+            if (kind.value === "every") body.everySeconds = Number(seconds.value);
+            else if (kind.value === "cron") { body.expression = expression.value.trim(); body.timeZone = zone.value.trim(); }
+            else { if (!at.value) throw new Error("Choose a one-time date/time."); body.at = new Date(at.value).toISOString(); }
+            const result = await ctx.api(editing ? `/api/jobs/${encodeURIComponent(editing)}` : "/api/jobs", editing ? "PUT" : "POST", body);
+            reset(); choose(); return result;
+          }); } } }, field("Job name", name), field("Delivery conversation", conversation), field("Report request and selected sources", message), field("Schedule type", kind), timed, repeated, once,
+            el("div", { class: "row" }, save, cancel)), status),
+        el("section", { class: "studio-section jobs-saved" }, el("div", { class: "row" }, el("h2", { text: "Saved jobs" }), refreshJobs), listing)));
     ctx.bus.on("jobs-changed", () => { if (!root.hidden && !busy) load(); });
     ctx.bus.on("workspace-changed", () => { request++; deliveryKey = ""; reset(); listing.replaceChildren(); if (!root.hidden) load(); });
   },

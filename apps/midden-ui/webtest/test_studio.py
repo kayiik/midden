@@ -313,3 +313,54 @@ class StudioTests(BrowserCase):
         expect(self.page.locator("#contextChips")).to_contain_text("sources/synthetic")
         self.page.get_by_role("navigation", name="Conversation list").get_by_role("button", name=re.compile("Research notes")).click()
         expect(self.page.locator("#contextTray")).to_be_hidden()
+
+    def test_sources_tucks_standard_policy_notes_below_actions_and_keeps_actionable_warnings_inline(self):
+        collection = dict(
+            path="sources/synthetic",
+            record_count=3,
+            source_count=1,
+            asset_count=1,
+            records_digest="a" * 64,
+            warnings=[
+                "Embedded bytes are pinned to the source view.",
+                "Limits: 24 MiB per raw record.",
+                "claude sessions were written by an untested agent version (2.1.273).",
+            ],
+        )
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[collection])
+        self.host.routes["POST", "/api/core/collection/verify"] = lambda *_: dict(valid=True, problems=[])
+        self.open("#/sources")
+        card = self.page.locator('[data-path="sources/synthetic"]')
+        expect(card).to_contain_text("untested agent version (2.1.273)")
+        notes = card.locator("details.source-notes")
+        expect(notes).to_contain_text("Collection limits & guarantees (2)")
+        expect(notes).not_to_have_attribute("open", "")
+        notes.locator("summary").click()
+        expect(notes).to_contain_text("Embedded bytes are pinned to the source view.")
+
+    def test_usage_and_project_compact_long_workspace_paths_with_full_title(self):
+        long_path = r"C:\Users\tester\workspaces\deep\nested\importer"
+        self.host.routes["GET", "/api/core/usage-summary"] = lambda *_: dict(
+            sessions_scanned=1,
+            sessions_without_usage=0,
+            partial=False,
+            total=1,
+            rows=[dict(project=long_path, week="2026-12-07", model="demo-model", tool="claude",
+                       calls=2, input_tokens=100, output_tokens=50, usd=0.01, aiu=None, calls_without_cost=0)],
+        )
+        self.host.routes["GET", "/api/studio/project"] = lambda *_: dict(
+            basis="Synthetic test",
+            partial=False,
+            sessions=dict(sessions=[dict(id="s1", tool="claude", title="Fix CSV", dir=long_path, repo="")]),
+            collections=[],
+            outputs=[],
+        )
+        self.open("#/usage")
+        cell = self.page.locator("#view-usage table.usage-table tbody tr td strong").first
+        expect(cell).to_have_text("…/nested/importer")
+        expect(cell).to_have_attribute("title", long_path)
+        self.open("#/project")
+        meta = self.page.locator("#view-project .plain-list li span.quiet").first
+        expect(meta).to_contain_text("…/nested/importer")
+        expect(meta).to_have_attribute("title", long_path)
+

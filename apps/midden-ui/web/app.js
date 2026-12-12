@@ -22,7 +22,7 @@ const bus = {
   on(name, fn) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); return () => listeners.get(name).delete(fn); },
   emit(name, data) { for (const fn of listeners.get(name) || []) { try { fn(data); } catch (reason) { console.error(reason); } } },
 };
-const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map(), active: null,
+const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map(), active: null, turnTimer: null,
   completed: new Set(), seq: 0, revision: 0, connected: false, sending: false, creating: false,
   canceling: false, interrupted: false, source: null, selectedFile: null, fileRequest: 0, filesRequest: 0, statusRequest: 0,
   workspaceId: "", scope: 0, booting: true, selectionMade: false, modelConfigured: false, modelSetupError: "", drafts: new Map(), visiblePermission: null,
@@ -152,10 +152,30 @@ const pending = item => item.activity.filter(event => event.type === "permission
 const asking = item => item.questions.filter(card => !card.result);
 function active(raw, sessionId) {
   const turnId = typeof raw === "string" ? raw : raw?.turnId || raw?.id;
-  return turnId && !state.completed.has(turnId) ? { turnId, sessionId: raw?.sessionId || sessionId } : null;
+  if (!turnId || state.completed.has(turnId)) return null;
+  const startedAt = state.active?.turnId === turnId && Number.isFinite(state.active.startedAt) ? state.active.startedAt : Date.now();
+  return { turnId, sessionId: raw?.sessionId || sessionId, startedAt };
+}
+function syncTurnTimer() {
+  if (state.active && !state.stopped) {
+    if (!state.turnTimer) state.turnTimer = setInterval(() => {
+      if (!state.active || state.stopped) { syncTurnTimer(); return; }
+      controls();
+    }, 1000);
+  } else if (state.turnTimer) {
+    clearInterval(state.turnTimer);
+    state.turnTimer = null;
+  }
+}
+function workingLabel(item) {
+  const elapsed = state.active?.startedAt ? Math.floor((Date.now() - state.active.startedAt) / 1000) : 0;
+  if (elapsed < 3) return "Working...";
+  const tools = item.activity.filter(event => event.type === "tool").length;
+  return tools ? `Working... (${elapsed}s · ${tools} tool ${tools === 1 ? "step" : "steps"})` : `Working... (${elapsed}s)`;
 }
 function controls() {
   const item = entry();
+  syncTurnTimer();
   $("message").disabled = !state.csrf || state.booting || state.creating || (!!state.current && !item.loaded);
   $("message").readOnly = state.sending;
   $("send").disabled = $("message").disabled || !state.modelConfigured || !state.connected || state.sending || item.loading || !!item.error || !!state.active || !$("message").value.trim();
@@ -164,7 +184,7 @@ function controls() {
   $("stop").disabled = state.canceling || !state.csrf;
   $("turnStatus").textContent = state.active ? (state.canceling ? "Stopping..." : asking(entry(state.active.sessionId)).length ? "Your answer needed" :
     pending(entry(state.active.sessionId)).length ? "Permission needed" :
-    state.active.sessionId && state.active.sessionId !== state.current ? "Running in another conversation" : "Working...") :
+    state.active.sessionId && state.active.sessionId !== state.current ? "Running in another conversation" : workingLabel(item)) :
     state.booting ? "Loading workspace..." : state.creating ? "Creating conversation..." : state.sending ? "Starting turn..." : item.loading ? "Loading conversation..." : item.error ? "Conversation unavailable" : state.modelSetupError ? "Model setup needed" : !state.modelConfigured ? "Set up model to send" : state.csrf ? "Ready" : "Midden not loaded";
   if (state.interrupted) $("turnStatus").textContent = state.source?.readyState === EventSource.CLOSED ? "Live updates stopped. Reload Midden to reconnect." :
     `Live updates interrupted. ${state.active ? "Stop is available." : "Reconnecting..."}`;
@@ -458,7 +478,7 @@ async function send() {
     // SSE may finish the turn and refresh history before the HTTP acknowledgement.
     if (!item.messages.slice(before).some(record => record.role === "user" && record.content === text)) item.messages.push({ role: "user", content: text });
     if (item.live?.turnId !== data.turnId) item.live = null;
-    if (!state.completed.has(data.turnId)) { state.active = { turnId: data.turnId, sessionId: id }; state.revision++; }
+    if (!state.completed.has(data.turnId)) { state.active = active(data.turnId, id); state.revision++; }
     if (state.current === id) { $("message").value = savedDraft.text; renderChat(); scrollBottom(); $("message").focus(); }
     run(() => loadSession(id));
   } finally { if (scope === state.scope) { state.sending = false; controls(); } }
@@ -501,6 +521,17 @@ function toolResult(event) {
   if (event.resultTruncated) holder.append(node("p", "quiet", "Result shortened for display."));
   return holder;
 }
+function permissionTarget(event) {
+  const a = event.arguments;
+  if (!a || typeof a !== "object") return "";
+  for (const key of ["path", "file", "command", "out", "url"]) {
+    if (typeof a[key] === "string" && a[key].trim()) {
+      const value = a[key].trim();
+      return value.length > 80 ? `${value.slice(0, 77)}…` : value;
+    }
+  }
+  return "";
+}
 function renderActivity() {
   const item = entry(), outstanding = pending(item);
   const focused = document.activeElement?.dataset.activityFocus;
@@ -532,7 +563,9 @@ function renderActivity() {
     inspect.open = !!event.argumentsOpen;
     inspect.append(inspectSummary, node("pre", "", args(event.arguments)));
     inspect.addEventListener("toggle", () => { if (inspect.isConnected) event.argumentsOpen = inspect.open; });
-    card.append(node("strong", "", `${event.tool} requests permission`), inspect);
+    const targetSummary = permissionTarget(event);
+    card.append(node("strong", "", `${event.tool} requests permission`),
+      ...(targetSummary ? [node("p", "mono quiet permission-target", targetSummary)] : []), inspect);
     for (const allow of [true, false]) {
       const button = node("button", allow ? "primary" : "", allow ? "Allow" : "Deny");
       button.dataset.activityFocus = JSON.stringify([event.permissionId, allow]);
@@ -554,13 +587,12 @@ function renderActivity() {
   controls();
   const first = outstanding[0]?.permissionId, sessionId = state.current;
   if (!first) { state.visiblePermission = null; return; }
+  if (document.activeElement === $("message")) $("message").blur();
   requestAnimationFrame(() => {
     if (state.current !== sessionId || !item.loaded || item.loading || !$("chatScroll").clientHeight || !urgent.isConnected) return;
     const focusedCard = document.activeElement?.closest(".pending-permissions .permission");
     if (previous.contains(document.activeElement) || (state.visiblePermission === first && !focusedCard)) return;
-    const card = focusedCard || urgent.firstElementChild;
-    const target = card.offsetHeight <= $("chatScroll").clientHeight ? card : card.querySelector(".permission-actions");
-    target.scrollIntoView({ block: "nearest" });
+    scrollBottom();
     state.visiblePermission = first;
   });
 }
@@ -605,10 +637,11 @@ function questionElement(card) {
     if (question.multiple) legend.append(node("span", "quiet", " (choose any)"));
     fieldset.append(legend);
     question.options.forEach((option, number) => {
-      const label = node("label", "question-option"), input = node("input"), text = node("span");
+      const label = node("label", "question-option"), input = node("input"), text = node("span"), heading = node("span", "question-option-title");
       input.type = question.multiple ? "checkbox" : "radio"; input.name = `${prefix}-${index}`; input.value = String(option.label);
-      text.append(node("strong", "", String(option.label)));
-      if (option.recommended) text.append(node("span", "recommended", "Recommended"));
+      heading.append(node("strong", "", String(option.label)));
+      if (option.recommended) heading.append(node("span", "recommended", "Recommended"));
+      text.append(heading);
       if (option.description) { const describe = node("small", "", option.description); describe.id = `${prefix}-${index}-${number}`; text.append(describe); input.setAttribute("aria-describedby", describe.id); }
       input.addEventListener("click", () => {
         if (question.multiple) draft.selected = input.checked ? [...new Set([...draft.selected, input.value])] : draft.selected.filter(value => value !== input.value);
@@ -657,7 +690,8 @@ function renderQuestions() {
   const shown = state.questionInView && item.questions.find(card => card.questionId === state.questionInView);
   if (shown?.element && item.loaded && $("chatScroll").clientHeight) {
     state.questionInView = null;
-    requestAnimationFrame(() => { if (shown.element.isConnected) shown.element.scrollIntoView({ block: "nearest" }); });
+    if (document.activeElement === $("message")) $("message").blur();
+    requestAnimationFrame(() => { if (shown.element.isConnected) scrollBottom(); });
   }
 }
 async function answerQuestion(card, cancel) {
@@ -720,7 +754,7 @@ function receive(event) {
   if (otherTurn && ["delta", "message", "permission", "question"].includes(event.type)) return;
   if (!otherTurn && ["delta", "message", "tool", "permission", "question"].includes(event.type)) {
     if (item.live && item.live.turnId !== event.turnId) { item.live = null; if (event.sessionId === state.current) renderLive(); }
-    state.active = { turnId: event.turnId, sessionId: event.sessionId }; state.revision++;
+    state.active = active(event.turnId, event.sessionId); state.revision++;
   }
   if (event.type === "delta" || event.type === "message") {
     if (typeof event.text !== "string") throw new Error("Live message is missing its text.");
@@ -790,11 +824,11 @@ function connect() {
   };
 }
 function renderFiles() {
-  $("fileCount").textContent = String(state.files.length);
   const filter = $("fileFilter");
   if (filter) filter.value = state.fileFilter;
   const query = state.fileFilter.trim().toLowerCase();
   const shown = state.files.filter(file => !query || file.path.toLowerCase().includes(query));
+  $("fileCount").textContent = query ? `${shown.length} of ${state.files.length}` : String(state.files.length);
   $("fileList").replaceChildren(...shown.map(file => {
     const li = node("li"), button = node("button"); button.type = "button";
     button.setAttribute("aria-current", String(file.path === state.selectedFile));
@@ -926,7 +960,7 @@ function applyRoute() {
     if (link.dataset.nav === navName) { link.setAttribute("aria-current", "page"); activeLink = link; } else link.removeAttribute("aria-current");
   });
   if (previous !== next.name) $("main").scrollTop = 0;
-  activeLink?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  activeLink?.scrollIntoView({ block: "nearest", inline: "center" });
   if (previous && previous !== next.name) views[previous]?.hide?.();
   if (previous === "files" && next.name !== "files") $("fileMedia").querySelectorAll("audio, video").forEach(player => player.pause());
   const view = views[next.name];
@@ -1017,6 +1051,13 @@ $("message").addEventListener("input", () => { setDraft(draft(), $("message").va
 $("retryDrafts").addEventListener("click", retryDrafts);
 window.addEventListener("beforeunload", event => {
   if ([...state.drafts.values()].some(record => record.dirty)) { event.preventDefault(); event.returnValue = ""; }
+});
+window.addEventListener("resize", () => {
+  document.querySelector('nav.side a[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  if (route.name === "assistant") {
+    const item = entry();
+    if (pending(item).length || asking(item).length || item.messages.length) requestAnimationFrame(() => scrollBottom());
+  }
 });
 $("message").addEventListener("keydown", event => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); run(send); }

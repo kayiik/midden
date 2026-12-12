@@ -2,8 +2,9 @@ import { el, button, chip, emptyState, errorBox, loading, copyButton, shortId, r
 import { OUTCOMES as CREATION_OUTCOMES } from "/js/outcomes.js";
 
 let root, ctx;
-const view = { collections: null, error: "", focus: "", open: new Map(), moreOpen: new Set(), verify: new Map(), message: "", request: 0 };
+const view = { collections: null, error: "", focus: "", open: new Map(), moreOpen: new Set(), notesOpen: new Set(), verify: new Map(), message: "", request: 0 };
 const AUTO_VERIFY_LIMIT = 500;
+const STANDARD_COLLECTION_NOTE = /^(Embedded bytes|Limits:|Local references|Metadata is not privacy clearance|Only explicitly recorded binary assets|Relative references resolve|Selected source records are data|Credential filtering is not privacy clearance)/i;
 const PRIMARY_OUTCOMES = [
   ["Investigation", "What's worth explaining in these sources? Give grounded opportunities with record references and the gaps that remain."],
   ["Article", "Write an article from these sources. Ask me about the audience and length first if they're unclear."],
@@ -31,11 +32,12 @@ function badge(info) {
 function card(info) {
   const state = view.open.get(info.path);
   const status = view.verify.get(info.path);
-  const primary = el("div", { class: "row starters" }, el("span", { class: "sub", text: "Start an outcome from this collection:" }),
-    ...PRIMARY_OUTCOMES.map(([label, prompt]) => button(label, { small: true, onClick: () => {
-      ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(prompt); ctx.assistant.open();
-    } })),
-    el("a", { class: "button-link", text: "Open in Create", attrs: { href: `#/studio/article/${encodeURIComponent(info.path)}` } }));
+  const primary = el("div", { class: "starters" }, el("p", { class: "sub starter-label", text: "Start an outcome from this collection:" }),
+    el("div", { class: "row" },
+      ...PRIMARY_OUTCOMES.map(([label, prompt]) => button(label, { small: true, onClick: () => {
+        ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(prompt); ctx.assistant.open();
+      } })),
+      el("a", { class: "button-link compact", text: "Open in Create", attrs: { href: `#/studio/article/${encodeURIComponent(info.path)}` } })));
   const more = el("details", { class: "more-outcomes" });
   more.append(el("summary", { text: `More outcomes (${MORE_OUTCOMES.length})` }));
   if (view.moreOpen.has(info.path)) more.setAttribute("open", "");
@@ -44,20 +46,33 @@ function card(info) {
   });
   for (const outcome of MORE_OUTCOMES) {
     if (OFFLINE_OUTCOMES.has(outcome.id)) {
-      more.append(el("a", { class: "button-link", text: outcome.label, attrs: { href: `#/studio/${outcome.id}/${encodeURIComponent(info.path)}` } }));
+      more.append(el("a", { class: "button-link compact", text: outcome.label, attrs: { href: `#/studio/${outcome.id}/${encodeURIComponent(info.path)}` } }));
     } else {
       more.append(button(outcome.label, { small: true, onClick: () => {
         ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(outcome.prompt); ctx.assistant.open();
       } }));
     }
   }
+  const allWarnings = info.warnings || [];
+  const actionableWarnings = allWarnings.filter(text => !STANDARD_COLLECTION_NOTE.test(String(text || "").trim()));
+  const policyNotes = allWarnings.filter(text => STANDARD_COLLECTION_NOTE.test(String(text || "").trim()));
+  let notes = null;
+  if (policyNotes.length) {
+    notes = el("details", { class: "source-notes" },
+      el("summary", { text: `Collection limits & guarantees (${policyNotes.length})` }),
+      el("ul", { class: "warnings" }, ...policyNotes.map(text => el("li", { class: "quiet", text }))));
+    if (view.notesOpen.has(info.path)) notes.setAttribute("open", "");
+    notes.addEventListener("toggle", () => {
+      if (notes.open) view.notesOpen.add(info.path); else view.notesOpen.delete(info.path);
+    });
+  }
   const element = el("div", { class: `card collection${view.focus === info.path ? " focus" : ""}`, dataset: { path: info.path } },
     el("div", { class: "row" }, el("h2", { class: "mono", text: info.path }), badge(info)),
-    el("p", { class: "sub" }, `${info.record_count} record${info.record_count === 1 ? "" : "s"} · ${info.source_count} source session${info.source_count === 1 ? "" : "s"} · ${info.asset_count ? `${info.asset_count} asset${info.asset_count === 1 ? "" : "s"}` : "no assets"} · `,
-      el("span", { class: "mono", text: shortId(info.records_digest, 10) }), copyButton(info.records_digest)),
+    el("p", { class: "sub row" }, el("span", { text: `${info.record_count} record${info.record_count === 1 ? "" : "s"} · ${info.source_count} source session${info.source_count === 1 ? "" : "s"} · ${info.asset_count ? `${info.asset_count} asset${info.asset_count === 1 ? "" : "s"}` : "no assets"}` }),
+      el("span", { class: "nowrap" }, el("span", { class: "mono", text: shortId(info.records_digest, 10) }), copyButton(info.records_digest))),
     status?.result && !status.result.valid ? el("ul", { class: "warnings" }, ...status.result.problems.map(problem => el("li", { class: "error", text: problem }))) : null,
     status?.error ? errorBox(status.error) : null,
-    info.warnings?.length ? el("ul", { class: "warnings" }, ...info.warnings.map(text => el("li", { class: "quiet", text }))) : null,
+    actionableWarnings.length ? el("ul", { class: "warnings" }, ...actionableWarnings.map(text => el("li", { class: "warnt", text }))) : null,
     el("div", { class: "row" },
       button(state?.mode === "read" ? "Hide records" : "Read", { small: true, onClick: () => state?.mode === "read" ? (view.open.delete(info.path), render()) : readRecords(info, 0) }),
       button("Search", { small: true, onClick: () => { view.open.set(info.path, { mode: "search", query: "", page: null }); render(); } }),
@@ -65,7 +80,7 @@ function card(info) {
       button("Export…", { small: true, onClick: () => exportDialog(info) }),
       view.collections.length > 1 ? button("Merge…", { small: true, onClick: () => mergeDialog(info) }) : null,
       button("Use in chat", { small: true, link: true, onClick: () => { ctx.assistant.addContext(contextFor(info)); ctx.assistant.open(); } })),
-    primary, more);
+    primary, more, notes);
   if (state) element.append(panel(info, state));
   return element;
 }
