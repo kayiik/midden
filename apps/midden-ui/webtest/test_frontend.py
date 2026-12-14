@@ -731,6 +731,26 @@ class FrontendTests(BrowserCase):
         expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
         expect(self.page.locator("#messages .user")).to_have_count(1)
 
+    def test_replayed_answer_does_not_reappear_under_a_later_cancelled_turn(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Give me an exercise."),
+                               dict(role="assistant", turnId="first", content="The completed exercise."),
+                               dict(role="user", content="Start a longer one.")]
+        session["outcomes"] = [dict(turnId="first", messageIndex=0, status="completed"),
+                               dict(turnId="second", messageIndex=2, status="cancelled")]
+        # Reconnect can replay the first turn before the saved transcript arrives.
+        self.host.replay = [dict(type="message", sessionId="s1", turnId="first", text="The completed exercise."),
+                            dict(type="turn_done", sessionId="s1", turnId="first"),
+                            dict(type="error", sessionId="s1", turnId="second", error="Cancelled")]
+        with self.hold_api("GET", "/api/sessions/s1") as gate:
+            self.open()
+            self.wait_for_gate(gate)
+            expect(self.page.locator("#liveMessage")).to_contain_text("The completed exercise.")
+            gate.release.set()
+        expect(self.page.locator(".turn-outcome")).to_contain_text("Turn status: Cancelled")
+        expect(self.page.locator("#messages .assistant")).to_have_count(1)
+        expect(self.page.locator("#messages > .user + .turn-outcome")).to_have_count(1)
+
     def test_second_turn_does_not_display_the_previous_reply_as_new_output(self):
         self.open()
         self.start_turn()

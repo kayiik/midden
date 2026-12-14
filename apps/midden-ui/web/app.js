@@ -494,6 +494,10 @@ async function loadSession(id) {
     if (outcomes.some(outcome => !["running", "completed", "failed", "cancelled", "interrupted"].includes(outcome.status) ||
         !Number.isInteger(outcome.messageIndex) || messages[outcome.messageIndex]?.role !== "user" || !outcome.turnId)) throw new Error("Midden returned an invalid turn outcome.");
     item.messages = messages; item.outcomes = outcomes; item.loaded = true;
+    // The event stream can replay an older reply before history arrives.
+    // Keep a partial answer only while it belongs to the latest unfinished turn.
+    const streamed = item.live && outcomes.find(o => o.turnId === item.live.turnId);
+    if (streamed && (streamed.status === "completed" || streamed !== outcomes.at(-1))) item.live = null;
     outcomes.filter(outcome => outcome.status !== "running").forEach(outcome => state.completed.add(outcome.turnId));
     if (state.active && state.completed.has(state.active.turnId)) { state.active = null; state.canceling = false; }
     if (data.activeTurn && revision === state.revision) state.active = active(data.activeTurn, id);
