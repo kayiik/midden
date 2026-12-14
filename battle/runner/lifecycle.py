@@ -393,9 +393,17 @@ class ScenarioRuntime:
             except Exception:
                 pass
         if self.private_run:
-            try:
-                self.private_run.cleanup()
-            except OSError:
-                errors.append("Could not remove the private live runtime directory: " + str(self.state_root))
+            # Windows can release the kernel's handles just after the UI exits.
+            deadline = time.monotonic() + 3
+            while True:
+                try:
+                    self.private_run.cleanup()
+                    break
+                except OSError as exc:
+                    locked = isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (32, 33, 145)
+                    if not locked or time.monotonic() >= deadline:
+                        errors.append("Could not remove the private live runtime directory: " + str(self.state_root))
+                        break
+                    time.sleep(0.1)
         else:
             self.copy_kernel_artifacts()

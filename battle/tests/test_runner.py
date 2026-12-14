@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.dont_write_bytecode = True
 
@@ -19,7 +20,7 @@ from runner.live_hooks import _failure_reason  # noqa: E402
 from runner.lifecycle import ScenarioRuntime  # noqa: E402
 from runner.evidence import EvidencePack  # noqa: E402
 from runner.judge import extract_judge_json, run_judge  # noqa: E402
-from runner.scheduler import check_slot_available, load_scenarios, run_scenarios  # noqa: E402
+from runner.scheduler import check_slot_available, execute_one_scenario, load_scenarios, run_scenarios  # noqa: E402
 
 
 class BattleRunnerTests(unittest.TestCase):
@@ -101,6 +102,34 @@ class BattleRunnerTests(unittest.TestCase):
             self.assertTrue(runtime.verify_stores_untouched()["untouched"])
             runtime.teardown()
             self.assertFalse(runtime.state_root.exists())
+
+    def test_live_cleanup_retries_transient_lock_and_never_passes_leftover_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = ScenarioRuntime(scenario_id="discovery", scenario_dir=root, binaries=None,
+                                      evidence=EvidencePack(root, "discovery"), discovery_pile=True, start_app=False)
+            cleanup = runtime.private_run.cleanup
+            self.addCleanup(cleanup)
+            locked = [True, False]
+
+            def release():
+                if locked.pop(0):
+                    raise PermissionError("busy")
+                cleanup()
+
+            with patch.object(runtime.private_run, "cleanup", side_effect=release):
+                runtime.teardown()
+                self.assertFalse(runtime.state_root.exists())
+                self.assertFalse(runtime.evidence.cleanup_errors)
+
+            def lock_private_state(owned):
+                self.addCleanup(owned.private_run.cleanup)
+                owned.private_run.cleanup = Mock(side_effect=OSError("permanent"))
+
+            with patch.object(ScenarioRuntime, "setup", lock_private_state):
+                result = execute_one_scenario(dict(id="test", discovery_pile=True, start_app=False, steps=[]),
+                                              cfg={}, binaries=None, run_dir=root)
+                self.assertEqual(result["status"], HARNESS_FAIL)
 
     def test_quota_and_tool_refusal_are_external_but_a_kernel_error_is_not(self):
         self.assertIn("429", _failure_reason("OpenAI-compatible returned HTTP 429: private-text"))

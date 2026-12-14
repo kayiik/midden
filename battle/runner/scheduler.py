@@ -166,6 +166,8 @@ def execute_one_scenario(spec: dict, *, cfg: dict, binaries: BinarySet, run_dir:
         driver.close()
         runtime.teardown()
 
+    if status == PASS and evidence.cleanup_errors:
+        status, summary = HARNESS_FAIL, "Scenario checks passed but cleanup did not finish; see cleanup_errors."
     duration = round(time.monotonic() - started, 3)
     evidence.write_result(
         status=status,
