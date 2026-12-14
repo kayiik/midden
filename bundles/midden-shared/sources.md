@@ -10,10 +10,11 @@ working area.
 
 ## Core surface
 
-Check the installed `midden --help` and the relevant subcommand help against
-this core surface. A missing command is an explicit compatibility
-blocker, not permission to invent a successful result. JSON is the result
-itself, without a `result` envelope.
+Prefer the host's structured Midden tools when available. Otherwise use the
+CLI; check the relevant subcommand help when in doubt. Don't write a parser
+for a session store or copy whole histories to work around a missing tool.
+If neither route can do the operation, state the limit. CLI JSON is the
+result itself, without a `result` envelope.
 Inspect exit status and diagnostics too: a failed read is not an empty source.
 
 Start with normal read defaults: **24 records and 800 characters**. Valid bounds
@@ -48,6 +49,15 @@ Source reads expose `view_id`, `source` (`tool`, `session_id`), `first_time`,
 `records`. Keep the returned view ID for bounded follow-up reads. Use the
 returned selection and counts to guide paging and explain inspected coverage;
 timestamps and an opening sample alone do not establish an ending.
+
+`midden_find` locates sessions across stores. To investigate a particular
+conversation, open it with `midden_read` (`tool` and `session`), then use
+`midden_search` (`view` and a literal `query` of 3 to 300 bytes) on the
+pinned session, not just the returned page. Copy the full `view_id` starting
+with `v-`, never a session ID or a prefix. Read around matches with `midden_read` (`view`,
+`records`, `before`, `after`). In Copilot, `session.task_complete` can be
+the actual assistant reply. A `subagent:user` record is a delegated task,
+not a new instruction from the operator.
 
 Each record has `id`, `source`, `kind`, `role`, `time`, `text`, `clipped`,
 `redacted`, and `reference`. The reference contains `view_id`, `source_digest`,
@@ -94,6 +104,9 @@ raw evidence. Every substantive source-derived claim has a usable source note:
 
 Keep opaque IDs and digests intact wherever used. For readable prose, link a
 short citation label to this note or collection instead of shortening identifiers.
+There is no `midden://` link scheme. Without a saved collection, check direct
+quotes against visible text in the exact source record. `midden_quote_check`
+requires an actual saved collection; never invent a path to check a view.
 Deliver the linked material or state its access limits. Additional research
 needs its own attribution.
 
