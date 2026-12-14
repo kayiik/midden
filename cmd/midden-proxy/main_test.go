@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kayiik/midden/internal/core"
 )
 
 func TestProxyRejectsNonLoopbackAndCredentials(t *testing.T) {
@@ -56,17 +58,11 @@ func TestProxyForwardsAndReportsStatus(t *testing.T) {
 func TestProxyInjectsPackAndLogsSanitizedTelemetry(t *testing.T) {
 	tmp := t.TempDir()
 	packPath := filepath.Join(tmp, "pack.json")
-	rawPack := []byte(`{
-  "schema": "midden.context-pack/v1",
-  "collection": "eval-collection",
-  "privacy_tier": "public",
-  "token_budget": 128,
-  "estimated_tokens": 24,
-  "records_selected": 1,
-  "records": [
-    {"id": "claude:s1:0", "text": "Use path-salted SessionKey to prevent cross-store collisions."}
-  ]
-}`)
+	fixture := core.ContextPack{Schema: core.ContextPackSchema, Collection: "eval-collection", PrivacyTier: "public",
+		TokenBudget: 128, EstimatedTokens: 24, RecordsSelected: 1,
+		Records: []core.ContextRecord{{ID: "claude:s1:0", Text: "Use path-salted SessionKey to prevent cross-store collisions."}}}
+	fixture.RepeatKey, _ = fixture.ComputeRepeatKey()
+	rawPack, _ := json.Marshal(fixture)
 	if err := os.WriteFile(packPath, rawPack, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +106,9 @@ func TestProxyInjectsPackAndLogsSanitizedTelemetry(t *testing.T) {
 	sysMsg := msgs[0].(map[string]any)
 	if sysMsg["role"] != "system" || !strings.Contains(sysMsg["content"].(string), "SessionKey") {
 		t.Fatalf("pack was not injected into system message: %#v", sysMsg)
+	}
+	if strings.Contains(sysMsg["content"].(string), fixture.Collection) {
+		t.Fatal("the upstream message included the local collection path")
 	}
 	if m.PackInjected.Load() != 1 {
 		t.Fatalf("expected pack_injected=1, got %d", m.PackInjected.Load())

@@ -14,6 +14,10 @@ midden-proxy --listen 127.0.0.1:8088 \
 
 - `--pack <file>` (optional): loads a verified `midden.context-pack/v1` manifest
   and prepends its budgeted records as a system message on JSON `messages` requests.
+  The proxy rechecks the repeat key before starting. Rebuild edited or incomplete
+  packs with `midden context pack`. This checks integrity, not authorship,
+  accuracy or permission to share. Selected record IDs and text go upstream;
+  the proxy does not include the local collection path in that message.
 - `--log <file>` (optional): appends one sanitized JSONL telemetry record per
   forwarded request (timestamp, method, path, status, latency, byte counts, pack
   injection stats — never logging `Authorization` or credential headers).

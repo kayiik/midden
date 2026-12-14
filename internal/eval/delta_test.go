@@ -192,6 +192,17 @@ func computeLiveDeltas(t *testing.T) DeltaReport {
 	}
 
 	proxyBaselinePct, proxyCandidatePct := measureLiveProxyEval(t, packPath)
+	pack.Records[0].Text = "Edited after packing."
+	edited, err := json.Marshal(pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(packPath, edited, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := proxy.LoadPack(packPath); err == nil {
+		t.Fatal("proxy treated a changed context pack as verified")
+	}
 
 	features := []FeatureDelta{
 		CompareFeature(

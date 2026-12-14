@@ -2,45 +2,21 @@
 package contextpack
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 
+	"github.com/kayiik/midden/internal/core"
 	"github.com/kayiik/midden/internal/material"
 	"github.com/kayiik/midden/internal/redact"
 )
 
-const Schema = "midden.context-pack/v1"
+const Schema = core.ContextPackSchema
 
-type Record struct {
-	ID              string `json:"id"`
-	SourceTool      string `json:"source_tool"`
-	SourceSession   string `json:"source_session"`
-	SourceDigest    string `json:"source_digest"`
-	RecordIndex     int64  `json:"record_index"`
-	Text            string `json:"text"`
-	EstimatedTokens int64  `json:"estimated_tokens"`
-	Rationale       string `json:"rationale"`
-	Redacted        bool   `json:"redacted"`
-}
-
-type Manifest struct {
-	Schema           string   `json:"schema"`
-	Collection       string   `json:"collection"`
-	CollectionDigest string   `json:"collection_digest"`
-	PrivacyTier      string   `json:"privacy_tier"`
-	TokenBudget      int64    `json:"token_budget"`
-	EstimatedTokens  int64    `json:"estimated_tokens"`
-	RecordsSelected  int      `json:"records_selected"`
-	RecordsExcluded  int      `json:"records_excluded"`
-	PrivacyExcluded  int      `json:"privacy_excluded"`
-	Records          []Record `json:"records"`
-	RepeatKey        string   `json:"repeat_key"`
-}
+type Record = core.ContextRecord
+type Manifest = core.ContextPack
 
 type EvalDelta struct {
 	FullTokens       int64   `json:"full_tokens"`
@@ -159,13 +135,11 @@ func Create(collection, out, privacy string, budget int64) (Manifest, error) {
 	manifest.RecordsExcluded = excluded
 	manifest.PrivacyExcluded = privacyExcluded
 	manifest.Records = selected
-	raw, err := json.Marshal(manifest)
+	manifest.RepeatKey, err = manifest.ComputeRepeatKey()
 	if err != nil {
 		return manifest, err
 	}
-	sum := sha256.Sum256(raw)
-	manifest.RepeatKey = "sha256:" + hex.EncodeToString(sum[:])
-	raw, err = json.MarshalIndent(manifest, "", "  ")
+	raw, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return manifest, err
 	}
