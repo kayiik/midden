@@ -807,7 +807,10 @@ class FrontendTests(BrowserCase):
         self.host.emit("error", error="Synthetic kernel failure")
         expect(self.page.locator("#messages .turn-outcome")).to_contain_text("Synthetic kernel failure")
         expect(self.page.locator(".permission")).to_contain_text("No longer pending")
-        expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
+        expect(self.page.locator("#turnStatus")).to_have_text("Last turn failed")
+        self.page.get_by_role("button", name="Restore draft").click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Help me turn these notes into a short explanation.")
+        expect(self.page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
 
     def test_host_and_closed_event_stream_failures_offer_a_working_retry(self):
         self.host.failures["GET", "/api/status"] = "Midden not ready"
