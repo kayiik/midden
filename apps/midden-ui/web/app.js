@@ -10,6 +10,7 @@ import jobsView from "/js/jobs.js";
 import { revisionPanel } from "/js/revisions.js";
 import { quoteCheck } from "/js/quote.js";
 import { markdown, renderMarkdown } from "/js/markdown.js";
+import { button, dialog, recordRow } from "/js/components.js";
 
 const $ = id => document.getElementById(id);
 const ROUTES = ["studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models"];
@@ -337,6 +338,15 @@ function resultButton(turnId, index, label) {
   control.addEventListener("click", () => run(async () => {
     const current = await api(`/api/sessions/${encodeURIComponent(session)}/result?turn=${encodeURIComponent(turnId)}&index=${index}`);
     if (state.current !== session || state.scope !== scope || route.name !== "assistant") return;
+    if (current.kind === "record" && current.path) {
+      const modal = dialog(`Record from ${current.path}`);
+      modal.body.append(recordRow(current.entry));
+      modal.actions.append(button("Open collection", { onClick: () => {
+        modal.close(); ctx.navigate(`#/sources/${encodeURIComponent(current.path)}`);
+      } }), button("Close", { onClick: () => modal.close() }));
+      modal.open();
+      return;
+    }
     if (current.kind === "record") ctx.navigate(`#/evidence/${encodeURIComponent(current.view)}/${encodeURIComponent(current.record)}`);
     if (current.kind === "file") ctx.navigate(`#/files/${encodeURIComponent(current.path)}/${encodeURIComponent(current.digest)}`);
     if (current.kind === "collection") ctx.navigate(`#/sources/${encodeURIComponent(current.path)}`);
@@ -364,12 +374,48 @@ function resultLinks(outcome, known) {
     // A search and a read can show the same window. Different source
     // versions with the same record ID must not silently replace each other.
     const prior = known.get(ref.record);
-    const sameSource = prior?.view === ref.view || (ref.digest && prior?.digest === ref.digest);
+    const sameSource = prior && (ref.digest && prior.digest ? prior.digest === ref.digest : ref.view && prior.view === ref.view);
     known.set(ref.record, known.has(ref.record) && !sameSource ? null :
       { view: ref.view, digest: ref.digest, turn: outcome.turnId, index });
   }
   if (outcome.resultsClipped) box.append(node("small", "quiet", "Some results are not shown. Open Sessions to inspect more."));
   return box;
+}
+function linkCitations(reply, known) {
+  if (!reply || !known.size) return;
+  const labels = new Map();
+  function citation(id) {
+    const result = known.get(id);
+    if (!labels.has(result)) labels.set(result, `Source ${labels.size + 1}`);
+    const control = resultButton(result.turn, result.index, labels.get(result));
+    control.title = id;
+    control.classList.add("link", "citation");
+    control.setAttribute("aria-label", `Open record ${id}`);
+    return control;
+  }
+  // Models return plain or bracketed IDs as well as inline code. Match
+  // complete tokens only, never substrings of other IDs, links or examples.
+  const walker = document.createTreeWalker(reply.querySelector(".md"), NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest("pre, a")) texts.push(walker.currentNode);
+  }
+  for (const text of texts) {
+    const code = text.parentElement.closest("code");
+    if (code) {
+      if (known.get(code.textContent)) code.replaceWith(citation(code.textContent));
+      continue;
+    }
+    const parts = [];
+    let start = 0;
+    for (const match of text.data.matchAll(/(?:^|(?<=[\s[(]))[^\s,()[\]]{1,256}:\d+@\d+-\d+(?=$|[\s,\])!?;]|[.:](?:\s|$))/g)) {
+      const id = match[0];
+      if (!known.get(id)) continue;
+      parts.push(text.data.slice(start, match.index), citation(id));
+      start = match.index + id.length;
+    }
+    if (parts.length) text.replaceWith(...parts, text.data.slice(start));
+  }
 }
 function renderChat() {
   const item = entry(), pinned = nearBottom(), hasMessages = !!item.messages.length || !!item.live?.text;
@@ -388,17 +434,7 @@ function renderChat() {
     const additions = [];
     if (outcome.status !== "completed") additions.push(outcomeNote(outcome));
     if (outcome.references?.length) additions.push(resultLinks(outcome, known));
-    const reply = messages[replies.get(outcome.turnId) - 1], labels = new Map();
-    for (const code of reply?.querySelectorAll(".md code") || []) {
-      const result = known.get(code.textContent);
-      if (!result || code.closest("pre, a")) continue;
-      if (!labels.has(result)) labels.set(result, `Source ${labels.size + 1}`);
-      const control = resultButton(result.turn, result.index, labels.get(result));
-      control.title = code.textContent;
-      control.classList.add("link", "citation");
-      control.setAttribute("aria-label", `Open record ${code.textContent}`);
-      code.replaceWith(control);
-    }
+    linkCitations(messages[replies.get(outcome.turnId) - 1], known);
     notes.set(at, [...(notes.get(at) || []), ...additions]);
   }
   $("messages").replaceChildren(...messages.flatMap((element, index) => [...(notes.get(index) || []), element]),

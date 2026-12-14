@@ -31,6 +31,10 @@ separate from findings about the requested source.
 Choose the next read by what it could resolve. A deployment claim calls for
 execution and its result; a reversal calls for the later decision. Record gaps
 and clipping rather than filling them with a plausible narrative.
+If you find a promise but no result, say "I didn't find the result in the
+records I checked", not "the work was never completed". A later record
+may report a result without independently establishing it. Check dates
+before calling two exchanges part of the same day.
 
 ## Make a grounded judgment
 

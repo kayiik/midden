@@ -82,6 +82,52 @@ func TestResultCollectionChecksTheRecordsNotJustTheManifest(t *testing.T) {
 	expectCore(t, app, "GET", target+"0", nil, 409)
 }
 
+func TestMCPExportsReopenInFilesAndRejectChanges(t *testing.T) {
+	app := newTestApp(t)
+	s, _ := app.NewSession("exports")
+	for _, tc := range []struct{ tool, out, manifest, metadata string }{
+		{"flow_bundle", "flows", "flows/flow-bundle.json", ""},
+		{"corpus_export", "corpus", "corpus/manifest.json", ""},
+		{"context_pack", "packs/context.json", "", ""},
+		{"replay", "clips/session.cast", "", "clips/session.cast.replay.json"},
+		{"video_plan", "plans/plan.json", "", "plans/plan.json.video.json"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			app.active = &activeTurn{ID: tc.tool, SessionID: s.ID}
+			defer func() { app.active = nil }()
+			app.sessions[s.ID].Outcomes = []TurnOutcome{{TurnID: tc.tool, Status: "running"}}
+			files := []string{tc.out}
+			if tc.manifest != "" {
+				files = []string{tc.manifest}
+			} else if tc.metadata != "" {
+				files = append(files, tc.metadata)
+			}
+			for _, name := range files {
+				writeTestFile(t, filepath.Join(app.paths.Files, name), "original export")
+			}
+			body, _ := json.Marshal(map[string]string{"path": tc.out, "manifest": tc.manifest, "metadata": tc.metadata})
+			params, _ := json.Marshal(map[string]any{"tool": "mcp_midden-core_midden_" + tc.tool,
+				"arguments": map[string]string{"out": tc.out},
+				"context":   map[string]any{"inbound": map[string]string{"chat_id": "web:" + s.ID, "message_id": tc.tool}},
+				"result":    map[string]string{"for_llm": string(body)}})
+			var report referenceReport
+			if json.Unmarshal(projectToolResult(params), &report) != nil {
+				t.Fatal("export produced no result")
+			}
+			app.observeReferences(report)
+			for i, name := range files {
+				target := fmt.Sprintf("/api/sessions/%s/result?turn=%s&index=%d", s.ID, tc.tool, i)
+				ref := expectCore(t, app, "GET", target, nil, 200)
+				if ref["kind"] != "file" || ref["path"] != name {
+					t.Fatal("wrong export", ref)
+				}
+				writeTestFile(t, filepath.Join(app.paths.Files, name), "modified")
+				expectCore(t, app, "GET", target, nil, 409)
+			}
+		})
+	}
+}
+
 func TestSelectingMediaFingerprintsBytesWithoutCopyingThemIntoChat(t *testing.T) {
 	app := newTestApp(t)
 	raw := bytes.Repeat([]byte{0, 0xff}, (1<<19)+1)

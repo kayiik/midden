@@ -83,6 +83,10 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 			toolCall("call-scheduled-report", "write_file", map[string]any{"path": "files/reports/scheduled-fixture.md", "content": "# Synthetic scheduled report\n\nLocal kernel-delivery fixture; not model content-quality acceptance.\n"})
 		case strings.Contains(user, "SCHEDULED-REPORT"):
 			message["content"] = "Saved reports/scheduled-fixture.md."
+		case strings.Contains(user, "PORTABLE-READ") && asks:
+			toolCall("call-pack", "mcp_midden-core_midden_collection_read", map[string]any{"collection": "sources"})
+		case strings.Contains(user, "PACKAGE-SKILL") && asks:
+			toolCall("call-skill", "mcp_midden-core_midden_skill_bundle", map[string]any{"name": "check", "collection": "sources", "out": "kit"})
 		case strings.Contains(user, "COREMCP") && asks:
 			offered := []string{}
 			found := ""

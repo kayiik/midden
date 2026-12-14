@@ -81,6 +81,9 @@ For a verified collection inside the host workspace, `midden_skill_bundle`
 or permission to train. Use workspace-relative paths without symlinks and
 a new destination outside the collection and session stores. Context tools
 return counts and a repeat key; the selected texts stay in the saved file.
+If the host uses a separate installed skill directory, start the server
+with `midden mcp --skills DIR`. The App passes its configured directory
+automatically. A tool call cannot select a different skill root.
 
 Dedicated collection tools expose existing Core operations without expanding
 the quote-check tool:

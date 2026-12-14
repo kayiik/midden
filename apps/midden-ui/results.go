@@ -17,11 +17,12 @@ import (
 )
 
 type resultRef struct {
-	Kind   string `json:"kind"`
-	View   string `json:"view,omitempty"`
-	Record string `json:"record,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Digest string `json:"digest,omitempty"`
+	Kind      string `json:"kind"`
+	View      string `json:"view,omitempty"`
+	Record    string `json:"record,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Digest    string `json:"digest,omitempty"`
+	EntryHash string `json:"entry_hash,omitempty"`
 }
 
 const maxRecordResults = 64
@@ -42,9 +43,9 @@ func projectToolResult(params json.RawMessage) []byte {
 	var hook struct {
 		Tool      string
 		Arguments struct {
-			Path, To, Channel string
-			ChatID            string `json:"chat_id"`
-			Content           *string
+			Path, To, Channel, Out, Collection string
+			ChatID                             string `json:"chat_id"`
+			Content                            *string
 		}
 		Context struct {
 			Inbound struct {
@@ -87,30 +88,73 @@ func projectToolResult(params json.RawMessage) []byte {
 		}
 		report.Refs = []resultRef{ref}
 	case "mcp_midden-core_midden_read", "mcp_midden-core_midden_search", "mcp_midden-core_midden_collection_read", "mcp_midden-core_midden_collection_search":
+		collection := strings.HasPrefix(hook.Tool, "mcp_midden-core_midden_collection_")
+		if collection && (hook.Arguments.Collection == "" || len(hook.Arguments.Collection) > 1024) {
+			return nil
+		}
 		var data struct {
-			Records []struct {
+			Records []json.RawMessage
+		}
+		if json.Unmarshal([]byte(hook.Result.Body), &data) != nil {
+			return nil
+		}
+		for _, raw := range data.Records {
+			var record struct {
 				ID        string
 				Reference struct {
 					View   string `json:"view_id"`
 					Digest string `json:"source_digest"`
 				}
 			}
+			if json.Unmarshal(raw, &record) != nil || coreToken("record", record.ID) != nil || !collection && !pinnedViewID.MatchString(record.Reference.View) {
+				continue
+			}
+			if len(report.Refs) == maxRecordResults {
+				report.Clipped = true
+				break
+			}
+			ref := resultRef{Kind: "record", View: record.Reference.View, Record: record.ID}
+			if digest, ok := strings.CutPrefix(record.Reference.Digest, "sha256:"); ok && artifactDigest.MatchString(digest) {
+				ref.Digest = record.Reference.Digest
+			}
+			if collection {
+				if ref.Digest == "" {
+					continue
+				}
+				ref.Path = hook.Arguments.Collection
+				ref.EntryHash = entryHash(raw)
+			}
+			report.Refs = append(report.Refs, ref)
 		}
-		if json.Unmarshal([]byte(hook.Result.Body), &data) != nil {
+	case "mcp_midden-core_midden_skill_bundle", "mcp_midden-core_midden_flow_bundle", "mcp_midden-core_midden_corpus_export",
+		"mcp_midden-core_midden_context_pack", "mcp_midden-core_midden_replay", "mcp_midden-core_midden_video_plan":
+		var data struct{ Path, Manifest, Metadata string }
+		if json.Unmarshal([]byte(hook.Result.Body), &data) != nil || data.Path == "" || filepath.Clean(data.Path) != filepath.Clean(hook.Arguments.Out) {
 			return nil
 		}
-		for _, record := range data.Records {
-			if pinnedViewID.MatchString(record.Reference.View) && coreToken("record", record.ID) == nil {
-				if len(report.Refs) == maxRecordResults {
-					report.Clipped = true
-					break
-				}
-				ref := resultRef{Kind: "record", View: record.Reference.View, Record: record.ID}
-				if digest, ok := strings.CutPrefix(record.Reference.Digest, "sha256:"); ok && artifactDigest.MatchString(digest) {
-					ref.Digest = record.Reference.Digest
-				}
-				report.Refs = append(report.Refs, ref)
+		paths := []string{data.Path}
+		switch hook.Tool {
+		case "mcp_midden-core_midden_skill_bundle", "mcp_midden-core_midden_flow_bundle", "mcp_midden-core_midden_corpus_export":
+			if data.Manifest == "" || filepath.Dir(data.Manifest) != filepath.Clean(data.Path) {
+				return nil
 			}
+			paths = []string{data.Manifest}
+		case "mcp_midden-core_midden_replay", "mcp_midden-core_midden_video_plan":
+			if data.Metadata != data.Path+".replay.json" && data.Metadata != data.Path+".video.json" {
+				return nil
+			}
+			paths = append(paths, data.Metadata)
+		}
+		for _, p := range paths {
+			// MCP runs in the person's files folder; Compa file tools run one level up.
+			if !filepath.IsAbs(p) {
+				rel, err := coreRelative("output", p)
+				if err != nil {
+					return nil
+				}
+				p = "files/" + rel
+			}
+			report.Refs = append(report.Refs, resultRef{Kind: "file", Path: p})
 		}
 	case "mcp_midden-core_midden_collect":
 		var data struct {
@@ -213,6 +257,35 @@ func (a *App) verifyResultCollection(ctx context.Context, ref resultRef) bool {
 	return err == nil && !out.StdoutClipped && json.Unmarshal([]byte(out.Stdout), &verdict) == nil && verdict.Valid
 }
 
+func entryHash(raw json.RawMessage) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// A portable collection may have neither the original store nor a view cache.
+// Core verifies the collection on read. Bind the exact returned row as well:
+// a collection can contain the same record ID from multiple source versions.
+func (a *App) resultEntry(ctx context.Context, ref resultRef) json.RawMessage {
+	path, err := coreRelative("collection", ref.Path)
+	args := []string{"collection", "read", path, "--record", ref.Record, "--json"}
+	if err != nil || a.validateCoreArgs(args) != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, coreRequestTimeout)
+	defer cancel()
+	out, err := a.runCore(ctx, args)
+	var page struct{ Records []json.RawMessage }
+	if err != nil || out.StdoutClipped || json.Unmarshal([]byte(out.Stdout), &page) != nil {
+		return nil
+	}
+	for _, raw := range page.Records {
+		if entryHash(raw) == ref.EntryHash {
+			return raw
+		}
+	}
+	return nil
+}
+
 func (a *App) observeReferences(report referenceReport) {
 	sessionID, ok := strings.CutPrefix(report.ChatID, "web:")
 	if !ok || len(report.Refs) > maxRecordResults {
@@ -236,9 +309,19 @@ func (a *App) observeReferences(report referenceReport) {
 				checked = append(checked, r)
 			}
 		case "record":
-			if pinnedViewID.MatchString(ref.View) && coreToken("record", ref.Record) == nil {
-				checked = append(checked, resultRef{Kind: "record", View: ref.View, Record: ref.Record, Digest: ref.Digest})
+			if coreToken("record", ref.Record) != nil {
+				continue
 			}
+			if ref.Path != "" {
+				path, err := a.resultPath(a.paths.Files, ref.Path)
+				if err != nil || !artifactDigest.MatchString(ref.EntryHash) {
+					continue
+				}
+				ref.Path = path
+			} else if !pinnedViewID.MatchString(ref.View) {
+				continue
+			}
+			checked = append(checked, ref)
 		case "collection":
 			if path, err := a.resultPath(a.paths.Files, ref.Path); err == nil {
 				r := resultRef{Kind: "collection", Path: path, Digest: ref.Digest}
@@ -308,7 +391,15 @@ func (a *App) serveResult(w http.ResponseWriter, r *http.Request, id string) {
 			available := false
 			switch ref.Kind {
 			case "record":
-				available = pinnedViewID.MatchString(ref.View) && coreToken("record", ref.Record) == nil
+				if ref.Path == "" {
+					available = pinnedViewID.MatchString(ref.View) && coreToken("record", ref.Record) == nil
+				} else if entry := a.resultEntry(r.Context(), ref); entry != nil {
+					respond(w, struct {
+						resultRef
+						Entry json.RawMessage `json:"entry"`
+					}{ref, entry})
+					return
+				}
 			case "file":
 				available = artifactDigest.MatchString(ref.Digest) && a.checkResultFile(ref) == nil
 			case "collection":

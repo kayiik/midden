@@ -85,6 +85,32 @@ class ShellTests(BrowserCase):
         self.page.locator(".record-results summary").click()
         expect(self.page.locator(".record-results button")).to_have_count(2)
 
+    def test_plain_and_bracketed_ids_reopen_only_the_matching_portable_record(self):
+        record = "copilot:example:13@0-1613"
+        ref = dict(kind="record", path="sources/retained", record=record, digest="sha256:" + "a"*64)
+        session = self.host.sessions["s1"]
+        session["messages"] = [
+            dict(role="user", content="Which part was an example?"),
+            dict(role="assistant", turnId="find", content=(
+                f"Source: [{record}]. Again: {record}.\n\n"
+                f"Not citations: x{record} {record}9 [{record}](https://example.org/).\n\n"
+                f"```\n{record}\n```")),
+        ]
+        session["outcomes"] = [dict(turnId="find", status="completed", messageIndex=0, references=[ref])]
+        self.host.routes["GET", "/api/sessions/s1/result"] = lambda *_: dict(
+            ref, entry=dict(id=record, role="user", text="This was an illustration."))
+        self.open("#/assistant/s1")
+        reply = self.page.locator("#messages .assistant")
+        expect(reply.get_by_role("button")).to_have_count(2)
+        expect(reply.locator("pre")).to_have_text(record)
+        expect(reply.get_by_role("link")).to_have_text(record)
+        reply.get_by_role("button").first.click()
+        modal = self.page.get_by_role("dialog")
+        expect(modal.locator(".rec")).to_have_attribute("data-record", record)
+        expect(modal).to_contain_text("This was an illustration.")
+        modal.get_by_role("button", name="Close").click()
+        expect(self.page.locator("#messages .assistant")).to_be_visible()
+
     def test_navigation_marks_only_the_current_view(self):
         self.open("")
         current = self.page.locator("nav.side [aria-current]")

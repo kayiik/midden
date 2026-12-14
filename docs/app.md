@@ -214,10 +214,14 @@ posts only into the conversation it was asked in, unless you set
 `tools.message.targets` in `kernel/config.json` to `any`.
 
 A confirmed source read can open its exact record from the turn. Larger sets
-are folded under **Records read**. An exact record ID in inline code in a
-later answer can reopen a confirmed, unambiguous source in this conversation.
-A file link
-opens the version Midden observed and checks it again when opened. If it has
+are folded under **Records read**. An exact ID in text, brackets or inline
+code can reopen an unambiguous source from this or an earlier turn. A
+record read from a portable collection opens from that verified collection
+without requiring the original session or a local view cache.
+
+Chat can also open replay files and their metadata, video plans, context
+packs and the manifests of exported skills, flows and corpora. A file link
+checks the version Midden observed before opening it. If it has
 changed, choose its current version separately in Files. A path in the
 assistant's prose or a tool's elapsed time alone does not create a result link.
 
