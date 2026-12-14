@@ -136,6 +136,12 @@ OpenCode's database or Codex CLI's rollouts.
 
 ## Views and records
 
+For Copilot, an assistant's final reply can be a `session.task_complete`
+summary. `brief` includes those replies and follows the main conversation,
+not embedded worker conversations. New evidence views retain the workers'
+messages with `subagent:user` and `subagent:assistant` roles so a task
+delegated by an agent is not mistaken for the operator's own request.
+
 A view is a pinned selection of one session's records, with an ID of `v-`
 and a hash. It covers the records that existed when it was opened: newer
 activity needs a new view, and a view whose records changed in the source is

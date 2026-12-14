@@ -77,6 +77,17 @@ class MCPProductTests(unittest.TestCase):
                     self.assertEqual(found["hits"][0]["session"]["id"], "mcp-session")
                     view = tool("midden_read", dict(tool="claude", session="mcp-session", limit=10))
                     record = next(r for r in view["records"] if "pipeline passed" in r["text"])
+                    sample = tool("midden_read", dict(tool="claude", session="mcp-session", limit=1))
+                    phrase = "pipeline passed" if "pipeline passed" not in sample["records"][0]["text"] else "--all"
+                    match = tool("midden_search", dict(view=sample["view_id"], query=phrase))
+                    self.assertEqual([r["id"] for r in match["records"]],
+                                     [r["id"] for r in view["records"] if phrase in r["text"]])
+                    self.assertEqual(match["records"][0]["reference"]["view_id"], match["view_id"])
+                    with transcript.open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(dict(source[0], message=dict(role="user", content="Another later answer."))) + "\n")
+                    capped = tool("midden_search", dict(view=sample["view_id"], query="later answer"))
+                    self.assertEqual(capped["records"], [])
+                    transcript.write_bytes(before)
                     collection = root / "evidence pack"
                     tool("midden_collect", dict(view=view["view_id"], records=[record["id"]], out=str(collection)))
                     self.assertTrue((collection / "manifest.json").is_file())

@@ -48,6 +48,16 @@ func TestMCPConfigSavesNewFragmentsAndKeepsSourceStoresUntouched(t *testing.T) {
 func TestMCPConfigIncludesOnlyActiveSafeCustomBindings(t *testing.T) {
 	t.Cleanup(func() { _ = adapter.ResetHarnesses() })
 	dir := t.TempDir()
+	// An explicit root from the test runner would suppress profile defaults.
+	for _, key := range []string{"MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_CODEX_ROOT", "MIDDEN_OPENCODE_DB"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv(adapter.SourcesOnlyEnv, "")
+	if err := os.Unsetenv(adapter.SourcesOnlyEnv); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	gemini := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","discovery":{"default_root":"sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
 	sqlite := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"Unsupported SQLite","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_CUSTOM_DB"}}`
 	credential := `{"schema":"midden.harness-profile/v1","tool":"cred-probe","display_name":"Credential Probe","driver":"jsonl-tree","discovery":{"env_var":"MIDDEN_API_KEY_FILE","sessions_subdir":"chats","file_ext":".jsonl"}}`

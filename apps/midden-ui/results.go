@@ -83,7 +83,7 @@ func projectToolResult(params json.RawMessage) []byte {
 			return nil
 		}
 		report.Refs = []resultRef{ref}
-	case "mcp_midden-core_midden_read", "mcp_midden-core_midden_collection_read", "mcp_midden-core_midden_collection_search":
+	case "mcp_midden-core_midden_read", "mcp_midden-core_midden_search", "mcp_midden-core_midden_collection_read", "mcp_midden-core_midden_collection_search":
 		var data struct {
 			Records []struct {
 				ID        string

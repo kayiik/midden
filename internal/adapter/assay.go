@@ -25,9 +25,7 @@ type EvidenceReader interface {
 type assayHeader struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
-	Message   struct {
-		Role string `json:"role"`
-	} `json:"message"`
+	AgentID   string `json:"agentId"`
 }
 
 // Assay streams a Copilot events.jsonl.
@@ -55,7 +53,11 @@ func (c *Copilot) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manife
 			sc.Observe("unparsed", "", line, time.Time{})
 			return true
 		}
-		sc.Observe(h.Type, roleFromKind(h.Type), line, parseISO(h.Timestamp))
+		role := roleFromKind(h.Type)
+		if h.AgentID != "" && role != "" {
+			role = "subagent:" + role
+		}
+		sc.Observe(h.Type, role, line, parseISO(h.Timestamp))
 		return true
 	})
 	if err != nil {
@@ -143,7 +145,7 @@ func roleFromKind(kind string) string {
 	switch kind {
 	case "user.message":
 		return "user"
-	case "assistant.message":
+	case "assistant.message", "session.task_complete":
 		return "assistant"
 	}
 	return ""

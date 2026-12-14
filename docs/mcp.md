@@ -60,6 +60,11 @@ Open the exact source to pin a view, then pass that selector as `records` to
 record; do not present it as a verified conversational quotation before
 reading its visible source window.
 
+Use `midden_search` with `view` and a literal `query` (3 to 300 bytes) to
+search one pinned session beyond its sample. It returns a new view, so
+later appends stay out of scope. Use `midden_read` on that view and its
+record IDs for surrounding context.
+
 Read beyond opening samples to later corrections, outcomes and contrary
 evidence. Keep view/record IDs exactly as returned. Collection verification
 checks integrity; quote checks match words; neither proves factual truth.

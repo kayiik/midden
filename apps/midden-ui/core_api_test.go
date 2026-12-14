@@ -354,6 +354,16 @@ func TestRealCoreStrictEmptyDoesNotUsePersonalFallback(t *testing.T) {
 
 func TestKernelSetupUsesCachedHarnessSnapshotWithoutRereadingFiles(t *testing.T) {
 	dir := t.TempDir()
+	core := testCore(t)
+	for key := range fixedSourceEnvironmentNames {
+		t.Setenv(key, "")
+	}
+	t.Setenv(sourcesOnlyEnvironmentName, "")
+	if err := os.Unsetenv(sourcesOnlyEnvironmentName); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"./sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
 	profilePath := filepath.Join(dir, "gemini.json")
 	if err := os.WriteFile(profilePath, []byte(valid), 0600); err != nil {
@@ -364,7 +374,7 @@ func TestKernelSetupUsesCachedHarnessSnapshotWithoutRereadingFiles(t *testing.T)
 
 	app, err := NewApp(Options{
 		Data:      filepath.Join(t.TempDir(), "app-data"),
-		Core:      testCore(t),
+		Core:      core,
 		SourceEnv: map[string]string{},
 		CoreEnv:   map[string]string{"MIDDEN_HOME": filepath.Join(t.TempDir(), "core-state")},
 	})
