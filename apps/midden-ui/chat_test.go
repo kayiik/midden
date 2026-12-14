@@ -7,12 +7,38 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
+
+func TestDeleteConversationAfterKernelReleasesTranscript(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows prevents deletion while the kernel has this handle")
+	}
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "sessions", "fixture.jsonl")
+	writeTestFile(t, path, "last reply")
+	writeTestFile(t, filepath.Join(workspace, "sessions", "fixture.meta.json"), `{"key":"fixture","scope":{"channel":"web","values":{"chat":"direct:web:one"}}}`)
+	lastWrite, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lastWrite.Close()
+	timer := time.AfterFunc(35*time.Millisecond, func() { lastWrite.Close() })
+	defer timer.Stop()
+	if err := forgetKernelChat(workspace, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("transcript remains: %v", err)
+	}
+}
 
 // fakeGateway accepts the kernel's web chat socket as compa-kernel does and
 // records what the App sends on it.

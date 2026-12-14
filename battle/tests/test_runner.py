@@ -15,6 +15,9 @@ from runner import HARNESS_FAIL, PASS, PRODUCT_FAIL, SKIPPED_BLOCKED, HarnessFai
 from runner.config import BinarySet, load_config, validate_config  # noqa: E402
 from runner.evidence import scrub_object, scrub_text  # noqa: E402
 from runner.fixtures import create_synthetic_stores, snapshot_store_hashes  # noqa: E402
+from runner.live_hooks import _failure_reason  # noqa: E402
+from runner.lifecycle import ScenarioRuntime  # noqa: E402
+from runner.evidence import EvidencePack  # noqa: E402
 from runner.judge import extract_judge_json, run_judge  # noqa: E402
 from runner.scheduler import check_slot_available, load_scenarios, run_scenarios  # noqa: E402
 
@@ -76,6 +79,34 @@ class BattleRunnerTests(unittest.TestCase):
         self.assertEqual(obj["pack_tokens"], 17)
         self.assertEqual(obj["nested"]["apiKey"], "[redacted]")
         self.assertEqual(obj["nested"]["ok"], "yes")
+
+    def test_live_discovery_starts_with_sessions_and_no_write_or_shell_permission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = ScenarioRuntime(scenario_id="discovery", scenario_dir=root,
+                                      binaries=None, evidence=EvidencePack(root, "discovery"),
+                                      discovery_pile=True, start_app=False)
+            self.addCleanup(runtime.teardown)
+            runtime.setup()
+            self.assertEqual(set(runtime.store_meta["roots"]), {"claude", "codex"})
+            self.assertFalse(Path(runtime.env["HOME"]).is_relative_to(root))
+            self.assertFalse((runtime.data_dir / "workspace" / "files").exists())
+            config = json.loads((runtime.data_dir / "kernel" / "config.json").read_text())
+            self.assertTrue(config["agents"]["defaults"]["restrict_to_workspace"])
+            policy = config["tools"]["approval"]
+            self.assertEqual(policy["default"], "hide")
+            self.assertEqual({rule["tool"] for rule in policy["rules"] if rule["action"] == "allow"},
+                             {"read_file", "ask_user", "mcp_midden-core_midden_list",
+                              "mcp_midden-core_midden_find", "mcp_midden-core_midden_read"})
+            self.assertTrue(runtime.verify_stores_untouched()["untouched"])
+            runtime.teardown()
+            self.assertFalse(runtime.state_root.exists())
+
+    def test_quota_and_tool_refusal_are_external_but_a_kernel_error_is_not(self):
+        self.assertIn("429", _failure_reason("OpenAI-compatible returned HTTP 429: private-text"))
+        self.assertNotIn("private-text", _failure_reason("OpenAI-compatible returned HTTP 429: private-text"))
+        self.assertIn("tool calls", _failure_reason("the assistant requires them"))
+        self.assertFalse(_failure_reason("the kernel disconnected"))
 
     def test_scheduler_skip_on_failure_and_resource_poisoning(self):
         specs = [

@@ -1,25 +1,15 @@
 import { el, button, chip, emptyState, errorBox, loading, copyButton, shortId, recordRow, pager, dialog, field } from "/js/components.js";
-import { OUTCOMES as CREATION_OUTCOMES } from "/js/outcomes.js";
+import { OUTCOMES as CREATION_OUTCOMES, collectionContext } from "/js/outcomes.js";
 
 let root, ctx;
 const view = { collections: null, error: "", focus: "", open: new Map(), moreOpen: new Set(), notesOpen: new Set(), verify: new Map(), message: "", request: 0 };
 const AUTO_VERIFY_LIMIT = 500;
 const STANDARD_COLLECTION_NOTE = /^(Embedded bytes|Limits:|Local references|Metadata is not privacy clearance|Only explicitly recorded binary assets|Relative references resolve|Selected source records are data|Credential filtering is not privacy clearance)/i;
-const PRIMARY_OUTCOMES = [
-  ["Investigation", "What's worth explaining in these sources? Give grounded opportunities with record references and the gaps that remain."],
-  ["Article", "Write an article from these sources. Ask me about the audience and length first if they're unclear."],
-  ["Presentation", "Make a short presentation from these sources, with editable slides and a self-contained HTML copy."],
-  ["Long-form", "Continue the long-form work using these sources, keeping the existing chapters consistent."],
-];
+const PRIMARY_OUTCOMES = ["investigation", "article", "slides", "long-form"]
+  .map(id => CREATION_OUTCOMES.find(outcome => outcome.id === id))
+  .filter(Boolean);
 const MORE_OUTCOMES = CREATION_OUTCOMES.filter(outcome => !["article", "slides", "long-form", "investigation"].includes(outcome.id));
 const OFFLINE_OUTCOMES = new Set(["replay", "context-pack", "skill-bundle", "flow-bundle", "corpus"]);
-
-function contextFor(info) {
-  const status = view.verify.get(info.path);
-  const integrity = status?.result ? (status.result.valid ? "integrity verified" : "integrity problems reported") : "integrity not checked";
-  return { kind: "collection", label: info.path,
-    text: `Collection ${info.path} (${info.record_count} records from ${info.source_count} source session${info.source_count === 1 ? "" : "s"}, ${integrity}). Read it with midden collection read/search ${info.path}.` };
-}
 
 function badge(info) {
   const status = view.verify.get(info.path);
@@ -34,8 +24,9 @@ function card(info) {
   const status = view.verify.get(info.path);
   const primary = el("div", { class: "starters" }, el("p", { class: "sub starter-label", text: "Start an outcome from this collection:" }),
     el("div", { class: "row" },
-      ...PRIMARY_OUTCOMES.map(([label, prompt]) => button(label, { small: true, onClick: () => {
-        ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(prompt); ctx.assistant.open();
+      ...PRIMARY_OUTCOMES.map(outcome => button(outcome.label, { small: true, onClick: () => {
+        if (!ctx.assistant.addContext(collectionContext(info))) return;
+        ctx.assistant.prefill(outcome.prompt); ctx.assistant.open();
       } })),
       el("a", { class: "button-link compact", text: "Open in Create", attrs: { href: `#/studio/article/${encodeURIComponent(info.path)}` } })));
   const more = el("details", { class: "more-outcomes" });
@@ -49,7 +40,8 @@ function card(info) {
       more.append(el("a", { class: "button-link compact", text: outcome.label, attrs: { href: `#/studio/${outcome.id}/${encodeURIComponent(info.path)}` } }));
     } else {
       more.append(button(outcome.label, { small: true, onClick: () => {
-        ctx.assistant.addContext(contextFor(info)); ctx.assistant.prefill(outcome.prompt); ctx.assistant.open();
+        if (!ctx.assistant.addContext(collectionContext(info))) return;
+        ctx.assistant.prefill(outcome.prompt); ctx.assistant.open();
       } }));
     }
   }
@@ -79,7 +71,7 @@ function card(info) {
       button("Verify", { small: true, onClick: () => verify(info) }),
       button("Export…", { small: true, onClick: () => exportDialog(info) }),
       view.collections.length > 1 ? button("Merge…", { small: true, onClick: () => mergeDialog(info) }) : null,
-      button("Use in chat", { small: true, link: true, onClick: () => { ctx.assistant.addContext(contextFor(info)); ctx.assistant.open(); } })),
+      button("Use in chat", { small: true, link: true, onClick: () => { if (ctx.assistant.addContext(collectionContext(info))) ctx.assistant.open(); } })),
     primary, more, notes);
   if (state) element.append(panel(info, state));
   return element;

@@ -13,6 +13,24 @@ The command verifies the collection, copies the named skill folder and writes
 `bundle.json`. The manifest records the collection digest, skill digest,
 record/source counts, repeat key and redaction findings.
 
+Use an exact folder name or its installed/source alias, such as
+`midden-short-form` or `short-form`. Core resolves names before collection work:
+
+- `--skills DIR` is an explicit override; it is the only skill root consulted.
+- Otherwise Core prefers the canonical `skills` directory next to the resolved
+  Midden executable.
+- The legacy `bundles` directory is consulted from the Midden source checkout
+  when the installed skill isn't found. In any other project, point at its
+  own skills explicitly; its folders do not silently replace an installed skill.
+- Within each root, Core checks the exact folder name first, then the
+  prefixed/unprefixed `midden-*` alias. It does not guess from SKILL.md
+  frontmatter or unrelated directories.
+
+Names remain ordinary folder names: spaces and Unicode are allowed when safe.
+Separators, absolute/nonlocal names, control characters, reserved Windows
+names and trailing dots/spaces are rejected. Skill folders and `SKILL.md`
+must be ordinary, nonsymlink files/directories.
+
 ## Flow bundle
 
 A flow intent is JSON rather than prose:

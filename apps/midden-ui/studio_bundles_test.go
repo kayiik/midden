@@ -50,7 +50,7 @@ func TestValidateCoreArgsAllowsStudioBundlesAndConfinesPaths(t *testing.T) {
 	}
 }
 
-func TestCoreSkillBundleNormalizesInstalledAndSourceSkillFolderNames(t *testing.T) {
+func TestCoreSkillBundlePassesNameAndInstalledSkillsToCore(t *testing.T) {
 	files := t.TempDir()
 	bundlesDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(bundlesDir, "skill-builder"), 0700); err != nil {
@@ -67,7 +67,10 @@ func TestCoreSkillBundleNormalizesInstalledAndSourceSkillFolderNames(t *testing.
 	if err != nil {
 		t.Fatalf("coreSkillBundle: %v", err)
 	}
-	if !slices.Contains(coreReq.args, "skill-builder") {
-		t.Fatalf("expected skill-builder in resolved args, got %v", coreReq.args)
+	if !slices.Contains(coreReq.args, "midden-skill-builder") {
+		t.Fatalf("expected the unchanged skill name in core args, got %v", coreReq.args)
+	}
+	if !slices.Contains(coreReq.args, bundlesDir) {
+		t.Fatalf("expected the explicit installed skills root in core args, got %v", coreReq.args)
 	}
 }

@@ -2,6 +2,7 @@
 
 import socket
 import threading
+import re
 
 from playwright.sync_api import expect
 
@@ -9,6 +10,34 @@ from test_frontend import BrowserCase
 
 
 class HTTPTransportTests(BrowserCase):
+    def test_late_ack_and_reload_keep_context_on_its_correct_session(self):
+        collection = dict(path="sources/synthetic", record_count=2, source_count=1,
+                          asset_count=0, records_digest="a" * 64, warnings=[])
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[collection])
+        self.host.routes["POST", "/api/core/collection/verify"] = lambda *_: dict(valid=True, problems=[], path="sources/synthetic")
+        self.open("#/sources")
+        card = self.page.locator('[data-path="sources/synthetic"]')
+        card.get_by_role("button", name="Use in chat", exact=True).click()
+        self.page.get_by_label("Message", exact=True).fill("This turn belongs to the Research notes session.")
+        with self.hold_api("POST", "/api/sessions/s1/turn") as gate:
+            self.page.get_by_role("button", name="Send", exact=True).click()
+            self.wait_for_gate(gate)
+            self.page.get_by_role("navigation", name="Conversation list").get_by_role("button",
+                name=re.compile("Earlier conversation")).click()
+            expect(self.page.locator("#sessionTitle")).to_have_text("Earlier conversation")
+            with self.api_response("GET", "/api/sessions/s1"):
+                with self.api_response("POST", "/api/sessions/s1/turn", 202):
+                    gate.release.set()
+        expect(self.page.locator("#sessionTitle")).to_have_text("Earlier conversation")
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("")
+        with self.api_response("GET", "/api/sessions/s1"):
+            self.page.evaluate("location.hash = '#/assistant/s1'")
+        expect(self.page.locator("#messages .user .message-context")).to_contain_text("sources/synthetic")
+        self.page.reload()
+        expect(self.page.locator("#sessionTitle")).to_have_text("Research notes")
+        expect(self.page.locator("#messages .user pre")).to_have_text("This turn belongs to the Research notes session.")
+        expect(self.page.locator("#messages .user .message-context")).to_contain_text("sources/synthetic")
+
     def test_gate_wait_allows_deferred_browser_requests_to_progress(self):
         self.open()
         routed = []

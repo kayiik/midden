@@ -41,6 +41,7 @@ class StudioVisualReview(BrowserCase):
                 self.open("#/" + route)
                 expect(self.page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
                 if route == "studio":
+                    self.page.get_by_label("What would you like to make?", exact=True).select_option("article")
                     self.page.get_by_label("Source collection", exact=True).select_option(collection["path"])
                     expect(self.page.get_by_role("button", name="Prepare conversation", exact=True)).to_be_enabled()
                 elif route == "project":

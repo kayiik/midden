@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,22 +23,26 @@ var errHistoryLimit = errors.New("conversation history limit reached; delete con
 const sandboxNotice = "The assistant runs commands with your account; this is not an OS sandbox."
 
 type Options struct {
-	Data          string // the App's data root
-	Core          string // the midden executable
-	CoreVersion   string
-	Skills        string // the installed skills
-	Kernel        string // compa-kernel; empty when it is not installed
-	KernelVersion string
-	Install       string            // the programs folder
-	Tools         string            // the App's own programs, such as Pandoc; empty when absent
-	SourceEnv     map[string]string // the session record roots Core reads, as set when the App started
-	CoreEnv       map[string]string // more settings for Core, such as a separate state in tests
-	Frontend      fs.FS
+	Data                   string // the App's data root
+	Core                   string // the midden executable
+	CoreVersion            string
+	Skills                 string // the installed skills
+	Kernel                 string // compa-kernel; empty when it is not installed
+	KernelVersion          string
+	Install                string            // the programs folder
+	Tools                  string            // the App's own programs, such as Pandoc; empty when absent
+	SourceEnv              map[string]string // the session record roots Core reads, as set when the App started
+	CoreEnv                map[string]string // more settings for Core, such as a separate state in tests
+	Frontend               fs.FS
+	harnessSnapshot        *coreHarnessSnapshot
+	harnessSnapshotChecked bool
 }
 type Message struct {
-	Role    string    `json:"role"`
-	Content string    `json:"content"`
-	At      time.Time `json:"at"`
+	TurnID  string        `json:"turnId,omitempty"`
+	Role    string        `json:"role"`
+	Content string        `json:"content"`
+	At      time.Time     `json:"at"`
+	Context []TurnContext `json:"context,omitempty"`
 }
 type Session struct {
 	ID         string        `json:"id"`
@@ -53,11 +56,12 @@ type Session struct {
 	Questions []questionView `json:"questions,omitempty"`
 }
 type TurnOutcome struct {
-	TurnID       string    `json:"turnId"`
-	Status       string    `json:"status"`
-	Error        string    `json:"error,omitempty"`
-	At           time.Time `json:"at"`
-	MessageIndex int       `json:"messageIndex"`
+	TurnID       string      `json:"turnId"`
+	Status       string      `json:"status"`
+	Error        string      `json:"error,omitempty"`
+	At           time.Time   `json:"at"`
+	MessageIndex int         `json:"messageIndex"`
+	References   []resultRef `json:"references,omitempty"`
 }
 type Event struct {
 	Seq          uint64 `json:"seq"`
@@ -91,6 +95,7 @@ type permission struct {
 type activeTurn struct {
 	ID, SessionID string
 	cancel        context.CancelFunc
+	stopping      bool
 }
 
 // engine runs one turn of a conversation and returns the assistant's reply.
@@ -98,25 +103,33 @@ type engine interface {
 	Process(ctx context.Context, sessionID, turnID, text string) (string, error)
 }
 
+type cachedHarnessProfile struct {
+	Schema      string
+	Tool        string
+	DisplayName string `json:"display_name"`
+	Driver      string
+}
+
 type App struct {
-	opts        Options
-	paths       appPaths
-	notice      string
-	csrf, key   string
-	mu          sync.Mutex
-	modelMu     sync.Mutex // serializes model configuration changes; never held with mu across I/O
-	harnesses   map[string]string
-	sessions    map[string]*Session
-	active      *activeTurn
-	permissions map[string]*permission
-	questions   map[string]*pendingQuestion // by question id
-	events      []Event
-	seq         uint64
-	watchers    map[chan Event]bool
-	runtime     engine
-	kernel      *kernelProcess
-	skills      []skillInfo
-	wg          sync.WaitGroup
+	opts            Options
+	paths           appPaths
+	notice          string
+	csrf, key       string
+	mu              sync.Mutex
+	modelMu         sync.Mutex // serializes model configuration changes; never held with mu across I/O
+	harnesses       map[string]string
+	harnessProfiles map[string]cachedHarnessProfile
+	sessions        map[string]*Session
+	active          *activeTurn
+	permissions     map[string]*permission
+	questions       map[string]*pendingQuestion // by question id
+	events          []Event
+	seq             uint64
+	watchers        map[chan Event]bool
+	runtime         engine
+	kernel          *kernelProcess
+	skills          []skillInfo
+	wg              sync.WaitGroup
 
 	// modelChanging is set under mu while a model change runs; no turn starts meanwhile.
 	modelChanging bool
@@ -143,6 +156,12 @@ func NewApp(opts Options) (*App, error) {
 		return nil, err
 	}
 	opts.Data = data
+	if !opts.harnessSnapshotChecked && strings.TrimSpace(opts.Core) != "" {
+		opts.harnessSnapshotChecked = true
+		if snapshot, ok := readCoreHarnessSnapshot(opts); ok {
+			opts.harnessSnapshot = &snapshot
+		}
+	}
 	if err := protectSourceStores(opts); err != nil {
 		return nil, err
 	}
@@ -158,7 +177,7 @@ func NewApp(opts Options) (*App, error) {
 	}
 	app := &App{opts: opts, paths: paths, notice: notice, csrf: randomID(), key: randomID(), sessions: map[string]*Session{},
 		permissions: map[string]*permission{}, questions: map[string]*pendingQuestion{}, watchers: map[chan Event]bool{},
-		skills: listSkills(opts.Skills), harnesses: map[string]string{}}
+		skills: listSkills(opts.Skills), harnesses: map[string]string{}, harnessProfiles: map[string]cachedHarnessProfile{}}
 	raw, err := readBounded(filepath.Join(paths.App, "sessions.json"), 8<<20)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -207,15 +226,14 @@ func (a *App) attachKernel(kernel *kernelProcess) {
 func (a *App) kernelSetup(self string) kernelSetup {
 	env := map[string]string{}
 	for _, values := range []map[string]string{a.opts.SourceEnv, a.opts.CoreEnv} {
-		for _, key := range []string{"MIDDEN_HOME", "MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
+		for _, key := range []string{"MIDDEN_HOME", "MIDDEN_HARNESS_DIR", "MIDDEN_CLAUDE_ROOT", "MIDDEN_COPILOT_ROOT", "MIDDEN_OPENCODE_DB", "MIDDEN_CODEX_ROOT"} {
 			if value, ok := values[key]; ok {
 				env[key] = value
 			}
 		}
 	}
-	if dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR")); dir != "" {
-		env["MIDDEN_HARNESS_DIR"] = dir
-		for key, value := range customHarnessEnvironment(dir) {
+	if a.opts.harnessSnapshot != nil {
+		for key, value := range a.opts.harnessSnapshot.bindings() {
 			env[key] = value
 		}
 	}
@@ -223,54 +241,10 @@ func (a *App) kernelSetup(self string) kernelSetup {
 		Tools: a.opts.Tools, Install: a.opts.Install, Hook: []string{self, "kernel-hook"}, Log: filepath.Join(a.paths.App, "kernel.log")}
 }
 
-var customHarnessEnvName = regexp.MustCompile(`^MIDDEN_[A-Z0-9_]+$`)
-var customHarnessSourceEnvName = regexp.MustCompile(`^MIDDEN_(?:[A-Z0-9]+_)*(?:ROOT|DIR|DB|FILE|PATH)$`)
-var credentialHarnessEnvName = regexp.MustCompile(`(?i)(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORDS?|CREDENTIALS?|AUTH|COOKIE|BEARER)(?:_|$)`)
-
-func customHarnessEnvironment(dir string) map[string]string {
-	env := map[string]string{}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return env
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var profile struct {
-			Schema    string `json:"schema"`
-			Tool      string `json:"tool"`
-			Driver    string `json:"driver"`
-			Discovery struct {
-				EnvVar string `json:"env_var"`
-			} `json:"discovery"`
-		}
-		if json.Unmarshal(raw, &profile) != nil ||
-			profile.Schema != "midden.harness-profile/v1" ||
-			strings.TrimSpace(profile.Tool) == "" ||
-			(!coreSourceTools[strings.TrimSpace(profile.Tool)] && profile.Driver != "jsonl-tree") {
-			continue
-		}
-		name := strings.TrimSpace(profile.Discovery.EnvVar)
-		if name == "" || name == "MIDDEN_HOME" || name == "MIDDEN_HARNESS_DIR" ||
-			!customHarnessEnvName.MatchString(name) || !customHarnessSourceEnvName.MatchString(name) ||
-			credentialHarnessEnvName.MatchString(name) {
-			continue
-		}
-		if value := os.Getenv(name); value != "" {
-			env[name] = value
-		}
-	}
-	return env
-}
-
 func (a *App) Close() {
 	a.mu.Lock()
 	if a.active != nil {
+		a.active.stopping = true
 		a.active.cancel()
 	}
 	kernel := a.kernel
@@ -356,6 +330,9 @@ func (a *App) Session(id string) (Session, error) {
 	}
 	copy := *s
 	copy.Messages = append([]Message{}, s.Messages...)
+	for i := range copy.Messages {
+		copy.Messages[i].Context = append([]TurnContext{}, s.Messages[i].Context...)
+	}
 	copy.Outcomes = append([]TurnOutcome{}, s.Outcomes...)
 	if a.active != nil && a.active.SessionID == id {
 		copy.ActiveTurn = a.active.ID
@@ -426,14 +403,33 @@ func (a *App) saveSessionsLocked() error {
 }
 
 func (a *App) StartTurn(id, text string) (string, error) {
+	return a.StartTurnContext(context.Background(), id, text, nil)
+}
+
+func (a *App) StartTurnContext(ctx context.Context, id, text string, contextRefs []TurnContext) (string, error) {
+	return a.startTurn(ctx, id, text, contextRefs, false)
+}
+
+func (a *App) startTurn(ctx context.Context, id, text string, contextRefs []TurnContext, newSession bool) (string, error) {
 	if strings.TrimSpace(text) == "" || len(text) > 64000 {
 		return "", fmt.Errorf("message must be nonempty and at most 64000 bytes")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	validated, err := a.validateInboundContext(ctx, contextRefs)
+	if err != nil {
+		return "", err
+	}
 	a.mu.Lock()
 	s, ok := a.sessions[id]
-	if !ok {
+	if !newSession && !ok {
 		a.mu.Unlock()
 		return "", os.ErrNotExist
+	}
+	if newSession && (ok || len(a.sessions) >= 200) {
+		a.mu.Unlock()
+		return "", errors.New("cannot start a new conversation; delete one or use an existing draft")
 	}
 	if a.active != nil {
 		a.mu.Unlock()
@@ -451,13 +447,17 @@ func (a *App) StartTurn(id, text string) (string, error) {
 		a.mu.Unlock()
 		return "", errors.New(chooseModelMessage)
 	}
+	if newSession {
+		s = &Session{ID: id, Title: "New conversation"}
+		a.sessions[id] = s
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	turn := &activeTurn{ID: randomID(), SessionID: id, cancel: cancel}
 	a.active = turn
 	oldTitle, oldUpdated := s.Title, s.Updated
 	outcomeIndex := len(s.Outcomes)
 	s.Outcomes = append(s.Outcomes, TurnOutcome{TurnID: turn.ID, Status: "running", At: time.Now().UTC(), MessageIndex: len(s.Messages)})
-	s.Messages = append(s.Messages, Message{Role: "user", Content: text, At: time.Now().UTC()})
+	s.Messages = append(s.Messages, Message{Role: "user", Content: text, At: time.Now().UTC(), Context: append([]TurnContext{}, validated...)})
 	s.Updated = time.Now().UTC()
 	if s.Title == "New conversation" {
 		s.Title = clip(text, 80)
@@ -468,16 +468,23 @@ func (a *App) StartTurn(id, text string) (string, error) {
 		s.Messages = s.Messages[:len(s.Messages)-1]
 		s.Outcomes = s.Outcomes[:outcomeIndex]
 		s.Title, s.Updated = oldTitle, oldUpdated
+		if newSession {
+			delete(a.sessions, id)
+		}
 		a.mu.Unlock()
 		return "", err
 	}
 	runtime := a.runtime
 	a.wg.Add(1)
 	a.mu.Unlock()
+	transportText := text
+	if appendix := inboundTransportAppendix(validated); appendix != "" {
+		transportText = text + "\n\n" + appendix
+	}
 	go func() {
 		defer a.wg.Done()
 		defer cancel()
-		result, err := runtime.Process(ctx, id, turn.ID, text)
+		result, err := runtime.Process(ctx, id, turn.ID, transportText)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			err = errors.New(a.withoutSecrets(err.Error()))
 		}
@@ -486,7 +493,7 @@ func (a *App) StartTurn(id, text string) (string, error) {
 		outcome.At = time.Now().UTC()
 		s.Updated = outcome.At
 		if err == nil {
-			s.Messages = append(s.Messages, Message{Role: "assistant", Content: result, At: time.Now().UTC()})
+			s.Messages = append(s.Messages, Message{Role: "assistant", Content: result, At: time.Now().UTC(), TurnID: turn.ID})
 			outcome.Status = "completed"
 			err = a.saveSessionsLocked()
 			if err != nil {
@@ -546,6 +553,7 @@ func (a *App) Cancel(id string) error {
 	if a.active == nil || a.active.ID != id {
 		return fmt.Errorf("turn is not active")
 	}
+	a.active.stopping = true
 	a.active.cancel()
 	return nil
 }

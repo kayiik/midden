@@ -38,8 +38,10 @@ examples safely where appropriate and distinguish observed output from
 untested instructions. Keep vocabulary, cross-references, audience assumptions,
 and level of detail consistent with neighboring chapters.
 
-When evidence changes, revise affected passages and notes, and state which other
-chapters need reconciliation. Save this increment before expanding scope.
+On a later visit, look for newer session evidence as well as the existing
+manuscript. When evidence changes, explain what changed and revise only the
+requested passages and notes; state which other chapters need reconciliation.
+The prior manuscript is not independent proof of its own claims.
 
 ## Assemble and inspect the reading copy
 

@@ -68,18 +68,35 @@ func (a *App) writePath(name string) error {
 // protectSourceStores keeps the App's data apart from the session records
 // Core reads.
 func protectSourceStores(opts Options) error {
-	roots := opts.SourceEnv
-	if len(roots) == 0 {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		roots = map[string]string{"MIDDEN_COPILOT_ROOT": filepath.Join(home, ".copilot"), "MIDDEN_CLAUDE_ROOT": filepath.Join(home, ".claude"),
-			"MIDDEN_OPENCODE_DB": filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "MIDDEN_CODEX_ROOT": filepath.Join(home, ".codex")}
-	}
 	data, err := resolvedDestination(opts.Data)
 	if err != nil {
 		return err
+	}
+	roots := map[string]string{}
+	if opts.harnessSnapshot != nil {
+		roots = opts.harnessSnapshot.SourceEnvironment.Environment
+	} else {
+		for name := range fixedSourceEnvironmentNames {
+			if value := os.Getenv(name); value != "" {
+				roots[name] = value
+			}
+		}
+		for _, values := range []map[string]string{opts.SourceEnv, opts.CoreEnv} {
+			for key, value := range values {
+				name := strings.ToUpper(strings.TrimSpace(key))
+				if fixedSourceEnvironmentNames[name] {
+					roots[name] = value
+				}
+			}
+		}
+		if len(roots) == 0 {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			roots = map[string]string{"MIDDEN_COPILOT_ROOT": filepath.Join(home, ".copilot"), "MIDDEN_CLAUDE_ROOT": filepath.Join(home, ".claude"),
+				"MIDDEN_OPENCODE_DB": filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "MIDDEN_CODEX_ROOT": filepath.Join(home, ".codex")}
+		}
 	}
 	for _, source := range roots {
 		if strings.TrimSpace(source) == "" {
@@ -92,6 +109,9 @@ func protectSourceStores(opts Options) error {
 		if containsPath(resolved, data) || containsPath(data, resolved) {
 			return fmt.Errorf("the App's data folder must be separate from session records")
 		}
+	}
+	if opts.harnessSnapshot == nil && appHasExplicitSourceScope(opts) && isFile(opts.Core) {
+		return fmt.Errorf("Core harness source scope snapshot is unavailable or malformed")
 	}
 	return nil
 }

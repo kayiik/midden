@@ -42,6 +42,10 @@ capability when requested. Set the actual project, period, output and delivery
 target. Verify the job exists and state its runtime requirements; writing a
 schedule description alone is not configuring a job.
 
-Save, reopen and check the report, source notes and requested rendering.
+For a short update intended to be pasted, return the actual text in the
+conversation. If also asked to update a file, reopen the saved version and
+deliver the same copy; a path alone is not the update.
+
+Save, reopen and check the requested report, source notes and rendering.
 Create its receipt and run `midden share-safe` on final deliverables and the
 shared pack last. Return paths, evidence coverage and unresolved gaps.

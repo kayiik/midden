@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -17,6 +18,7 @@ from .config import BinarySet
 from .evidence import EvidencePack, scrub_text
 from .fixtures import create_synthetic_stores, snapshot_store_hashes
 from .mock_llm import MockLLMServer
+from .session_pile import create_session_pile
 
 sys.dont_write_bytecode = True
 
@@ -114,6 +116,7 @@ class ScenarioRuntime:
         scale_sessions: int = 0,
         include_missing_workspace: bool = False,
         require_write_approval: bool = False,
+        discovery_pile: bool = False,
         start_app: bool = True,
     ):
         self.scenario_id = scenario_id
@@ -126,9 +129,14 @@ class ScenarioRuntime:
         self.scale_sessions = scale_sessions
         self.include_missing_workspace = include_missing_workspace
         self.require_write_approval = require_write_approval
+        self.discovery_pile = discovery_pile
         self.start_app = start_app
 
-        self.data_dir = scenario_dir / "data"
+        # A live provider may persist credentials beside its private runtime
+        # transcript. Neither belongs in a retained evidence directory.
+        self.private_run = tempfile.TemporaryDirectory(prefix="midden-live-") if discovery_pile else None
+        self.state_root = Path(self.private_run.name) if self.private_run else scenario_dir
+        self.data_dir = self.state_root / "data"
         self.core_home = scenario_dir / "core_home"
         self.stores_dir = scenario_dir / "stores"
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -187,7 +195,7 @@ class ScenarioRuntime:
                 raise HarnessFailure("Dogfood store_mode enabled but no stores.* paths configured")
             self.store_meta = {"mode": "dogfood", "env": {k: base_env[k] for k in mapping.values()}}
         else:
-            self.store_meta = create_synthetic_stores(
+            self.store_meta = create_session_pile(self.stores_dir) if self.discovery_pile else create_synthetic_stores(
                 self.stores_dir,
                 include_security_profiles=self.include_security_profiles,
                 scale_sessions=self.scale_sessions,
@@ -196,7 +204,25 @@ class ScenarioRuntime:
             base_env.update(self.store_meta["env"])
             self.before_hashes = snapshot_store_hashes(self.stores_dir)
 
-        if self.require_write_approval:
+        if self.discovery_pile:
+            if self.store_mode != "synthetic":
+                raise HarnessFailure("Live discovery requires isolated synthetic stores")
+            home = self.state_root / "host_home"
+            home.mkdir(exist_ok=True)
+            allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "COMSPEC", "LANG", "SYSTEMDRIVE"}
+            base_env = {k: v for k, v in base_env.items() if k.upper() in allowed}
+            base_env.update(self.store_meta["env"], MIDDEN_HOME=str(self.core_home), NO_COLOR="1",
+                            HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "local"),
+                            APPDATA=str(home / "roaming"), XDG_CONFIG_HOME=str(home / "config"))
+            # This live lane is an investigation, not authority to run shell, change files or call other services.
+            rules = [{"source": "mcp:midden-core", "tool": "mcp_midden-core_" + name, "action": "allow"}
+                     for name in ("midden_list", "midden_find", "midden_read")]
+            rules += [{"source": "builtin", "tool": name, "action": "allow"} for name in ("read_file", "ask_user")]
+            kernel_dir = self.data_dir / "kernel"
+            kernel_dir.mkdir(parents=True, exist_ok=True)
+            (kernel_dir / "config.json").write_text(json.dumps({"agents": {"defaults": {"restrict_to_workspace": True}},
+                "tools": {"approval": {"default": "hide", "rules": rules}}}), encoding="utf-8")
+        elif self.require_write_approval:
             # Pre-seed an approval rule on write_file so real compa-kernel prompts the browser UI!
             kernel_dir = self.data_dir / "kernel"
             kernel_dir.mkdir(parents=True, exist_ok=True)
@@ -216,7 +242,7 @@ class ScenarioRuntime:
         return self.mock_llm
 
     def _start_midden_ui(self):
-        log_path = self.evidence.logs_dir / "midden-ui.log"
+        log_path = (self.state_root if self.private_run else self.evidence.logs_dir) / "midden-ui.log"
         cmd = [
             str(self.binaries.midden_ui),
             "-core",
@@ -366,4 +392,10 @@ class ScenarioRuntime:
                 )
             except Exception:
                 pass
-        self.copy_kernel_artifacts()
+        if self.private_run:
+            try:
+                self.private_run.cleanup()
+            except OSError:
+                errors.append("Could not remove the private live runtime directory: " + str(self.state_root))
+        else:
+            self.copy_kernel_artifacts()

@@ -29,13 +29,14 @@ targets:
   synthetic:
     enabled: true
 
-  # Optional: enables s4_live_assistant_and_skills against a real model endpoint or local server.
+  # Optional: s7 investigates synthetic, unselected sessions with a real model (two turns).
   live_model:
     enabled: false
-    provider_kind: custom_openai   # e.g. openai, anthropic, ollama, custom_openai
+    provider_kind: custom_openai   # e.g. ollama, custom_openai, or free to try the public keyless providers
     endpoint: ""                   # e.g. http://127.0.0.1:11434/v1
     api_key_file: ""               # path to local text file containing API key (optional for local servers)
-    model: ""                      # optional explicit model ID to select after connecting
+    model: ""                      # optional exact default selection (instance/model)
+    follow_up: ""                  # optional natural follow-up instead of the default evidence question
 
   # Optional: enables s5_dogfood_or_bundle_host against read-only local stores.
   dogfood:

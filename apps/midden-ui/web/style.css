@@ -293,6 +293,8 @@ body[data-route="assistant"] main { overflow: hidden; padding: 0; display: flex;
 .tool pre, .permission pre { margin: 7px 0; max-height: 180px; overflow: auto; }
 .tool-result { border-left: 3px solid #b9d3c5; padding: 4px 0 4px 10px; margin: 6px 0; }
 .result-list { margin: 4px 0 8px; padding-left: 1.2em; overflow-wrap: anywhere; }
+.result-links { margin: 0 0 14px; }
+.result-links button { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .permission { border: 1px solid var(--warn-line); background: #fffaf0; border-radius: 10px; padding: 12px; margin: 8px 0; }
 .permission > strong { display: block; margin-bottom: 4px; }
 .permission-target { margin: 2px 0 6px; }

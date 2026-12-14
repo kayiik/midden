@@ -142,9 +142,8 @@ function detailPanel() {
   const resume = button("Copy resume command", { onClick: () => copyResume(session, resume) });
   const ask = button("Ask the assistant about this session", { link: true, onClick: () => {
     const label = toolLabel(session.tool, ctx);
-    ctx.assistant.addContext({ kind: "session", label: `${label}: ${session.title || session.id}`,
-      text: `${label} session ${session.id} (“${session.title || "untitled"}”, workspace ${session.dir || "not recorded"}). Read it with the midden tool before answering.` });
-    ctx.assistant.open();
+    if (ctx.assistant.addContext({ kind: "session", label: `${label}: ${session.title || session.id}`,
+      tool: session.tool, id: session.id })) ctx.assistant.open();
   } });
   const usage = detail.usage;
   const usageCard = el("div", { class: "card" }, el("h2", { text: "Usage" }),

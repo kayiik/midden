@@ -11,6 +11,7 @@ import (
 
 	"github.com/kayiik/midden/internal/adapter"
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 	"github.com/kayiik/midden/internal/index"
 	"github.com/kayiik/midden/internal/material"
 )
@@ -44,6 +45,35 @@ func materialFlags(name string) (*flag.FlagSet, *material.Service, *bool) {
 	fs.StringVar(&service.Roots.Codex, "codex-root", service.Roots.Codex, "explicit Codex CLI source store")
 	fs.BoolVar(&service.Roots.Strict, "sources-only", service.Roots.Strict, "use only explicitly supplied source stores")
 	asJSON := fs.Bool("json", false, "structured JSON result")
+	setExtraRoot := func(tool, value string) error {
+		tool = strings.TrimSpace(tool)
+		value = strings.TrimSpace(value)
+		if tool == "" || value == "" {
+			return fmt.Errorf("source root requires tool=path")
+		}
+		kind := core.Tool(tool)
+		p := harness.Get(kind)
+		if p == nil || !harness.IsActiveCustomJSONLTool(kind) ||
+			!harness.IsSafeDiscoveryEnvName(p.Discovery.EnvVar) {
+			return fmt.Errorf("unknown or unsafe custom source root %q", tool)
+		}
+		resolved, err := adapter.ResolveExplicitRoot(value)
+		if err != nil || resolved == "" {
+			return fmt.Errorf("invalid custom source root %q", tool)
+		}
+		if service.Roots.Extra == nil {
+			service.Roots.Extra = map[string]string{}
+		}
+		service.Roots.Extra[tool] = resolved
+		return nil
+	}
+	fs.Func("source-root", "explicit custom source root tool=path (repeat)", func(value string) error {
+		parts := strings.SplitN(strings.TrimSpace(value), "=", 2)
+		if len(parts) != 2 {
+			return fmt.Errorf("source root requires tool=path")
+		}
+		return setExtraRoot(parts[0], parts[1])
+	})
 	return fs, service, asJSON
 }
 

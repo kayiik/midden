@@ -3,10 +3,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/windows"
 )
+
+func sharingViolation(err error) bool { return errors.Is(err, windows.ERROR_SHARING_VIOLATION) }
 
 // lockFile blocks until it holds an exclusive lock on the first byte of f,
 // as Compa's processes take it. Windows releases it when f closes or its

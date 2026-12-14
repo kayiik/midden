@@ -84,10 +84,10 @@
             <div class="chat-heading"><div><p class="eyebrow">Conversation</p><h1 id="sessionTitle">New conversation</h1></div><div class="turn-info"><span id="turnStatus" role="status">Loading...</span><button id="setupModel" class="compact" type="button" hidden>Set up model</button><button id="activeSession" class="compact" type="button" hidden>Open active conversation</button><button id="deleteSession" class="compact danger" type="button" hidden>Delete conversation</button></div></div>
             <div id="chatScroll" class="chat-scroll">
               <div id="welcome" class="welcome">
-                <p class="eyebrow">Investigation, articles, presentations, long-form</p>
+                <p class="eyebrow">Your recorded work</p>
                 <h2>Start with what<br>you want to do.</h2>
-                <p>Ask what's worth explaining, develop a draft, or turn your sources into something you can share.</p>
-                <p class="quiet">Pick sessions or sources first and use “Use in chat” to hand them over. Work stays in ordinary files in your files folder. The assistant writes files and runs commands there without asking first.</p>
+                <p>Ask about previous agent sessions. What did you set aside? What has changed since? You don't need to pick a source or decide what to make first.</p>
+                <p class="quiet">To point to particular evidence, choose “Use in chat”. By default the assistant writes workspace files and runs commands there without asking first. Your tool permissions apply.</p>
               </div>
               <p id="sessionLoading" class="quiet" role="status" hidden>Loading conversation...</p>
               <p id="sessionError" class="error" role="alert" hidden></p>
@@ -102,7 +102,7 @@
                 <pre id="contextPreview" class="context-preview" hidden></pre>
               </div>
               <label class="sr-only" for="message">Message</label>
-              <textarea id="message" name="message" rows="3" placeholder="Ask for findings, an article, a talk, or a revision..." aria-describedby="composerHelp" required disabled></textarea>
+              <textarea id="message" name="message" rows="3" placeholder="What's worth picking up again?" aria-describedby="composerHelp" required disabled></textarea>
               <div id="draftState" class="draft-state" hidden><small id="draftStatus" role="status"></small><button id="retryDrafts" type="button" class="compact" hidden>Retry draft save</button></div>
               <div class="composer-actions"><small id="composerHelp">Enter for a new line. Ctrl/Cmd + Enter to send.</small><button id="stop" class="danger" type="button" hidden>Stop</button><button id="send" class="primary" type="submit" disabled>Send</button></div>
             </form>

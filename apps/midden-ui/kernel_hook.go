@@ -70,6 +70,7 @@ func runKernelHook(input io.Reader, output io.Writer) error {
 		var message struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
 		}
 		if json.Unmarshal(line, &message) != nil {
 			continue
@@ -82,6 +83,20 @@ func runKernelHook(input io.Reader, output io.Writer) error {
 			continue
 		}
 		if message.Method == "hook.hello" {
+			reply(message.ID, []byte("{}"))
+			continue
+		}
+		// Subscribing to after_tool also enables before_tool in Compa 0.0.3.
+		// Neither intercept changes a call, its result, or the approval policy.
+		if message.Method == "hook.before_tool" || message.Method == "hook.after_tool" {
+			if message.Method == "hook.after_tool" {
+				if payload := projectToolResult(message.Params); payload != nil {
+					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					line, _ := json.Marshal(map[string]any{"method": "midden.result_refs", "params": json.RawMessage(payload)})
+					_, _ = post(ctx, line)
+					cancel()
+				}
+			}
 			reply(message.ID, []byte("{}"))
 			continue
 		}

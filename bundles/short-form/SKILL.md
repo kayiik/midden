@@ -7,8 +7,9 @@ description: Use for a thread, LinkedIn post, newsletter, concise release summar
 
 Read the shared [sources](../midden-shared/sources.md),
 [creation workflow](../midden-shared/creation.md) and relevant
-[dependencies](../midden-shared/dependencies.md). Produce editable files,
-not only a suggested outline or chat draft.
+[dependencies](../midden-shared/dependencies.md). Deliver short copy where the
+person wants to use it: paste-ready in chat, in an editable file, or both.
+An outline alone is not finished copy.
 
 Establish the requested audience, channel, message, length and output folder.
 Load `midden style show --json`; preserve existing drafts and human edits.
@@ -31,8 +32,12 @@ format must not strengthen or invent its claims.
   do not invent a live URL or publish it.
 
 Keep exact record references in linked source notes so concise copy can stay
-readable. Verify direct quotes. Save and reopen each requested format; when
-several are requested, update the shared deliverables manifest with actual
-files and create each receipt. Run `midden share-safe` on the final outputs,
+readable. Verify direct quotes. On revision, the existing copy and its
+receipt describe different bytes as soon as the person edits a bullet.
+Preserve the edit, include newer supporting records in the evidence pack,
+and verify a **new** receipt for the revised copy. Don't hand back an old
+receipt as current; if you can't refresh it, say which copy is unchecked.
+Save and reopen each requested format; for several outputs update the shared
+deliverables manifest. Run `midden share-safe` on the final outputs,
 source notes, receipts and evidence pack as the last step. Return their paths,
 the checked scope and unresolved sharing/format gaps.

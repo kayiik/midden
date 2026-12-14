@@ -15,7 +15,7 @@ A self-contained, removable local CLI (`battle/run.py`) that runs **real-browser
 - **`s4_usage_project_capabilities_jobs`** — Multi-week Usage (`$0` vs unknown cost vs Copilot AIU), Project (`midden.deliverables/v1` + empty filter link), Capabilities, and Scheduled jobs full CRUD with live `compa-kernel`.
 - **`s5_models_assistant_mcp_and_turns`** — Real `compa-kernel` + real `midden-core` MCP + loopback OpenAI tool-calling LLM: connect provider, non-clipped `"connected"` badge, `Test tool calling`, Create → Assistant `Preview what's sent`, live MCP tool call, interactive Question & Permission cards, Markdown reply, reload persistence, `Stop`, and `Delete conversation`.
 - **`s6_scale_security_mcp_and_proxy`** — 70+ session pagination stress, missing-workspace `doctor`, real `midden mcp` stdio client, `midden-proxy` context-pack injection & sanitized telemetry, protected store refusal, non-overwrite, credential redaction, and SHA-256 read-only verification across all 5 stores.
-- **`s7_live_real_model_and_skills`** *(opt-in via `targets.live_model`)* — Real external/local LLM connection.
+- **`s7_live_real_model_and_skills`** *(opt-in via `targets.live_model`)* — Two conversational turns against uncurated synthetic Claude/Codex sessions from different dates and fields. No starting collection, filename, or prescribed finding. The isolated host offers only discovery tools, retains answers and resolvable evidence separately, and never auto-approves permission prompts. A successful connection alone is not a pass. Human usefulness is not graded by the driver.
 - **`s8_dogfood_real_stores`** *(opt-in via `targets.dogfood`)* — Read-only personal stores (privacy-guarded).
 
 ## Quick Start
@@ -43,13 +43,14 @@ python -B battle/run.py --judge-only battle/runs/<run_id>
 ## Local Configuration (Optional)
 Copy `battle/config.example.yaml` to `battle/config.local.yaml` (gitignored) to:
 - Point at prebuilt binaries or an existing `compa-kernel`
-- Enable `targets.live_model` for `s4_live_assistant_and_skills` (using `api_key_file`, never inline keys)
-- Opt into `targets.dogfood` (`allow_real_sessions: true`) for `s5_dogfood_or_bundle_host`
+- Enable `targets.live_model` for `s7_live_real_model_and_skills` (using `api_key_file`, never inline keys). `provider_kind: free` explicitly tries public keyless providers; otherwise configure the chosen provider. Set `model` to require an exact selection and `follow_up` to supply a natural follow-up. A model that declines tools is a provider failure, not a discovery result.
+- Opt into `targets.dogfood` (`allow_real_sessions: true`) for `s8_dogfood_real_stores`. Never combine these stores with the live-model investigation.
 
 ## Privacy Guard
 - `s1`–`s3` run strictly against generated synthetic stores inside `battle/runs/<run_id>/<scenario>/stores/` and verify SHA-256 read-only integrity before and after each scenario.
 - If a run touches real personal sessions (`dogfood`), the external vision judge is automatically blocked (`SKIPPED_PRIVACY_GUARD`) unless `judge.allow_real_sessions: true` is explicitly set in `battle/config.local.yaml`.
 - Automated judge reports (`REPORT.md` + `report.json`) assist a 5-minute human eyeball review and never replace `midden.human-review/v1`.
+- The live discovery lane retains synthetic answers, source references and classified failures, not its temporary provider configuration or raw kernel transcript.
 
 ## Runner Unit Tests
 

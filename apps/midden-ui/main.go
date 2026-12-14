@@ -97,8 +97,15 @@ func runArgs(args []string, output io.Writer) error {
 			opts.SourceEnv[key] = value
 		}
 	}
+	opts.harnessSnapshotChecked = true
+	if snapshot, ok := readCoreHarnessSnapshot(opts); ok {
+		opts.harnessSnapshot = &snapshot
+	}
 	if err := protectSourceStores(opts); err != nil {
 		return err
+	}
+	if opts.harnessSnapshot == nil && appHasExplicitSourceScope(opts) {
+		return fmt.Errorf("Core harness source scope snapshot is unavailable or malformed")
 	}
 	release, err := lockData(opts.Data)
 	if errors.Is(err, errAlreadyRunning) {

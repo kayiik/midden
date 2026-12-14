@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func sharingViolation(error) bool { return false }
+
 // lockFile blocks until it holds an exclusive advisory lock on f, as Compa's
 // processes take it. The system releases it when f closes or its holder
 // exits.

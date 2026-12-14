@@ -242,8 +242,13 @@ func decodeCore(w http.ResponseWriter, r *http.Request, value any) error {
 
 // coreArgs collects core arguments and the first input problem.
 type coreArgs struct {
-	list []string
-	err  error
+	list            []string
+	err             error
+	harnessProfiles map[string]cachedHarnessProfile
+}
+
+func (a *App) coreArgs(list ...string) coreArgs {
+	return coreArgs{list: append([]string{}, list...), harnessProfiles: a.harnessProfiles}
 }
 
 func (c *coreArgs) add(values ...string) { c.list = append(c.list, values...) }
@@ -274,37 +279,15 @@ func (c *coreArgs) when(set bool, flag string) {
 		c.add(flag)
 	}
 }
-func allowedSourceTool(value string) bool {
-	dir := strings.TrimSpace(os.Getenv("MIDDEN_HARNESS_DIR"))
+func allowedSourceTool(value string, profiles map[string]cachedHarnessProfile) bool {
 	if coreToken("tool", value) != nil {
 		return false
 	}
 	if coreSourceTools[value] {
 		return true
 	}
-	if dir != "" {
-		entries, err := os.ReadDir(dir)
-		if err == nil {
-			for _, entry := range entries {
-				if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-					continue
-				}
-				raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-				if err != nil {
-					continue
-				}
-				var header struct {
-					Schema string `json:"schema"`
-					Tool   string `json:"tool"`
-					Driver string `json:"driver"`
-				}
-				if json.Unmarshal(raw, &header) == nil &&
-					header.Schema == "midden.harness-profile/v1" &&
-					strings.TrimSpace(header.Tool) == value {
-					return header.Driver == "jsonl-tree"
-				}
-			}
-		}
+	if profile, ok := profiles[value]; ok {
+		return profile.Driver == "jsonl-tree"
 	}
 	return coreSourceTools[value]
 }
@@ -312,7 +295,7 @@ func allowedSourceTool(value string) bool {
 func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
-	case !allowedSourceTool(value):
+	case !allowedSourceTool(value, c.harnessProfiles):
 		c.fail("tool must match an active configured Midden harness")
 	default:
 		c.add("--tool", value)
@@ -462,7 +445,7 @@ func (a *App) coreSessions(_ http.ResponseWriter, r *http.Request, _ string) (co
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"ls", "--json"}}
+	c := a.coreArgs("ls", "--json")
 	c.tool(q.Get("tool"), false)
 	c.queryNumber("--days", "days", q.Get("days"), 0, 3650)
 	c.filter("--workspace", "workspace", q.Get("workspace"))
@@ -478,7 +461,7 @@ func (a *App) coreFind(_ http.ResponseWriter, r *http.Request, _ string) (coreRe
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"find"}}
+	c := a.coreArgs("find")
 	c.filter("--workspace", "workspace", q.Get("workspace"))
 	c.filter("--repo", "repo", q.Get("repo"))
 	c.queryBool("--all", "all", q.Get("all"))
@@ -494,12 +477,12 @@ func (a *App) coreFind(_ http.ResponseWriter, r *http.Request, _ string) (coreRe
 
 // sessionCommand builds show, usage and brief for one exact session.
 func sessionCommand(command string) coreBuilder {
-	return func(_ *App, _ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	return func(a *App, _ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 		q, err := coreQuery(r, "tool", "id")
 		if err != nil {
 			return coreRequest{}, err
 		}
-		c := coreArgs{list: []string{command}}
+		c := a.coreArgs(command)
 		c.tool(q.Get("tool"), true)
 		c.id("--session", "id", q.Get("id"))
 		c.add("--json")
@@ -530,7 +513,7 @@ func (a *App) coreOpenView(w http.ResponseWriter, r *http.Request, _ string) (co
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"read"}}
+	c := a.coreArgs("read")
 	c.tool(input.Tool, true)
 	c.id("--session", "session", input.Session)
 	c.add("--json")
