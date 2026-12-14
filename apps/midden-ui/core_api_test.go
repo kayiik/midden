@@ -618,6 +618,13 @@ func TestPersonDoorCollectsListsAndVerifiesSources(t *testing.T) {
 	plan, correction := fmt.Sprint(records[1]["id"]), fmt.Sprint(records[3]["id"])
 
 	selected := expectCore(t, app, "POST", "/api/core/collect", map[string]any{"views": []string{view}, "records": []string{plan, correction}, "out": "sources/selected"}, 200)
+	portable := expectCore(t, app, "POST", "/api/core/collect", map[string]any{
+		"views": []string{view}, "records": []string{plan, correction}, "out": "sources/portable", "omitWorkspace": true,
+	}, 200)
+	if portable["records_digest"] != selected["records_digest"] ||
+		strings.Contains(readTestFile(t, filepath.Join(app.paths.Files, "sources", "portable", "manifest.json")), `"workspace":`) {
+		t.Fatal("portable handoff must omit workspace paths without changing records")
+	}
 	if selected["record_count"] != float64(2) {
 		t.Fatalf("collect: %v", selected)
 	}
@@ -657,7 +664,7 @@ func TestPersonDoorCollectsListsAndVerifiesSources(t *testing.T) {
 		paths = append(paths, fmt.Sprint(info["path"]))
 	}
 	// The kernel's own history sits outside the person's files, so a folder of theirs may be named sessions.
-	if want := []string{"deep/b/c/d/e", "sessions/copy", "sources/all", "sources/selected"}; !slices.Equal(paths, want) {
+	if want := []string{"deep/b/c/d/e", "sessions/copy", "sources/all", "sources/portable", "sources/selected"}; !slices.Equal(paths, want) {
 		t.Fatalf("collections %v, want %v", paths, want)
 	}
 

@@ -12,10 +12,25 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_registry import CHECKS, Check, FEATURES, MATRIX, SUITES, selection
-from local_check import check_env, prepare_output, result_evidence, run_check, run_parallel, write_report
+from local_check import check_env, prepare_output, result_evidence, run_check, run_parallel, source_state, write_report
 
 
 class LocalCheckTests(unittest.TestCase):
+    def test_clean_commits_do_not_share_a_review_fingerprint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            fingerprints = set()
+            for edition in ("first", "second"):
+                (root / "example").write_text(edition)
+                subprocess.run(["git", "add", "example"], cwd=root, check=True)
+                subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                                "commit", "--quiet", "-m", edition], cwd=root, check=True)
+                state = source_state(root)
+                self.assertFalse(state["dirty"])
+                fingerprints.add(state["fingerprint"])
+            self.assertEqual(len(fingerprints), 2)
+
     def test_daily_suites_and_release_matrix_keep_the_complete_final_inventory(self):
         daily = {check.id for check in selection("suites")}
         matrix = {check.id for check in selection("matrix")}

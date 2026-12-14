@@ -100,6 +100,7 @@ function sessionRows(sessions) {
 
 function results() {
   if (view.hits) {
+    if (view.hits.error) return errorBox(view.hits.error);
     const hits = view.hits.hits || [];
     const box = el("div", { class: "hits" }, el("p", { class: "quiet", text: `${hits.length} ranked session${hits.length === 1 ? "" : "s"} matched “${view.query}”. Scanned ${view.hits.scanned}${view.hits.truncated ? ", read in part" : ""}${view.hits.skipped ? `; ${view.hits.skipped} not opened` : ""}${view.hits.omitted ? `; ${view.hits.omitted} additional matches omitted` : ""}.` }));
     if (!hits.length) box.append(emptyState("No matches", "Try other words or a wider time range."));
@@ -113,15 +114,22 @@ function results() {
   }
   if (!view.inventory) return loading("Reading session stores...");
   const inventory = view.inventory;
+  if (inventory.error) return errorBox(inventory.error);
+  const stores = inventory.stores_read?.map(tool => toolLabel(tool, ctx)).join(", ");
+  const scope = stores ? el("p", { class: "quiet", text: `Sources read: ${stores}` }) : null;
+  const warnings = inventory.warnings?.length ?
+    el("ul", { class: "warnings" }, ...inventory.warnings.map(text => el("li", { class: "quiet", text }))) : null;
   const hidden = !view.filters.all && inventory.excluded_noise > 0 ?
     el("p", { class: "quiet" }, `${inventory.excluded_noise} automated session${inventory.excluded_noise === 1 ? "" : "s"} hidden. `,
       button("Show them", { small: true, link: true, onClick: () => { view.filters.all = true; view.offset = 0; view.prevOffsets = []; load(); } })) : null;
-  if (!inventory.sessions.length) return el("div", {}, emptyState("No sessions in this range", "Widen the time range or include automated sessions."), hidden);
-  return el("div", {}, sessionRows(inventory.sessions), hidden,
+  if (!inventory.sessions.length) return el("div", {}, scope, warnings, emptyState(
+    inventory.partial ? "Some sessions could not be checked" : "No sessions in this range",
+    "Check your sources, widen the time range or include automated sessions."), hidden);
+  return el("div", {}, scope, sessionRows(inventory.sessions), hidden,
     pager({ offset: inventory.offset, shown: inventory.sessions.length, total: inventory.total, nextOffset: inventory.next_offset, label: "Sessions",
       onNext: () => { view.prevOffsets.push(view.offset); view.offset = inventory.next_offset; load(); },
       onPrevious: () => { view.offset = view.prevOffsets.length ? view.prevOffsets.pop() : Math.max(0, view.offset - 50); load(); } }),
-    inventory.warnings?.length ? el("ul", { class: "warnings" }, ...inventory.warnings.map(text => el("li", { class: "quiet", text }))) : null);
+    warnings);
 }
 
 function detailPanel() {
@@ -210,7 +218,7 @@ async function load() {
     view.inventory = inventory;
   } catch (reason) {
     if (request !== view.request) return;
-    view.inventory = { sessions: [], warnings: [reason.message], offset: 0, total: 0 };
+    view.inventory = { error: reason.message };
   }
   render();
 }
@@ -229,8 +237,7 @@ async function runFind() {
     view.hits = hits;
   } catch (reason) {
     if (request !== view.request) return;
-    view.hits = { hits: [], scanned: 0, truncated: false };
-    ctx.notify(reason);
+    view.hits = { error: reason.message };
   }
   render();
 }

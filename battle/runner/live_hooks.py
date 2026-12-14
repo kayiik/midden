@@ -130,7 +130,7 @@ def _grounding_proof(driver, turns):
 
 
 def connect_and_exercise_live_model(driver: BattleDriver, step: dict, state: dict):
-    """Investigate an unselected pile and follow the lead in the same conversation."""
+    """Investigate the synthetic control and follow the lead in the same conversation."""
     lm = (driver.cfg.get("targets", {}) or {}).get("live_model") or {}
     if not lm.get("enabled") or driver.runtime.real_sessions or not driver.runtime.discovery_pile:
         raise BlockedScenario("Live discovery requires an explicitly enabled model and synthetic session pile")

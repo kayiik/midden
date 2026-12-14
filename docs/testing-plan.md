@@ -29,8 +29,10 @@ coverage rather than discovering the acceptance requirements at the end.
 ## Execution cadence: focused first, full at the end
 
 Keep test purpose separate from how much of the inventory a run selects.
-Feature implementation uses a focused selection; the completed local
-candidate gets the full suites and full end-to-end matrix.
+Feature implementation uses a focused selection. Exercise the integrated
+candidate through the functional suites and built-product journeys before
+the release matrix. Reserve installation, upgrade, removal and packaging
+for release qualification or a change affecting those paths.
 
 | Stage | When | What runs |
 |---|---|---|
@@ -369,15 +371,19 @@ invalidates the corresponding completed-candidate evidence.
 
 ## Live dogfood and human review
 
-Start a discovery trial with recorded agent sessions in their ordinary stores,
-not with a prepared topic, collection or output. The opt-in `s7` lane uses
-synthetic pricing and workshop sessions interleaved with unrelated work.
+Start a discovery trial with histories left by actual work in agent hosts,
+not with a prepared topic, collection or output. Hold back the handoff and
+the evaluator's conclusions. Include a direct request with a known goal
+as well as open discovery. Try the same job with and without the bundle:
+record source hunting, ad hoc parsing, operator corrections, time and cost.
+The opt-in `s7` exercises live tool use on scripted source histories. It is
+a reproducible control, not evidence that a person discovered useful work.
 Ask "What's in here that's worth picking up again?" and follow an actual
 lead. Multiple grounded interpretations are possible. Check the original and
 later records independently; a model claiming a trial succeeded when it was
 only proposed is a content failure. A useful chat answer needs no file.
-Use non-sensitive fixtures with external models; real-store scale checks
-stay local and offline.
+Use only non-sensitive material approved for the chosen model; original
+private stores and scale checks stay local and offline.
 
 On a return visit, introduce a newer recorded correction and a deliberate
 human edit to a saved draft. Ask for short copy and the revised file; inspect
@@ -385,6 +391,11 @@ both. For a requested deck, open the rendered final file, navigate every
 slide, and compare the conclusions to those same records. Measure which steps
 needed operator rescue. Retain the mechanics, live execution, and human
 usefulness verdicts separately.
+
+In the App, start in chat with no selection. Check model configuration,
+offline inspection, moving a selected record into an unsent draft and
+opening the exact cited windows after reload. Also try the same work
+directly in a host with the shared bundle, without relying on a UI starter.
 
 Build "The Making of Midden" from the selected real sessions as an article,
 thread, slides and narrated piece sharing one evidence collection. Add a

@@ -205,7 +205,7 @@ def e2e(driver, release, live_evidence=None):
         if file.is_file() and file.stat().st_size<=4<<20:
             proof=json.loads(file.read_text(encoding="utf-8"))
             accepted=(proof.get("schema")=="midden.driver/v1" and proof.get("stage")=="live" and proof.get("status")=="pass" and
-                      proof.get("source",{}).get("fingerprint")==source_state(ROOT)["fingerprint"])
+                      proof.get("source")==source_state(ROOT))
     if accepted:
         driver.steps.append(dict(id="host-skill-and-studio-outcomes",status="pass",evidence=str(live_evidence),scope="Completed four-host/skill/App matrix and operator quality report for the same source fingerprint"))
     else:
@@ -233,7 +233,11 @@ def live(driver, profile):
                 not isinstance(timeout,int) or not 1<=timeout<=300 or case.get("mode") not in ("bundle","app")):
             raise ValueError("Each live case needs bounded argv/timeout and mode bundle or app")
         names = case.get("expected_artifacts", [])
-        if not isinstance(names, list) or not names or len(names)>100:
+        delivery = case.get("delivery", "files")
+        if delivery == "answer":
+            if case.get("outcome") != "investigation" or names != []:
+                raise ValueError("Answer-only cases require an investigation without expected artifacts")
+        elif delivery != "files" or not isinstance(names, list) or not names or len(names)>100:
             raise ValueError("Each live case must declare 1..100 delivered artifact paths")
         for name in names:
             if not isinstance(name,str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
@@ -282,29 +286,44 @@ def live(driver, profile):
                 driver.steps.append(dict(id=id + "-artifact", status="fail", reason="Expected nonempty regular artifact is missing/oversized")); break
             outputs.append(dict(path=str(file.relative_to(driver.output)), sha256=hashlib.sha256(file.read_bytes()).hexdigest()))
         else:
-            if not outputs:
+            answer_only = case.get("delivery") == "answer"
+            if not outputs and not answer_only:
                 driver.blocked(id + "-artifacts", "No delivered artifacts were specified; exit status alone does not prove creation")
                 continue
             trace_file=work / "run-result.json"
-            if not trace_file.is_file() or trace_file.stat().st_size>1<<20:
+            if trace_file.is_symlink() or not trace_file.is_file() or trace_file.stat().st_size>1<<20:
                 driver.blocked(id+"-execution-trace","Host driver must retain bounded run-result.json proving model, skill read, tool calls and outcome")
                 continue
             trace=json.loads(trace_file.read_text(encoding="utf-8"))
-            if (trace.get("schema")!="midden.host-run/v1" or trace.get("generation_kind")!="real" or trace.get("status")!="completed" or
+            if (not isinstance(trace, dict) or trace.get("schema")!="midden.host-run/v1" or trace.get("generation_kind")!="real" or trace.get("status")!="completed" or
+                    not trace.get("host") or trace.get("host") != case.get("host") or trace.get("model") != case.get("model") or
                     not trace.get("model") or not trace.get("skill_read") or not isinstance(trace.get("tool_calls"),list) or not trace["tool_calls"]):
                 driver.blocked(id+"-execution-trace","Host trace does not establish successful real-model skill/tool execution")
                 continue
             checks=trace.get("checks",{})
-            if not isinstance(checks,dict) or checks.get("citations")!="pass" or checks.get("share_safe")!="pass" or checks.get("file_validity")!="pass" or checks.get("render") not in ("pass","not_applicable"):
+            if not isinstance(checks,dict) or checks.get("citations")!="pass" or checks.get("share_safe")!="pass":
+                driver.blocked(id+"-output-checks","The host must check source references and sharing independently")
+                continue
+            if answer_only:
+                records = trace.get("record_ids")
+                if (not isinstance(trace.get("answer"), str) or not trace["answer"].strip() or
+                        not isinstance(records, list) or not records or
+                        not all(isinstance(r, str) and r.strip() for r in records) or
+                        checks.get("no_unrequested_files") != "pass"):
+                    driver.blocked(id+"-answer", "Retain a grounded answer, exact record IDs and proof no deliverable was created")
+                    continue
+            elif checks.get("file_validity")!="pass" or checks.get("render") not in ("pass","not_applicable"):
                 driver.blocked(id+"-output-checks","Host report must retain passing citation/sharing/file checks and actual render or an explicit inapplicable format")
                 continue
             covered.add(case.get("outcome"))
             matrix.add((case["mode"],trace.get("host"),case.get("outcome")))
-            driver.steps.append(dict(id=id + "-artifacts", status="pass", artifacts=outputs, model=case.get("model", "not recorded"),
-                                     host=case.get("host", "not recorded"), mode=case["mode"], scope="File existence/hashes; citation/render/content quality requires the separate checks/review"))
+            driver.steps.append(dict(id=id + ("-answer" if answer_only else "-artifacts"), status="pass",
+                                     artifacts=outputs, model=trace["model"], host=trace["host"], mode=case["mode"],
+                                     scope="Conversation evidence; not human acceptance" if answer_only else
+                                     "File existence/hashes; citation/render/content quality requires the separate checks/review"))
     required = {"investigation", "article", "short-form", "report", "teaching", "lessons", "presentation", "long-form", "media", "multi-output", "questions", "stop", "late-reply"}
     if required - covered:
-        driver.blocked("live-outcome-coverage", "Missing successful artifact cases: " + ", ".join(sorted(required - covered)))
+        driver.blocked("live-outcome-coverage", "Missing successful outcomes: " + ", ".join(sorted(required - covered)))
     skills={"investigation","article","short-form","report","teaching","lessons","presentation","long-form","media"}
     required_matrix={("bundle",host,skill) for host in ("claude","copilot","codex","opencode") for skill in skills} | {("app","app",skill) for skill in skills}
     if required_matrix-matrix:

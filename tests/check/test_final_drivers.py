@@ -92,6 +92,27 @@ class FinalDriverTests(unittest.TestCase):
                 live(driver,profile)
             run.assert_not_called()
 
+    def test_conversational_investigation_requires_a_grounded_answer_not_a_deliverable(self):
+        for grounded in (True, False):
+            with self.subTest(grounded=grounded), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                case = dict(argv=["fixture"], mode="bundle", host="copilot", model="example",
+                            outcome="investigation", delivery="answer")
+                profile = root / "profile.json"
+                profile.write_text(json.dumps(dict(schema="midden.live-profile/v1", cases=[case])))
+                driver = Driver(root)
+                def command(*args, **kwargs):
+                    trace = dict(schema="midden.host-run/v1", generation_kind="real", status="completed",
+                                 model="example", host="copilot", skill_read=True, tool_calls=["midden_read"],
+                                 answer="An earlier request was withdrawn.", record_ids=["fixture:123:2@0-80"] if grounded else [],
+                                 checks=dict(citations="pass", share_safe="pass", no_unrequested_files="pass"))
+                    (kwargs["cwd"] / "run-result.json").write_text(json.dumps(trace))
+                    return True
+                with patch.object(driver, "run", side_effect=command):
+                    live(driver, profile)
+                self.assertEqual(any(s["id"] == "live-1-answer" and s["status"] == "pass" for s in driver.steps), grounded)
+                self.assertTrue(any(s["id"] == "human-quality-and-media-review" and s["status"] == "blocked" for s in driver.steps))
+
     def test_exit_zero_and_a_file_do_not_prove_real_generation_or_human_quality(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);profile=root/"profile.json"

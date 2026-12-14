@@ -600,10 +600,11 @@ func (a *App) coreViewAssets(_ http.ResponseWriter, r *http.Request, id string) 
 
 func (a *App) coreCollect(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 	var input struct {
-		Views   []string `json:"views"`
-		Records []string `json:"records"`
-		Assets  bool     `json:"assets"`
-		Out     string   `json:"out"`
+		Views         []string `json:"views"`
+		Records       []string `json:"records"`
+		Assets        bool     `json:"assets"`
+		OmitWorkspace bool     `json:"omitWorkspace"`
+		Out           string   `json:"out"`
 	}
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
@@ -620,6 +621,7 @@ func (a *App) coreCollect(w http.ResponseWriter, r *http.Request, _ string) (cor
 	c.ids("--view", "view id", input.Views)
 	c.ids("--record", "record id", input.Records)
 	c.when(input.Assets, "--assets")
+	c.when(input.OmitWorkspace, "--omit-workspace")
 	c.destination(a, input.Out)
 	c.add("--json")
 	return c.request()

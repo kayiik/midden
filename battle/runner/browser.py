@@ -466,8 +466,14 @@ class BattleDriver:
         dlg.wait_for(state="visible")
         out_folder = step.get("out", "sources/battle-evidence")
         dlg.get_by_label("New folder in the workspace", exact=True).fill(out_folder)
+        if step.get("omit_workspace"):
+            dlg.get_by_label("Omit workspace paths from the manifest").check()
         dlg.get_by_role("button", name="Collect", exact=True).click()
         self.page.wait_for_function("() => location.hash.startsWith('#/sources')")
+        if step.get("omit_workspace"):
+            manifest = self.runtime.data_dir / "workspace" / "files" / out_folder / "manifest.json"
+            sources = json.loads(manifest.read_text(encoding="utf-8"))["sources"]
+            _assert_product(sources and all("workspace" not in s for s in sources), "Private workspace retained")
         self._wait_settled(500)
         self.state["collection"] = out_folder
         return {"collection": out_folder, "selected_records": count, "checkbox_box": target_box}

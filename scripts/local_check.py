@@ -143,7 +143,10 @@ def source_state(root):
         return subprocess.check_output(["git", *args], cwd=root, timeout=30)
     revision = git("rev-parse", "HEAD").decode().strip()
     status = git("status", "--porcelain").decode("utf-8", "replace")
-    fingerprint = hashlib.sha256(git("diff", "HEAD", "--binary"))
+    # Human verdicts reference this value alone. A clean diff is identical
+    # for every clean commit, so include the revision before any local edits.
+    fingerprint = hashlib.sha256(revision.encode("ascii") + b"\0")
+    fingerprint.update(git("diff", "HEAD", "--binary"))
     # A focused run may exercise uncommitted new code. Include its bytes in
     # the fingerprint so HEAD alone never misrepresents the tested source.
     names = git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")

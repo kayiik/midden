@@ -29,6 +29,7 @@ steps:
   - id: collect_copilot_evidence
     verb: collect_evidence
     records: 2
+    omit_workspace: true
     out: "sources/copilot-battle"
 
   - id: sources_read_search_export_merge_and_drawer

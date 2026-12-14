@@ -1,4 +1,4 @@
-"""Synthetic, uncurated agent histories for discovery and return-visit trials."""
+"""Authored synthetic histories for repeatable discovery and return-visit checks."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 

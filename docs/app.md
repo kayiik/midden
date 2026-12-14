@@ -134,7 +134,9 @@ including OpenCode's visible text parts, with bounded deterministic ranking.
 
 The Tool filter is built from the Core's active harness profiles and the
 stores currently read, so custom declarative harnesses appear without
-inventing providers or replacing an existing selection.
+inventing providers or replacing an existing selection. **Sources read**
+lists the stores checked. Read errors and warnings remain visible even
+when no sessions are returned.
 
 Session titles are ordinary links to their evidence routes, and table rows
 retain mouse selection without adding extra row Tab stops.
@@ -151,7 +153,9 @@ the records around one, and refresh it when the session has newer activity.
 Tick records to build a selection, then:
 
 - **Collect into workspace** saves them as a new collection in your files,
-  optionally with the images and files they reference.
+  optionally with the images and files they reference. You can omit local
+  workspace paths from the manifest. This does not redact the records or
+  attachments, and omitting paths can limit workspace associations.
 - **Use in chat** hands them to the assistant.
 
 ### Sources

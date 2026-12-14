@@ -85,7 +85,7 @@ checks do not substitute for actual skill/model/content journeys.
 Profile schema is `midden.live-profile/v1` with `max_wall_seconds` (1..3600)
 and 1..80 cases. A case specifies `mode` (`bundle`/`app`), `host`, `model`,
 `outcome`, bounded `argv`, `timeout_seconds`, and nonempty relative
-`expected_artifacts`. `{work}` expands to that case's delivery directory.
+`expected_artifacts` for file deliveries. `{work}` expands to that case's delivery directory.
 Optional `environment_files` maps credential variable names to existing
 small local files read into process memory; `credential_home` deliberately
 references an existing host profile. Credentials are not copied into scratch
@@ -97,6 +97,15 @@ completed real generation, actual model/host, skill read and tool-call trace.
 Exit status and artifact existence/hashes alone remain insufficient. Keep
 independent quote/receipt/share-safe checks, decoder/render evidence and
 provider refusals. A refusal is error-path evidence, not successful creation.
+The reported host and model must match the selected case.
+
+An `investigation` case may instead set `delivery: "answer"` and omit
+`expected_artifacts`. Its evaluator trace retains the nonempty `answer`,
+the supporting `record_ids`, skill and tool use, and passing `citations`,
+`share_safe` and `no_unrequested_files` checks. Keep the trace separate
+from the person's workspace. This does not count as a file or media case.
+Review fingerprints include the source commit, not just a diff that would
+be empty on every clean checkout.
 
 All requested outcomes and a person's quality review remain required. The
 profile can reference `human_review`: a `midden.human-review/v1` JSON document

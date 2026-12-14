@@ -125,17 +125,21 @@ function collectDialog(items) {
   const views = [...new Set(items.map(item => item.viewId))];
   const destination = el("input", { class: "mono", attrs: { value: `sources/${slug(items[0]?.title)}`, spellcheck: "false" } });
   const assets = el("input", { attrs: { type: "checkbox" } });
+  const omitWorkspace = el("input", { attrs: { type: "checkbox" } });
   const status = el("p", { class: "quiet", attrs: { role: "status" } });
   const modal = dialog(`Collect ${items.length} record${items.length === 1 ? "" : "s"}`);
   modal.body.append(field("New folder in the workspace", destination, "Always creates a new folder; an existing one is never overwritten."),
     el("label", { class: "check" }, assets, " Copy available images and files"),
+    el("label", { class: "check" }, omitWorkspace, " Omit workspace paths from the manifest"),
+    el("small", { class: "quiet", text: "Check the records and attachments separately before sharing." }),
     el("p", { class: "sub", text: `${items.length} record${items.length === 1 ? "" : "s"} from ${views.length} view${views.length === 1 ? "" : "s"}.` }), status);
   const collect = button("Collect", { primary: true, onClick: async () => {
     const out = destination.value.trim().replace(/\\/g, "/");
     if (!out) { status.textContent = "Choose a folder name."; return; }
     collect.disabled = true; status.textContent = "Collecting...";
     try {
-      const result = await ctx.api("/api/core/collect", "POST", { views, records: items.map(item => item.record.id), assets: assets.checked, out });
+      const result = await ctx.api("/api/core/collect", "POST", { views, records: items.map(item => item.record.id),
+        assets: assets.checked, omitWorkspace: omitWorkspace.checked, out });
       modal.close();
       view.message = `Collected ${result.record_count} records into ${out}.`;
       selection.clear(); saveSelection();
