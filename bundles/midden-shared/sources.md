@@ -49,6 +49,9 @@ Source reads expose `view_id`, `source` (`tool`, `session_id`), `first_time`,
 `records`. Keep the returned view ID for bounded follow-up reads. Use the
 returned selection and counts to guide paging and explain inspected coverage;
 timestamps and an opening sample alone do not establish an ending.
+`selected_records` is not the count delivered on this page. If `next_offset`
+is present, read the same `view` at that `offset` for more selected records,
+or search the pinned session for the decision and its outcome.
 
 `midden_find` locates sessions across stores. To investigate a particular
 conversation, open it with `midden_read` (`tool` and `session`), then use
@@ -64,7 +67,9 @@ Each record has `id`, `source`, `kind`, `role`, `time`, `text`, `clipped`,
 `redacted`, and `reference`. The reference contains `view_id`, `source_digest`,
 `record_index`, `start_byte`, and `end_byte`. Record IDs are opaque source-window
 identities: copy them intact, rather than parsing their syntax or constructing
-them from indexes or byte offsets. Preserve returned references too.
+them from indexes or byte offsets. For a citation use the entire `id`,
+including the tool prefix and `@start-end` window, in inline code, not as
+a URL. Preserve returned references too.
 
 A search hit or clipped excerpt is a lead: read its surroundings and relevant
 later resolution, check, correction, or cancellation before asserting an ending.

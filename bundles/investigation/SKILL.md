@@ -52,9 +52,11 @@ actually produced and what you infer now. A correction makes more sense next
 to the proposal it rejected. A forgotten decision can be useful without
 being a new idea. Don't turn an example into a requirement.
 
-Give exact record IDs for the earlier and later evidence and the uncertainty
-that could change the decision. Use plain IDs when there is no real link;
-never invent a destination or use a placeholder link. Don't bury the lead
+Give the earlier and later evidence and the uncertainty that could change
+the decision. Copy each full `id` field into an inline code span, including
+the tool prefix and the `@start-end` window. A session ID or a record number
+alone cannot reopen the passage. Never use the ID as a link destination.
+Don't bury the lead
 in scan statistics. No quota of suggestions or deliverables: an abandoned option,
 a connection across sessions, or no supported conclusion can be the answer.
 
@@ -69,6 +71,8 @@ Before answering, check each cited ID against a returned record. Use fewer
 citations rather than abbreviating IDs with ellipses. Prefer paraphrase
 without quotation marks. For a direct quote, match a continuous passage
 exactly, including the original spelling, or explicitly label a paraphrase.
+When an assistant describes what the person meant, check the person's own
+words too. If you only found the assistant's account, say so.
 
 If the request was discovery-only, answer in conversation without writing a
 file. If the request includes an artifact or another action, continue with the
