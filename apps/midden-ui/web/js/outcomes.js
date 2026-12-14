@@ -10,7 +10,7 @@ export const OUTCOMES = [
   { id: "video", label: "Narrated video", prompt: "Use the media workflow to make editable slides, script and notes, obtain real narration from a declared speech tool, and render through the documented local video contract. Retain capability gaps explicitly." },
   { id: "visual", label: "Image or diagram", prompt: "Use the media skill for a cited Mermaid diagram or an explicitly generated illustration. Label assumptions and generated versus recorded assets, then render/decode and inspect the actual file." },
   { id: "long-form", label: "Long-form document", prompt: "Develop the long-form document from the selected sources, preserving existing chapters and editable files." },
-  { id: "investigation", label: "Investigation", prompt: "Investigate the selected sources beyond their opening sample; include later corrections, outcomes, exact evidence references and remaining uncertainty." },
+  { id: "investigation", label: "Investigation", discovery: true, prompt: "Investigate the selected sources beyond their opening sample; include later corrections, outcomes, exact evidence references and remaining uncertainty." },
   { id: "context-pack", label: "Context pack", prompt: "Build a privacy-aware, budgeted context pack from the selected evidence." },
   { id: "skill-bundle", label: "Skill bundle", prompt: "Package a selected validated skill with the source collection." },
   { id: "flow-bundle", label: "Flow bundle", prompt: "Package a structured flow intent with proof gates and rollback." },
@@ -18,5 +18,5 @@ export const OUTCOMES = [
 ];
 
 export function collectionContext(info) {
-  return { kind: "collection", label: info.path, text: `Selected collection ${info.path}. Read and verify its retained records with midden collection read/verify ${info.path} before using them; recorded claims are not independently proven facts.` };
+  return { kind: "collection", label: info.path, path: info.path, digest: info.records_digest };
 }

@@ -179,3 +179,174 @@ func TestThreeBuilderSkillsDriveCommandsAndRepeat(t *testing.T) {
 		t.Fatalf("builder skill bundle did not repeat deterministically: %q vs %q", first.RepeatKey, second.RepeatKey)
 	}
 }
+
+func writeSkillFolder(t *testing.T, root, folder string) {
+	t.Helper()
+	dir := filepath.Join(root, folder)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("# Skill\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillResolutionExplicitExactAndAlias(t *testing.T) {
+	root := t.TempDir()
+	writeSkillFolder(t, root, "short-form")
+	writeSkillFolder(t, root, "midden-short-form")
+
+	location, err := resolveSkillLocation(root, "midden-short-form", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.name != "midden-short-form" {
+		t.Fatalf("exact name did not win: %+v", location)
+	}
+	location, err = resolveSkillLocation(root, "short-form", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.name != "short-form" {
+		t.Fatalf("exact short-form name did not win: %+v", location)
+	}
+
+	aliasOnly := t.TempDir()
+	writeSkillFolder(t, aliasOnly, "short-form")
+	location, err = resolveSkillLocation(aliasOnly, "midden-short-form", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.name != "short-form" {
+		t.Fatalf("source alias did not resolve: %+v", location)
+	}
+}
+
+func TestSkillResolutionInstalledThenCheckoutAndExplicitOverride(t *testing.T) {
+	install := t.TempDir()
+	executable := filepath.Join(install, "midden")
+	if err := os.WriteFile(executable, []byte("fixture executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(install, "skills")
+	writeSkillFolder(t, installed, "midden-alpha")
+
+	cwd := t.TempDir()
+	checkout := filepath.Join(cwd, "bundles")
+	writeSkillFolder(t, checkout, "alpha")
+	writeSkillFolder(t, checkout, "beta")
+	t.Chdir(cwd)
+
+	location, err := resolveSkillLocation("", "alpha", executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.root != installed || location.name != "midden-alpha" {
+		t.Fatalf("installed alias did not win before cwd: %+v", location)
+	}
+	executableLink := filepath.Join(install, "midden-link")
+	if err := os.Symlink(executable, executableLink); err == nil {
+		location, err = resolveSkillLocation("", "alpha", executableLink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if location.root != installed || location.name != "midden-alpha" {
+			t.Fatalf("resolved executable symlink changed installed sibling: %+v", location)
+		}
+	}
+
+	if _, err := resolveSkillLocation("", "beta", executable); err == nil {
+		t.Fatal("an unrelated project's bundles folder silently replaced a missing installed skill")
+	}
+	if err := os.WriteFile("go.mod", []byte("module github.com/kayiik/midden\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	location, err = resolveSkillLocation("", "beta", executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.root != checkout || location.name != "beta" {
+		t.Fatalf("checkout fallback did not resolve: %+v", location)
+	}
+
+	override := t.TempDir()
+	writeSkillFolder(t, override, "only-in-override")
+	if _, err = resolveSkillLocation(override, "alpha", executable); err == nil {
+		t.Fatal("explicit --skills override fell back to installed or checkout roots")
+	}
+	location, err = resolveSkillLocation(override, "midden-only-in-override", executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.root != override || location.name != "only-in-override" {
+		t.Fatalf("explicit override did not win: %+v", location)
+	}
+}
+
+func TestSkillResolutionRejectsFrontmatterNamesInvalidNamesAndSymlinks(t *testing.T) {
+	root := t.TempDir()
+	writeSkillFolder(t, root, "random-folder")
+	frontmatter := filepath.Join(root, "random-folder", "SKILL.md")
+	if err := os.WriteFile(frontmatter, []byte("---\nname: midden-unrelated\ndescription: Do not guess.\n---\n# Unrelated\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveSkillLocation(root, "midden-unrelated", ""); err == nil {
+		t.Fatal("unrelated SKILL.md frontmatter name was guessed")
+	}
+
+	for _, name := range []string{"", ".", "..", "../outside", `bad\name`, "bad/name", "C:outside", "trailing.", " trailing", "CON", "COM1.txt", "line\nbreak"} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateSkillName(name); err == nil {
+				t.Fatalf("invalid skill name accepted: %q", name)
+			}
+		})
+	}
+	for _, name := range []string{"short-form", "short form", "技能 名", "midden-skill-builder", "media_2", "lesson.v1", "-leading", "_leading", ".hidden"} {
+		if err := validateSkillName(name); err != nil {
+			t.Fatalf("valid skill name rejected: %q: %v", name, err)
+		}
+	}
+
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "SKILL.md"), []byte("# Outside\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked-folder")); err == nil {
+		if _, err := resolveSkillLocation(root, "linked-folder", ""); err == nil {
+			t.Fatal("symlinked skill folder was accepted")
+		}
+	}
+	fileRoot := t.TempDir()
+	writeSkillFolder(t, fileRoot, "linked-file")
+	skillFile := filepath.Join(fileRoot, "linked-file", "SKILL.md")
+	if err := os.Remove(skillFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "SKILL.md"), skillFile); err == nil {
+		if _, err := resolveSkillLocation(fileRoot, "linked-file", ""); err == nil {
+			t.Fatal("symlinked SKILL.md was accepted")
+		}
+	}
+}
+
+func TestCreateSkillBundleUsesResolvedAliasFolderAndManifest(t *testing.T) {
+	collection := syntheticCollection(t)
+	root := t.TempDir()
+	writeSkillFolder(t, root, "short-form")
+
+	result, err := CreateSkillBundle(root, "midden-short-form", collection, filepath.Join(t.TempDir(), "bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(result.Path, "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest SkillBundleManifest
+	if err = json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Skill != "short-form" {
+		t.Fatalf("bundle manifest did not preserve resolved folder name: %+v", manifest)
+	}
+}

@@ -24,7 +24,7 @@ const bus = {
 };
 const state = { csrf: "", current: null, sessions: [], files: [], cache: new Map(), active: null, turnTimer: null,
   completed: new Set(), seq: 0, revision: 0, connected: false, sending: false, creating: false,
-  canceling: false, interrupted: false, source: null, selectedFile: null, fileRequest: 0, filesRequest: 0, statusRequest: 0,
+  canceling: false, interrupted: false, source: null, selectedFile: null, selectedDigest: "", selectedByteDigest: "", fileRequest: 0, filesRequest: 0, statusRequest: 0,
   workspaceId: "", scope: 0, booting: true, selectionMade: false, modelConfigured: false, modelSetupError: "", drafts: new Map(), visiblePermission: null,
   questionInView: null, status: null, context: [], contexts: new Map(), contextOpen: false, focusComposer: false, stopped: false, fileSource: false, fileFilter: "" };
 const entry = (id = state.current) => {
@@ -118,7 +118,8 @@ function bindWorkspace(id) {
   state.active = null; state.completed.clear(); state.seq = 0; state.revision++;
   state.sending = false; state.creating = false; state.canceling = false; state.visiblePermission = null; state.questionInView = null;
   state.focusComposer = false;
-  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.contexts = new Map(); state.context = []; renderContext();
+  state.fileRequest++; state.filesRequest++; state.selectedFile = null; state.selectedDigest = ""; state.selectedByteDigest = "";
+  state.contexts.clear(); state.context = savedContext(null); state.contextOpen = false; renderContext();
   $("previewDialog").close(); $("fileFrame").removeAttribute("src");
   $("filePreview").hidden = true; $("fileEmpty").hidden = false; clearError("notice");
   $("message").value = draft(null).text;
@@ -280,12 +281,29 @@ async function loadSessions() {
     throw reason;
   } finally { if (scope === state.scope) $("refreshSessions").disabled = false; }
 }
-function message(role, content, at) {
+function message(role, content, at, contextRefs) {
+  return messageView(role, content, at, contextRefs);
+}
+function messageView(role, content, at, contextRefs) {
   const article = node("article", `message ${role === "user" ? "user" : "assistant"}`);
   const header = node("header");
   header.append(node("strong", "", role === "user" ? "You" : role === "assistant" ? "Midden" : role), node("span", "", at ? date(at) : ""));
   // The person's words show as typed; the assistant's replies are formatted.
   article.append(header, role === "user" ? node("pre", "", content) : markdown(content));
+  if (role === "user" && Array.isArray(contextRefs) && contextRefs.length) {
+    const box = node("aside", "message-context");
+    box.append(node("strong", "", "Context selected for this turn"));
+    box.append(node("ul", "", ""));
+    const list = box.querySelector("ul");
+    for (const ref of contextRefs) {
+      const chip = ref.kind === "session" ? { kind: "session", tool: ref.tool, id: ref.id } :
+        ref.kind === "record" ? { kind: "record", view: ref.view, record: ref.record } :
+        ref.kind === "collection" ? { kind: "collection", path: ref.path, digest: ref.digest } :
+        ref.kind === "file" ? { kind: "file", path: ref.path, digest: ref.digest } : null;
+      if (chip) list.append(node("li", "", contextDisplay(chip).replace(/^-\s*/, "")));
+    }
+    article.append(box);
+  }
   return article;
 }
 const nearBottom = () => $("chatScroll").scrollHeight - $("chatScroll").scrollTop - $("chatScroll").clientHeight < 90;
@@ -312,17 +330,43 @@ function outcomeNote(outcome) {
   if (outcome.error) note.append(node("p", "", outcome.error));
   return note;
 }
+function resultLinks(outcome) {
+  const session = state.current, scope = state.scope, box = node("aside", "row result-links");
+  box.setAttribute("aria-label", "Results from this turn");
+  for (const [index, ref] of outcome.references.entries()) {
+    const label = { record: `Open record ${ref.record}`, file: `Open file: ${ref.path}`, collection: `Open collection: ${ref.path}` }[ref.kind];
+    if (!label) continue;
+    const control = node("button", "compact", label);
+    control.type = "button";
+    control.addEventListener("click", () => run(async () => {
+      const current = await api(`/api/sessions/${encodeURIComponent(session)}/result?turn=${encodeURIComponent(outcome.turnId)}&index=${index}`);
+      if (state.current !== session || state.scope !== scope || route.name !== "assistant") return;
+      if (current.kind === "record") ctx.navigate(`#/evidence/${encodeURIComponent(current.view)}/${encodeURIComponent(current.record)}`);
+      if (current.kind === "file") ctx.navigate(`#/files/${encodeURIComponent(current.path)}/${encodeURIComponent(current.digest)}`);
+      if (current.kind === "collection") ctx.navigate(`#/sources/${encodeURIComponent(current.path)}`);
+    }));
+    box.append(control);
+  }
+  return box;
+}
 function renderChat() {
   const item = entry(), pinned = nearBottom(), hasMessages = !!item.messages.length || !!item.live?.text;
   // A turn's status is Midden's: it follows the turn's replies, before the
   // person's next message.
   const notes = new Map();
-  for (const outcome of item.outcomes.filter(value => value.status !== "completed")) {
-    let at = outcome.messageIndex + 1;
-    while (at < item.messages.length && item.messages[at].role !== "user") at++;
-    notes.set(at, [...(notes.get(at) || []), outcomeNote(outcome)]);
+  const replies = new Map();
+  item.messages.forEach((m, index) => { if (m.role === "assistant" && m.turnId) replies.set(m.turnId, index + 1); });
+  for (const outcome of item.outcomes) {
+    let at = replies.get(outcome.turnId) ?? outcome.messageIndex + 1;
+    if (!replies.has(outcome.turnId) && !outcome.references?.length) {
+      while (at < item.messages.length && item.messages[at].role !== "user") at++;
+    }
+    const additions = [];
+    if (outcome.status !== "completed") additions.push(outcomeNote(outcome));
+    if (outcome.references?.length) additions.push(resultLinks(outcome));
+    notes.set(at, [...(notes.get(at) || []), ...additions]);
   }
-  $("messages").replaceChildren(...item.messages.flatMap((record, index) => [...(notes.get(index) || []), message(record.role, record.content, record.at)]),
+  $("messages").replaceChildren(...item.messages.flatMap((record, index) => [...(notes.get(index) || []), message(record.role, record.content, record.at, record.context)]),
     ...(notes.get(item.messages.length) || []));
   const uncoveredError = item.turnError && !item.outcomes.some(outcome => outcome.turnId === item.turnError.turnId);
   $("sessionError").hidden = !uncoveredError;
@@ -369,9 +413,8 @@ async function loadSession(id) {
   }
 }
 async function choose(id, load = true) {
-  if (state.current === null || state.sessions.some(session => session.id === state.current)) state.contexts.set(state.current, state.context);
   state.current = id; state.selectionMade = true; state.visiblePermission = null;
-  state.context = state.contexts.get(id) || []; renderContext();
+  state.context = savedContext(id); state.contextOpen = false; renderContext();
   if (route.name === "assistant") history.replaceState(null, "", id === null ? "#/assistant" : `#/assistant/${encodeURIComponent(id)}`);
   $("message").value = draft(id).text;
   renderSessions(); renderChat(); renderActivity();
@@ -398,7 +441,7 @@ async function newSession() {
 async function forgetSession(id) {
   state.sessions = state.sessions.filter(session => session.id !== id);
   state.cache.delete(id);
-  state.contexts.delete(id);
+  rememberContext(id, []); state.contexts.delete(id);
   const record = draft(id); setDraft(record, ""); state.drafts.delete(record.key);
   if (state.current === id) await choose(state.sessions[0]?.id ?? null);
   else renderSessions();
@@ -426,16 +469,72 @@ async function quitApp() {
 }
 function contextBlock() {
   if (!state.context.length) return "";
-  return ["Context selected in Midden:", ...state.context.map(chip => `- ${chip.text}`)].join("\n");
+  return ["Context selected in Midden:", ...state.context.map(contextDisplay)].join("\n");
+}
+function normalizeCollectionDigest(value) {
+  const text = String(value || "").trim().toLowerCase();
+  if (!text) return "";
+  if (/^sha256:[0-9a-f]{64}$/.test(text)) return text;
+  return /^[0-9a-f]{64}$/.test(text) ? `sha256:${text}` : text;
+}
+function normalizeFileDigest(value) {
+  const text = String(value || "").trim().toLowerCase();
+  return text.replace(/^sha256:/, "");
+}
+function contextDisplay(chip) {
+  switch (chip.kind) {
+    case "session":
+      return chip.tool && chip.id ? `- Session: ${chip.tool} / ${chip.id}` : "- Session";
+    case "record":
+      return `- Pinned record: view ${chip.view || "unknown"}, record ${chip.record || "unknown"}`;
+    case "collection":
+      return `- Collection: ${chip.path || "unknown"} · ${normalizeCollectionDigest(chip.digest) || "digest unavailable"}`;
+    case "file":
+      return `- Workspace file: ${chip.path || "unknown"} · ${normalizeFileDigest(chip.digest) || "digest unavailable"}`;
+    default:
+      return "";
+  }
+}
+function contextRef(chip) {
+  const { kind, tool, id, view, record, path, digest } = chip || {};
+  const valid = (...fields) => fields.every(v => typeof v === "string" && v.length > 0);
+  if (kind === "session" && valid(tool, id)) return { kind, tool, id };
+  if (kind === "record" && valid(view, record)) return { kind, view, record };
+  if (kind === "collection" && valid(path) && /^sha256:[0-9a-f]{64}$/.test(normalizeCollectionDigest(digest)))
+    return { kind, path, digest: normalizeCollectionDigest(digest) };
+  if (kind === "file" && valid(path) && /^[0-9a-f]{64}$/.test(normalizeFileDigest(digest)))
+    return { kind, path, digest: normalizeFileDigest(digest) };
+  return null;
+}
+const contextKey = id => `midden:turn-context:v1:${encodeURIComponent(state.workspaceId)}:${id === null ? "new" : `session:${encodeURIComponent(id)}`}`;
+function savedContext(id) {
+  if (state.contexts.has(id)) return state.contexts.get(id);
+  let chips = [];
+  try {
+    const raw = sessionStorage.getItem(contextKey(id));
+    if (raw && raw.length <= 16384) {
+      const refs = JSON.parse(raw);
+      if (Array.isArray(refs) && refs.length <= 16) chips = refs.map(contextRef).filter(Boolean);
+    }
+  } catch { /* The in-memory selection still works when storage is disabled. */ }
+  state.contexts.set(id, chips);
+  return chips;
+}
+function rememberContext(id, chips) {
+  state.contexts.set(id, chips);
+  try {
+    if (chips.length) sessionStorage.setItem(contextKey(id), JSON.stringify(chips.map(contextRef)));
+    else sessionStorage.removeItem(contextKey(id));
+  } catch { error("The selection could not be saved in this tab. Check it before sending after a reload."); }
 }
 function renderContext() {
-  state.contexts.set(state.current, state.context);
   const chips = $("contextChips");
   chips.replaceChildren(...state.context.map((chip, index) => {
     const element = node("span", "chip ok"), remove = node("button", "chip-remove", "✕");
-    element.append(node("span", "", chip.label));
-    remove.type = "button"; remove.setAttribute("aria-label", `Remove ${chip.label} from the next message`);
-    remove.addEventListener("click", () => { state.context.splice(index, 1); renderContext(); $("message").focus(); });
+    const label = chip.label || chip.path || contextDisplay(chip).replace(/^-\s*/, "");
+    element.append(node("span", "", label));
+    remove.type = "button"; remove.setAttribute("aria-label", `Remove ${label} from the next message`);
+    remove.addEventListener("click", () => { state.context.splice(index, 1); rememberContext(state.current, state.context); renderContext(); $("message").focus(); });
     element.append(remove);
     return element;
   }));
@@ -444,40 +543,68 @@ function renderContext() {
   $("contextPreview").hidden = !state.contextOpen || !state.context.length;
   $("contextPreviewToggle").setAttribute("aria-expanded", String(state.contextOpen && !!state.context.length));
 }
-function addContext(chip) {
-  if (!chip || typeof chip.label !== "string" || typeof chip.text !== "string" || !chip.text.trim()) return;
-  if (!state.context.some(existing => existing.text === chip.text)) state.context.push({ kind: chip.kind || "context", label: chip.label, text: chip.text });
-  renderContext();
+function addContext(selection) {
+  if (!selection) return true;
+  const next = new Map(state.context.map(chip => [JSON.stringify(contextRef(chip)), chip]));
+  for (const chip of Array.isArray(selection) ? selection : [selection]) {
+    const ref = contextRef(chip);
+    if (!ref) { error("This selection has no usable reference. Refresh it before attaching it."); return false; }
+    next.set(JSON.stringify(ref), { ...ref, label: chip.label });
+  }
+  if (next.size > 16 || new TextEncoder().encode(`[${[...next.keys()].join(",")}]`).length > 16384) {
+    error("Select fewer records for this message, or save them together in a collection."); return false;
+  }
+  state.context = [...next.values()]; rememberContext(state.current, state.context); renderContext(); return true;
 }
 async function send() {
   if ($("send").disabled) return;
-  const typed = $("message").value, block = contextBlock(), sentContext = [...state.context], scope = state.scope, workspace = state.workspaceId;
-  const text = block ? `${typed}\n\n${block}` : typed;
+  const typed = $("message").value, sentContext = [...state.context], sentRefs = sentContext.map(contextRef), scope = state.scope, workspace = state.workspaceId;
+  if (sentRefs.some(ref => !ref)) {
+    throw new Error("A selected context reference is incomplete or stale. Remove it or reselect the source before sending.");
+  }
   const sourceDraft = state.current === null ? draft(null, workspace) : null;
   state.sending = true; controls(); clearError("notice");
   try {
     let id = state.current;
+    if (!id && sentRefs.length) {
+      // Validate and claim the first turn atomically, so stale evidence
+      // leaves the unassigned draft in place without creating an empty chat.
+      const ack = await api("/api/sessions/new/turn", "POST", { message: typed, context: sentRefs });
+      if (!ack?.sessionId || !ack.turnId) throw new Error("Missing turn acknowledgement. Reload before retrying.");
+      clearMatchingDraft(sourceDraft, typed);
+      if (scope !== state.scope) return;
+      rememberContext(null, savedContext(null).filter(chip => !sentContext.includes(chip)));
+      if (!state.completed.has(ack.turnId)) { state.active = active(ack.turnId, ack.sessionId); state.revision++; }
+      if (state.current === null) await choose(ack.sessionId, false);
+      await Promise.all([loadSessions(), loadSession(ack.sessionId)]);
+      return;
+    }
     if (!id) {
       id = await createSession();
       if (scope !== state.scope) return;
       const moved = draft(id, workspace); setDraft(moved, typed);
       if (!moved.dirty) clearMatchingDraft(draft(null, workspace), typed);
-      state.contexts.set(id, state.context); state.context = []; renderContext();
-      await choose(id, false);
+      rememberContext(id, sentContext);
+      rememberContext(null, savedContext(null).filter(chip => !sentContext.includes(chip)));
+      if (state.current === null) await choose(id, false);
     }
     const item = entry(id), before = item.messages.length, savedDraft = draft(id, workspace);
-    const data = await api(`/api/sessions/${encodeURIComponent(id)}/turn`, "POST", { message: text });
+    const body = { message: typed };
+    if (sentRefs.length) body.context = sentRefs;
+    const data = await api(`/api/sessions/${encodeURIComponent(id)}/turn`, "POST", body);
     if (!data?.turnId) throw new Error("Midden did not return a turn ID. Reload before retrying to avoid a duplicate turn.");
     clearMatchingDraft(savedDraft, typed);
     if (sourceDraft) clearMatchingDraft(sourceDraft, typed);
     if (scope !== state.scope) return;
-    if (block) {
-      const remaining = (state.contexts.get(id) || []).filter(chip => !sentContext.includes(chip));
-      state.contexts.set(id, remaining);
+    if (sentRefs.length) {
+      const remaining = savedContext(id).filter(chip => !sentContext.includes(chip));
+      rememberContext(id, remaining);
       if (state.current === id) { state.context = remaining; state.contextOpen = false; renderContext(); }
     }
     // SSE may finish the turn and refresh history before the HTTP acknowledgement.
-    if (!item.messages.slice(before).some(record => record.role === "user" && record.content === text)) item.messages.push({ role: "user", content: text });
+    if (!item.messages.slice(before).some(record => record.role === "user" && record.content === typed)) {
+      item.messages.push({ role: "user", content: typed, context: sentRefs.length ? sentRefs : undefined });
+    }
     if (item.live?.turnId !== data.turnId) item.live = null;
     if (!state.completed.has(data.turnId)) { state.active = active(data.turnId, id); state.revision++; }
     if (state.current === id) { $("message").value = savedDraft.text; renderChat(); scrollBottom(); $("message").focus(); }
@@ -731,6 +858,10 @@ function receive(event) {
   if (event.type === "status") { run(async () => { if (await loadStatus()) await refreshWorkspace(); }); return; }
   if (event.type === "files_changed") { run(loadFiles, "filesError"); bus.emit("files-changed"); return; }
   if (event.type === "jobs_changed") { bus.emit("jobs-changed"); return; }
+  if (event.type === "turn_results") {
+    if (event.sessionId === state.current) run(() => loadSession(event.sessionId));
+    return;
+  }
   if (event.type === "conversations_changed") {
     run(async () => {
       await loadSessions();
@@ -853,11 +984,16 @@ function resolveFileTarget(target) {
     .find(candidate => entries.some(file => file.path === candidate));
   return { file: preferred || entries[0].path, filter: prefix };
 }
-async function openFileTarget(target) {
+async function openFileTarget(target, digest = "") {
   const match = resolveFileTarget(target);
+  if (digest && (!/^[0-9a-f]{64}$/.test(digest) || match?.file !== target)) {
+    state.fileRequest++; state.selectedFile = null; state.selectedDigest = ""; state.selectedByteDigest = "";
+    $("filePreview").hidden = true; $("fileEmpty").hidden = false;
+    throw new Error("The referenced file version is unavailable. Select a current file separately.");
+  }
   if (!match) return false;
   if (match.filter && state.fileFilter !== match.filter) { state.fileFilter = match.filter; renderFiles(); }
-  if (match.file !== state.selectedFile) await selectFile(match.file);
+  if (match.file !== state.selectedFile || digest !== state.selectedDigest) await selectFile(match.file, digest);
   return true;
 }
 async function loadFiles() {
@@ -867,13 +1003,14 @@ async function loadFiles() {
     const files = list(await api("/api/files"), "files");
     if (version !== state.filesRequest) return;
     state.files = files; renderFiles();
-    if (state.selectedFile && files.some(file => file.path === state.selectedFile)) await selectFile(state.selectedFile);
+    if (route.name === "files" && route.params[0] && (route.params[0] !== state.selectedFile || (route.params[1] || "") !== state.selectedDigest) &&
+        await openFileTarget(route.params[0], route.params[1])) return;
+    const pinnedDigest = route.name === "files" ? (route.params[1] || "") : "";
+    if (state.selectedFile && files.some(file => file.path === state.selectedFile)) await selectFile(state.selectedFile, pinnedDigest);
     else if (state.selectedFile) {
-      state.selectedFile = null; state.fileRequest++; $("filePreview").hidden = true; $("fileEmpty").hidden = false;
+      state.selectedFile = null; state.selectedDigest = ""; state.selectedByteDigest = ""; state.fileRequest++; $("filePreview").hidden = true; $("fileEmpty").hidden = false;
       $("previewDialog").close();
       $("fileFrame").removeAttribute("src"); throw new Error("The selected file is no longer listed in the workspace.");
-    } else if (route.name === "files" && route.params[0]) {
-      await openFileTarget(route.params[0]);
     }
   } catch (reason) {
     if (scope !== state.scope) return;
@@ -881,10 +1018,16 @@ async function loadFiles() {
     throw reason;
   } finally { if (version === state.filesRequest) $("refreshFiles").disabled = false; }
 }
-async function selectFile(path) {
+function fileQuery(path, digest) {
+  return `path=${encodeURIComponent(path)}${digest ? `&sha256=${encodeURIComponent(digest)}` : ""}`;
+}
+async function selectFile(path, digest = "") {
   const version = ++state.fileRequest;
-  state.selectedFile = path; renderFiles(); clearError("filesError");
-  if (route.name === "files") history.replaceState(null, "", `#/files/${encodeURIComponent(path)}`);
+  state.selectedFile = path; state.selectedDigest = digest; state.selectedByteDigest = ""; renderFiles(); clearError("filesError");
+  if (route.name === "files") {
+    route.params = digest ? [path, digest] : [path];
+    history.replaceState(null, "", `#/files/${route.params.map(encodeURIComponent).join("/")}`);
+  }
   $("fileEmpty").hidden = true; $("filePreview").hidden = false;
   $("fileName").textContent = path; $("fileContent").hidden = false; $("fileContent").textContent = "Loading file...";
   $("fileMarkdown").hidden = true; $("fileMarkdown").replaceChildren(); $("toggleSource").hidden = true;
@@ -898,7 +1041,7 @@ async function selectFile(path) {
     const image = /\.(png|jpe?g|gif|webp|svg)$/i.test(path), video = /\.(mp4|webm|mov)$/i.test(path), audio = /\.(mp3|wav|ogg|m4a|flac|opus)$/i.test(path), pdf = /\.pdf$/i.test(path);
     if (image || video || audio || pdf) {
       const element = node(image ? "img" : video ? "video" : audio ? "audio" : "iframe");
-      element.src = `/preview?path=${encodeURIComponent(path)}`;
+      element.src = `/preview?${fileQuery(path, digest)}`;
       if (image) element.alt = `Artifact preview: ${path}`;
       else if (video || audio) { element.controls = true; element.preload = "metadata"; element.setAttribute("aria-label", path); }
       else { element.title = `Document preview: ${path}`; element.setAttribute("sandbox", "allow-scripts"); element.referrerPolicy = "no-referrer"; }
@@ -910,13 +1053,14 @@ async function selectFile(path) {
       if ($("previewDialog").open) updateExpandedPreview();
       return;
     }
-    const data = await api(`/api/file?path=${encodeURIComponent(path)}`);
+    const data = await api(`/api/file?${fileQuery(path, digest)}`);
     if (version !== state.fileRequest) return;
     if (typeof data?.content !== "string") throw new Error("Midden did not return text content. You can still download this file.");
+    if (/^[0-9a-f]{64}$/.test(normalizeFileDigest(data.sha256))) state.selectedByteDigest = normalizeFileDigest(data.sha256);
     $("fileContent").textContent = data.content; $("fileHash").textContent = data.sha256 || "Fingerprint not reported";
     const html = /\.html?$/i.test(path) || file?.kind === "html", formatted = !html && /\.(md|markdown)$/i.test(path);
     if (html) {
-      const url = `/preview?path=${encodeURIComponent(path)}`;
+      const url = `/preview?${fileQuery(path, digest)}`;
       // Check for errors before letting an isolated frame render the artifact.
       await (await request(url)).arrayBuffer();
       if (version !== state.fileRequest) return;
@@ -930,7 +1074,9 @@ async function selectFile(path) {
     if ($("previewDialog").open) updateExpandedPreview();
   } catch (reason) {
     if (version === state.fileRequest) {
-      $("fileContent").textContent = "Preview unavailable. The original file can still be downloaded."; error(reason, "filesError");
+      $("fileContent").textContent = digest ? "This version is unavailable. Select the file in the list to inspect its current contents." :
+        "Preview unavailable. The original file can still be downloaded.";
+      error(reason, "filesError");
       $("fileContent").hidden = false; $("fileMarkdown").hidden = true; $("toggleSource").hidden = true;
       if ($("previewDialog").open) updateExpandedPreview();
     }
@@ -946,7 +1092,7 @@ async function download() {
   if (!path) return;
   $("downloadFile").disabled = true; clearError("filesError");
   try {
-    const blob = await (await request(`/download?path=${encodeURIComponent(path)}`)).blob();
+    const blob = await (await request(`/download?${fileQuery(path, state.selectedDigest)}`)).blob();
     const url = URL.createObjectURL(blob), anchor = node("a");
     anchor.href = url; anchor.download = path.split(/[\\/]/).pop(); anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -996,7 +1142,7 @@ function applyRoute() {
     renderChat(); renderActivity();
   }
   if (next.name === "files" && previous && previous !== "files") run(loadFiles, "filesError");
-  if (next.name === "files" && next.params[0]) run(() => openFileTarget(next.params[0]), "filesError");
+  if (next.name === "files" && next.params[0] && (!next.params[1] || state.files.length)) run(() => openFileTarget(next.params[0], next.params[1]), "filesError");
   if ((previous && previous !== next.name) || state.focusComposer) requestAnimationFrame(() => {
     if (route.name !== next.name) return;
     // Move focus to the new view only if it has not already moved there. A fast
@@ -1023,7 +1169,7 @@ async function refreshWorkspace() {
       }
     }), run(async () => {
       await loadFiles();
-      if (route.name === "files" && route.params[0]) await openFileTarget(route.params[0]);
+      if (route.name === "files" && route.params[0]) await openFileTarget(route.params[0], route.params[1]);
     }, "filesError")]);
   } finally { if (scope === state.scope) { state.booting = false; controls(); } }
 }
@@ -1063,7 +1209,7 @@ const ctx = {
         if (scope !== state.scope || !id) return;
         await choose(id, false);
         setDraft(draft(id), text); $("message").value = text;
-        addContext(context); ctx.assistant.open();
+        if (addContext(context)) ctx.assistant.open();
       } finally { if (scope === state.scope) { state.creating = false; controls(); } }
     },
   },
@@ -1101,12 +1247,20 @@ $("toggleSource").addEventListener("click", () => { state.fileSource = !state.fi
 $("closePreview").addEventListener("click", () => $("previewDialog").close());
 $("previewDialog").addEventListener("close", () => { $("expandedFrame").removeAttribute("src"); clearMedia($("expandedMedia")); });
 $("downloadFile").addEventListener("click", () => run(download, "filesError"));
-$("reviseFile").addEventListener("click", () => {
-  if (!state.selectedFile) return;
-  addContext({ kind: "file", label: state.selectedFile, text: `Workspace file ${state.selectedFile}` });
+$("reviseFile").addEventListener("click", () => run(async () => {
+  const path = state.selectedFile, scope = state.scope, session = state.current, version = state.fileRequest;
+  if (!path) return;
+  let digest = normalizeFileDigest(state.selectedDigest || state.selectedByteDigest);
+  if (!digest) {
+    const data = await api(`/api/file/fingerprint?path=${encodeURIComponent(path)}`);
+    if (scope !== state.scope || session !== state.current || version !== state.fileRequest || route.name !== "files") return;
+    digest = normalizeFileDigest(data?.sha256);
+    if (/^[0-9a-f]{64}$/.test(digest)) state.selectedByteDigest = digest;
+  }
+  if (!addContext({ kind: "file", label: path, path, digest })) return;
   ctx.assistant.open();
   $("message").focus();
-});
+}));
 window.addEventListener("hashchange", applyRoute);
 quoteCheck($("quoteCheck"), ctx);
 const revisions = revisionPanel($("revisionPanel"), ctx);

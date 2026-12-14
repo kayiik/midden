@@ -115,11 +115,13 @@ def execute_one_scenario(spec: dict, *, cfg: dict, binaries: BinarySet, run_dir:
         scale_sessions=int(spec.get("scale_sessions", 0)),
         include_missing_workspace=bool(spec.get("include_missing_workspace", False)),
         require_write_approval=bool(spec.get("require_write_approval", False)),
+        discovery_pile=bool(spec.get("discovery_pile", False)),
         start_app=bool(spec.get("start_app", True)),
     )
     driver = BattleDriver(cfg=cfg, runtime=runtime, evidence=evidence)
     status = PASS
-    summary = "All deterministic checks passed."
+    summary = ("Live execution checks passed; human usefulness has not been judged."
+               if spec.get("discovery_pile") else "All deterministic checks passed.")
     integrity = {}
 
     try:
@@ -145,7 +147,11 @@ def execute_one_scenario(spec: dict, *, cfg: dict, binaries: BinarySet, run_dir:
         status = HARNESS_FAIL
         summary = f"Unhandled scenario exception: {err}"
     finally:
-        if status in (PRODUCT_FAIL, HARNESS_FAIL, EXTERNAL_FAIL) and driver.page is not None:
+        if status != PASS and runtime.discovery_pile and runtime.before_hashes:
+            integrity = runtime.verify_stores_untouched()
+            if not integrity["untouched"]:
+                status, summary = PRODUCT_FAIL, "Live execution modified the synthetic source history"
+        if status in (PRODUCT_FAIL, HARNESS_FAIL, EXTERNAL_FAIL) and driver.page is not None and not runtime.discovery_pile:
             try:
                 fail_path = evidence.next_screenshot_path("failure_state", "desktop")
                 driver.page.screenshot(path=str(fail_path), full_page=True, animations="disabled", caret="hide")

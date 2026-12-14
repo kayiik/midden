@@ -277,14 +277,21 @@ class MockHost:
                     return self.reply(host.routes[self.command, path](self, body))
                 if path == "/api/sessions":
                     sid = f"s{len(host.sessions) + 1}"
-                    host.sessions[sid] = dict(id=sid, title="New conversation", messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
-                    return self.reply(dict(id=sid, title="New conversation"))
+                    title = body.get("title") or "New conversation"
+                    host.sessions[sid] = dict(id=sid, title=title, messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
+                    return self.reply(dict(id=sid, title=title))
                 if path.endswith("/turn"):
                     sid = path.split("/")[3]
+                    if sid == "new":
+                        sid = f"s{len(host.sessions) + 1}"
+                        host.sessions[sid] = dict(id=sid, title=body["message"][:80], messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
                     host.turns += 1
                     host.active = dict(turnId=f"t{host.turns}", sessionId=sid)
                     index = len(host.sessions[sid]["messages"])
-                    host.sessions[sid]["messages"].append(dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z"))
+                    message = dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z")
+                    if isinstance(body.get("context"), list) and body["context"]:
+                        message["context"] = body["context"]
+                    host.sessions[sid]["messages"].append(message)
                     tid = host.active["turnId"]
                     host.sessions[sid].setdefault("outcomes", []).append(dict(
                         turnId=tid, status="running", messageIndex=index, at="2026-01-01T12:00:00Z"))
@@ -293,7 +300,7 @@ class MockHost:
                         host.emit("turn_done", sessionId=sid, turnId=tid)
                         host.fast_finish.arrived.set()
                         host.fast_finish.release.wait()
-                    return self.reply({"turnId": tid}, 202)
+                    return self.reply({"turnId": tid, "sessionId": sid}, 202)
                 if path == "/api/cancel" or path.startswith("/api/permissions/"):
                     return self.reply({})
                 if path == "/api/quit":

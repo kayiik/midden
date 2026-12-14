@@ -369,6 +369,23 @@ invalidates the corresponding completed-candidate evidence.
 
 ## Live dogfood and human review
 
+Start a discovery trial with recorded agent sessions in their ordinary stores,
+not with a prepared topic, collection or output. The opt-in `s7` lane uses
+synthetic pricing and workshop sessions interleaved with unrelated work.
+Ask "What's in here that's worth picking up again?" and follow an actual
+lead. Multiple grounded interpretations are possible. Check the original and
+later records independently; a model claiming a trial succeeded when it was
+only proposed is a content failure. A useful chat answer needs no file.
+Use non-sensitive fixtures with external models; real-store scale checks
+stay local and offline.
+
+On a return visit, introduce a newer recorded correction and a deliberate
+human edit to a saved draft. Ask for short copy and the revised file; inspect
+both. For a requested deck, open the rendered final file, navigate every
+slide, and compare the conclusions to those same records. Measure which steps
+needed operator rescue. Retain the mechanics, live execution, and human
+usefulness verdicts separately.
+
 Build "The Making of Midden" from the selected real sessions as an article,
 thread, slides and narrated piece sharing one evidence collection. Add a
 weekly digest, a decision/postmortem report and a lessons-derived skill

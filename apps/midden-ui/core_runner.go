@@ -22,6 +22,18 @@ const (
 // coreSlots bounds the Core processes the App runs at once.
 var coreSlots = make(chan struct{}, 8)
 
+type cachedSourceEnvironment struct {
+	Strict      bool              `json:"strict"`
+	Environment map[string]string `json:"environment"`
+}
+
+type coreHarnessSnapshot struct {
+	Profiles          map[string]cachedHarnessProfile
+	HarnessDir        string
+	StateDir          string
+	SourceEnvironment cachedSourceEnvironment
+}
+
 // coreOutput is one finished core call. ExitCode is -1 when the process did
 // not start or did not exit normally.
 type coreOutput struct {
@@ -62,30 +74,13 @@ func (a *App) runCore(ctx context.Context, args []string) (coreOutput, error) {
 // loadHarnesses caches the Core's active profile names once for the App status.
 func (a *App) loadHarnesses() {
 	a.harnesses = map[string]string{}
-	if strings.TrimSpace(a.opts.Core) == "" {
+	a.harnessProfiles = map[string]cachedHarnessProfile{}
+	if a.opts.harnessSnapshot == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := a.runCore(ctx, []string{"harnesses", "--json"})
-	if err != nil || out.ExitCode != 0 || out.StdoutClipped || !json.Valid([]byte(out.Stdout)) {
-		return
-	}
-	var report struct {
-		Profiles []struct {
-			Tool        string `json:"tool"`
-			DisplayName string `json:"display_name"`
-			Driver      string `json:"driver"`
-		} `json:"profiles"`
-	}
-	if json.Unmarshal([]byte(out.Stdout), &report) != nil {
-		return
-	}
-	for _, profile := range report.Profiles {
-		tool := strings.TrimSpace(profile.Tool)
-		if tool == "" || (!coreSourceTools[tool] && profile.Driver != "jsonl-tree") {
-			continue
-		}
+	a.harnessProfiles = a.opts.harnessSnapshot.Profiles
+	for _, profile := range a.harnessProfiles {
+		tool := profile.Tool
 		name := strings.TrimSpace(profile.DisplayName)
 		if name == "" {
 			name = tool
@@ -94,26 +89,125 @@ func (a *App) loadHarnesses() {
 	}
 }
 
-// coreEnv is the person's environment, so Core keeps the one state it has at
-// a terminal, with the settings the App was started with on top.
 func (a *App) coreEnv() []string {
+	return appCoreEnvironment(a.opts)
+}
+
+var fixedSourceEnvironmentNames = map[string]bool{
+	"MIDDEN_CLAUDE_ROOT":  true,
+	"MIDDEN_COPILOT_ROOT": true,
+	"MIDDEN_CODEX_ROOT":   true,
+	"MIDDEN_OPENCODE_DB":  true,
+}
+
+const sourcesOnlyEnvironmentName = "MIDDEN_SOURCES_ONLY"
+
+func appHasExplicitSourceScope(opts Options) bool {
+	_, restricted := os.LookupEnv(sourcesOnlyEnvironmentName)
+	_, configured := opts.CoreEnv[sourcesOnlyEnvironmentName]
+	return restricted || configured || len(opts.SourceEnv) > 0 || os.Getenv("MIDDEN_HARNESS_DIR") != "" || opts.CoreEnv["MIDDEN_HARNESS_DIR"] != ""
+}
+
+func (s coreHarnessSnapshot) bindings() map[string]string {
+	bindings := map[string]string{"MIDDEN_HARNESS_DIR": s.HarnessDir}
+	for key, value := range s.SourceEnvironment.Environment {
+		bindings[key] = value
+	}
+	if s.StateDir != "" {
+		bindings["MIDDEN_HOME"] = s.StateDir
+	}
+	if s.SourceEnvironment.Strict {
+		bindings[sourcesOnlyEnvironmentName] = "1"
+	}
+	return bindings
+}
+
+func appCoreEnvironment(opts Options) []string {
 	overrides := map[string]string{}
-	for _, values := range []map[string]string{a.opts.SourceEnv, a.opts.CoreEnv} {
+	for _, values := range []map[string]string{opts.SourceEnv, opts.CoreEnv} {
 		for key, value := range values {
-			overrides[strings.ToUpper(key)] = key + "=" + value
+			overrides[strings.ToUpper(key)] = value
 		}
 	}
-	env := []string{}
+	// An explicit strict options map is a closed selection. On an ordinary
+	// launch, both built-in and declared custom roots come from the shell.
+	_, closed := overrides[sourcesOnlyEnvironmentName]
+	if opts.harnessSnapshot != nil {
+		closed = true
+		for key, value := range opts.harnessSnapshot.bindings() {
+			overrides[key] = value
+		}
+	} else if !closed && len(opts.SourceEnv) > 0 {
+		if _, ambient := os.LookupEnv(sourcesOnlyEnvironmentName); !ambient {
+			overrides[sourcesOnlyEnvironmentName] = "1"
+		}
+	}
+	var env []string
 	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if _, replaced := overrides[strings.ToUpper(key)]; !replaced {
-			env = append(env, entry)
+		name, _, _ := strings.Cut(entry, "=")
+		key := strings.ToUpper(name)
+		if _, replaced := overrides[key]; replaced {
+			continue
 		}
-	}
-	for _, entry := range overrides {
+		if closed && strings.HasPrefix(key, "MIDDEN_") && key != "MIDDEN_HOME" && key != "MIDDEN_HARNESS_DIR" {
+			continue
+		}
 		env = append(env, entry)
 	}
+	for key, value := range overrides {
+		env = append(env, key+"="+value)
+	}
 	return env
+}
+
+func parseHarnessSnapshot(raw []byte) (coreHarnessSnapshot, bool) {
+	var report struct {
+		Schema            string                   `json:"schema"`
+		HarnessDir        string                   `json:"harness_dir"`
+		StateDir          string                   `json:"state_dir"`
+		SourceEnvironment *cachedSourceEnvironment `json:"source_environment"`
+		Profiles          []cachedHarnessProfile   `json:"profiles"`
+	}
+	if json.Unmarshal(raw, &report) != nil || report.Schema != "midden.harness-profile/v1" {
+		return coreHarnessSnapshot{}, false
+	}
+	if report.SourceEnvironment == nil ||
+		report.SourceEnvironment.Environment == nil {
+		return coreHarnessSnapshot{}, false
+	}
+	snapshot := coreHarnessSnapshot{
+		Profiles:          map[string]cachedHarnessProfile{},
+		HarnessDir:        strings.TrimSpace(report.HarnessDir),
+		StateDir:          report.StateDir,
+		SourceEnvironment: *report.SourceEnvironment,
+	}
+	for _, profile := range report.Profiles {
+		tool := strings.TrimSpace(profile.Tool)
+		if tool == "" ||
+			profile.Schema != "midden.harness-profile/v1" ||
+			(!coreSourceTools[tool] && strings.TrimSpace(profile.Driver) != "jsonl-tree") {
+			continue
+		}
+		profile.Tool = tool
+		snapshot.Profiles[tool] = profile
+	}
+	return snapshot, true
+}
+
+func readCoreHarnessSnapshot(opts Options) (coreHarnessSnapshot, bool) {
+	if strings.TrimSpace(opts.Core) == "" {
+		return coreHarnessSnapshot{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, opts.Core, "harnesses", "--json")
+	cmd.Env = appCoreEnvironment(opts)
+	out := boundedOutput{max: coreStdoutLimit}
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil || out.clipped {
+		return coreHarnessSnapshot{}, false
+	}
+	return parseHarnessSnapshot([]byte(out.String()))
 }
 
 var (

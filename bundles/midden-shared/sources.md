@@ -63,6 +63,9 @@ the inspected records. Create a fresh view explicitly when newer work matters.
 `--record` is repeatable for view reads and collection. `collect` accepts
 repeated `--view` values. Select the union of records supporting claims, their
 outcomes/counterevidence, and chosen assets; `--assets` carries available media.
+In a structured host, `midden_collect` accepts the first `view` plus
+`additional_views` in one call. Keep earlier decisions and later corrections
+in the same pack so a receipt does not silently cover just one session.
 An illustration record alone is not the evidence for a factual slide.
 
 Inspect, verify, and reuse an existing collection before adding material. If
@@ -71,7 +74,10 @@ explicit new output using documented flags. Preserve the input collections;
 deleting and recreating `sources` is not a routine revision step. Use
 `collection inspect`, `read`, `search`, `select`, `merge`, `verify`, or `export`;
 consult subcommand help for query, selection, and output flags.
-Use bounded reads and searches when a collection is large.
+Use bounded reads and searches when a collection is large. In a host offering
+the structured tools, use `midden_collection_read`, `midden_collection_search`
+and `midden_collection_verify` for an existing collection. `midden_read` takes
+a pinned view or an exact source session, not a collection folder.
 
 ## Evidence that travels
 

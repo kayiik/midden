@@ -59,6 +59,9 @@ without recompiling Midden, place `*.json` files matching
 - Declaring a new `"driver": "jsonl-tree"` tool name (for example
   `gemini.json`) automatically registers a full `SourcePlugin` (sessions,
   evidence views, collections, briefs, usage, assets, resume, MCP and App UI).
+- Relative `discovery.default_root` paths are anchored to the profile file's
+  directory; `~` and absolute paths resolve without relying on host-only PATH
+  inheritance.
 - Run `midden harnesses [--json]` to inspect active profiles and their sources.
 
 ## Manifest

@@ -7,7 +7,9 @@ import (
 	"os"
 	"text/tabwriter"
 
+	"github.com/kayiik/midden/internal/adapter"
 	"github.com/kayiik/midden/internal/harness"
+	"github.com/kayiik/midden/internal/index"
 )
 
 func cmdHarnesses(args []string) error {
@@ -20,9 +22,22 @@ func cmdHarnesses(args []string) error {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
+		roots := adapter.EnvironmentRoots()
+		sourceEnvironment := adapter.EffectiveSourceEnvironment(roots)
+		harnessDir, err := adapter.ResolveExplicitRoot(os.Getenv("MIDDEN_HARNESS_DIR"))
+		if err != nil {
+			return err
+		}
+		state, err := adapter.ResolveExplicitRoot(index.Dir())
+		if err != nil {
+			return err
+		}
 		return enc.Encode(map[string]any{
-			"schema":   harness.Schema,
-			"profiles": list,
+			"schema":             harness.Schema,
+			"profiles":           list,
+			"harness_dir":        harnessDir,
+			"state_dir":          state,
+			"source_environment": sourceEnvironment,
 		})
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)

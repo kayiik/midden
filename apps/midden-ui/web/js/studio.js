@@ -6,7 +6,6 @@ let budget, privacy, skillName, intentPath, corpusSeed, deterministicOut;
 let budgetField, privacyField, skillField, intentField, seedField;
 let collections = [], busy = false, request = 0;
 let coldStart, actionReason, pendingOutcome = "", pendingCollection = "";
-let initialCollectionLoad = true, explicitCollection = false;
 
 const DEFAULT_BUNDLE_OUTS = {
   "context-pack": "context-pack.json",
@@ -21,16 +20,17 @@ function update() {
   const replay = kind === "replay";
   const deterministic = kind in DEFAULT_BUNDLE_OUTS;
   const offline = replay || deterministic;
+  const choice = OUTCOMES.find(item => item.id === kind);
   replayFields.hidden = !replay;
   deterministicFields.hidden = !deterministic;
   briefField.hidden = offline;
   modelsLink.hidden = offline;
   if (viewSub) viewSub.textContent = offline
-    ? "Run deterministic local exports directly from your collected evidence — no model required."
-    : "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files.";
+    ? "Export files locally from a saved collection. No model is needed."
+    : "Ask about what your past sessions contain, or choose something you already want to make.";
   prepNote.textContent = offline
     ? "Runs locally without a model and writes ordinary files to your workspace."
-    : "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools.";
+    : "Prepare a draft in a new conversation. Nothing is sent until you review it and choose Send.";
   if (deterministic) {
     budgetField.hidden = kind !== "context-pack";
     privacyField.hidden = kind !== "context-pack" && kind !== "corpus";
@@ -42,49 +42,34 @@ function update() {
     }
   }
   action.textContent = busy ? (replay ? "Exporting replay…" : deterministic ? "Building bundle…" : "Preparing conversation…") : replay ? "Export replay" : deterministic ? "Build local bundle" : "Prepare conversation";
-  action.disabled = busy || !sources.value || !ctx.status()?.csrfToken || (!replay && !deterministic && !ctx.status()?.model?.configured);
-  const modelReason = !busy && !replay && !deterministic && !ctx.status()?.model?.configured;
+  action.disabled = busy || !choice || !ctx.status()?.csrfToken ||
+    (offline && !sources.value) || (sources.value && !collections.some(info => info.path === sources.value)) ||
+    (!offline && !ctx.status()?.model?.configured);
+  const modelReason = !busy && !offline && !ctx.status()?.model?.configured;
   actionReason.hidden = !modelReason;
   actionReason.textContent = modelReason ? "Connect a model to prepare a conversation, or choose a local bundle / replay." : "";
 }
 
 async function load() {
-  const id = ++request, selected = sources.value, previousCount = collections.length;
+  const id = ++request, selected = sources.value;
   report.replaceChildren(el("p", { class: "quiet", text: "Reading source collections…", attrs: { role: "status" } }));
-  coldStart.replaceChildren();
   try {
     const data = await ctx.api("/api/core/collections");
     if (id !== request) return;
     if (!Array.isArray(data.collections)) throw new Error("Midden returned an invalid collection list.");
     collections = data.collections;
-    sources.replaceChildren(el("option", { text: collections.length ? "Choose a source collection" : "Collect source records first", attrs: { value: "" } }),
+    sources.replaceChildren(el("option", { text: "No collection selected", attrs: { value: "" } }),
       ...collections.map(info => el("option", { text: `${info.path} · ${info.record_count} records`, attrs: { value: info.path } })));
     if (pendingOutcome) {
       if (OUTCOMES.some(item => item.id === pendingOutcome)) outcome.value = pendingOutcome;
       pendingOutcome = "";
     }
-    if (pendingCollection) {
-      if (collections.some(info => info.path === pendingCollection)) sources.value = pendingCollection;
-      pendingCollection = "";
-    } else if (collections.some(info => info.path === selected) && (explicitCollection || selected)) {
-      sources.value = selected;
-    } else if (!explicitCollection && collections.length === 1 && (initialCollectionLoad || previousCount === 0)) {
-      sources.value = collections[0].path;
+    const wanted = pendingCollection || selected;
+    pendingCollection = "";
+    if (wanted && !collections.some(info => info.path === wanted)) {
+      sources.append(el("option", { text: `Unavailable: ${wanted}. Choose a different scope.`, attrs: { value: wanted, disabled: true } }));
     }
-    if (!collections.length) {
-      sources.value = "";
-      coldStart.hidden = false;
-      coldStart.replaceChildren(
-        el("strong", { text: "Before you create" }),
-        el("ol", {},
-          el("li", {}, el("a", { text: "Browse Sessions", attrs: { href: "#/sessions" } })),
-          el("li", { text: "Collect Evidence" }),
-          el("li", { text: "Create" })),
-        el("p", { class: "quiet", text: "Replay and local bundles work offline. Model-assisted outcomes require a connected model." }));
-    } else {
-      coldStart.hidden = true;
-    }
-    initialCollectionLoad = false;
+    sources.value = wanted;
     report.replaceChildren();
   } catch (reason) { if (id === request) report.replaceChildren(errorBox(reason)); }
   update();
@@ -140,8 +125,12 @@ async function start(event) {
         el("a", { text: "Inspect replay and metadata", attrs: { href: `#/files/${encodeURIComponent(result.path)}` } }));
       ctx.bus.emit("files-changed");
     } else {
-      const prompt = `${choice.prompt}${brief.value.trim() ? `\n\nAudience, scope and delivery details:\n${brief.value.trim()}` : ""}\n\nLoad the active style, reuse this collection, save ordinary editable files and receipts, and run the final share-safe check on outputs and evidence.`;
-      await ctx.assistant.prepare(prompt, collectionContext(selected), choice.label);
+      const briefText = brief.value.trim();
+      const starter = !selected && choice.discovery ? "What's in here that's worth picking up again?" : choice.prompt;
+      const scope = !selected && !choice.discovery ? "I haven't selected a collection. Start from the sessions relevant to this request." : "";
+      const prompt = [starter, scope, briefText].filter(Boolean).join("\n\n");
+      const title = selected ? choice.label : `New ${choice.label} reviewed draft`;
+      await ctx.assistant.prepare(prompt, selected ? collectionContext(selected) : null, title);
     }
   } catch (reason) { report.replaceChildren(errorBox(reason)); }
   finally { busy = false; update(); }
@@ -150,8 +139,10 @@ async function start(event) {
 export default {
   mount(element, context) {
     root = element; ctx = context;
-    outcome = el("select", {}, ...OUTCOMES.map(item => el("option", { text: item.label, attrs: { value: item.id } })));
-    sources = el("select"); brief = el("textarea", { attrs: { rows: 4, placeholder: "Audience, project, period, length or what should change…" } });
+    outcome = el("select", {}, el("option", { text: "Choose what to make", attrs: { value: "" } }),
+      ...OUTCOMES.map(item => el("option", { text: item.label, attrs: { value: item.id } })));
+    sources = el("select", {}, el("option", { text: "No source collection chosen", attrs: { value: "" } }));
+    brief = el("textarea", { attrs: { rows: 4, placeholder: "Audience, project, period, length or what should change…" } });
     format = el("select", {}, ...["cast", "gif", "mp4"].map(value => el("option", { text: value === "cast" ? "Asciinema recording" : value.toUpperCase(), attrs: { value } })));
     destination = el("input", { attrs: { value: "replay.cast", spellcheck: "false" } });
     format.addEventListener("change", () => { destination.value = destination.value.replace(/\.[^.\/]+$/, "") + "." + format.value; });
@@ -174,15 +165,22 @@ export default {
     action = button("Prepare conversation", { primary: true, type: "submit", disabled: true });
     actionReason = el("span", { class: "action-reason quiet", attrs: { role: "status" } });
     actionReason.hidden = true;
-    coldStart = el("div", { class: "cold-start", attrs: { "aria-live": "polite" } });
-    coldStart.hidden = true;
+    coldStart = el("div", { class: "cold-start" },
+      el("strong", { text: "Start with your sessions" }),
+      el("p", { text: "You don't need a topic or a collection. Follow a lead in conversation, or look through the records yourself." }),
+      el("div", { class: "row" },
+        button("Ask about previous agent sessions", { onClick: () => {
+          ctx.assistant.prefill("What's in here that's worth picking up again?");
+          ctx.assistant.open();
+        } }),
+        el("a", { class: "button-link", text: "Browse Sessions offline", attrs: { href: "#/sessions" } })));
     report = el("div", { class: "studio-report", attrs: { "aria-live": "polite" } });
     briefField = field("Audience, scope and delivery details", brief);
-    prepNote = el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." });
+    prepNote = el("p", { class: "quiet", text: "Preparation creates an explicitly new reviewed draft; it never sends automatically. Replay and local bundles run offline. Model-assisted drafts use your connected assistant." });
     modelsLink = el("a", { text: "Models and connections", attrs: { href: "#/models" } });
     viewSub = el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." });
     outcome.addEventListener("change", () => { update(); });
-    sources.addEventListener("change", () => { explicitCollection = true; update(); });
+    sources.addEventListener("change", update);
     root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), viewSub),
       coldStart,
       el("form", { class: "studio-form", on: { submit: start } }, field("What would you like to make?", outcome), field("Source collection", sources),
@@ -190,13 +188,12 @@ export default {
         briefField, replayFields, deterministicFields, prepNote,
         el("div", { class: "row" }, action, actionReason, modelsLink)), report);
     ctx.bus.on("status", update);
-    ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); explicitCollection = false; request++; if (!root.hidden) load(); });
+    ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); request++; if (!root.hidden) load(); });
     ctx.bus.on("files-changed", () => { if (!root.hidden && !busy) load(); });
   },
   show(params = []) {
     pendingOutcome = params.length >= 1 ? params[0] : "";
     pendingCollection = params.length >= 2 ? params[1] : "";
-    if (!pendingOutcome && !pendingCollection) initialCollectionLoad = true;
     load();
   },
   hide() {},

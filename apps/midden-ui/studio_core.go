@@ -3,9 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
@@ -13,7 +10,7 @@ func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string)
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"usage", "summary", "--json"}}
+	c := a.coreArgs("usage", "summary", "--json")
 	c.tool(q.Get("tool"), false)
 	c.filter("--workspace", "workspace", q.Get("workspace"))
 	c.filter("--repo", "repo", q.Get("repo"))
@@ -34,7 +31,7 @@ func (a *App) coreUsageOutcome(w http.ResponseWriter, r *http.Request, _ string)
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"usage", "outcome", "--json"}}
+	c := a.coreArgs("usage", "outcome", "--json")
 	c.text("--name", "name", input.Name, 1, 200)
 	c.tool(input.Tool, false)
 	c.filter("--workspace", "workspace", input.Workspace)
@@ -74,24 +71,9 @@ func (a *App) coreSkillBundle(w http.ResponseWriter, r *http.Request, _ string) 
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	skill := strings.TrimSpace(input.Skill)
-	if skill != "" && a.opts.Skills != "" {
-		direct := filepath.Join(a.opts.Skills, skill, "SKILL.md")
-		if _, err := os.Stat(direct); os.IsNotExist(err) {
-			var alt string
-			if strings.HasPrefix(skill, "midden-") {
-				alt = strings.TrimPrefix(skill, "midden-")
-			} else {
-				alt = "midden-" + skill
-			}
-			if _, err2 := os.Stat(filepath.Join(a.opts.Skills, alt, "SKILL.md")); err2 == nil {
-				skill = alt
-			}
-		}
-	}
 	c := coreArgs{list: []string{"skill", "bundle", "--json"}}
 	c.relative("--collection", "collection", input.Collection)
-	c.text("--name", "skill", skill, 1, 100)
+	c.text("--name", "skill", input.Skill, 1, 100)
 	if a.opts.Skills != "" {
 		c.add("--skills", a.opts.Skills)
 	}

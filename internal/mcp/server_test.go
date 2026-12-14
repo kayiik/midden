@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kayiik/midden/internal/harness"
 )
 
 type client struct {
@@ -81,7 +85,7 @@ func TestMCPInitializationToolDiscoveryAndStructuredResult(t *testing.T) {
 	for _, raw := range listed {
 		names[raw.(map[string]any)["name"].(string)] = true
 	}
-	for _, name := range []string{"midden_list", "midden_read", "midden_collect", "midden_share_safe", "midden_style", "midden_receipt", "midden_replay"} {
+	for _, name := range []string{"midden_list", "midden_read", "midden_collect", "midden_collection_read", "midden_collection_search", "midden_collection_verify", "midden_quote_check", "midden_share_safe", "midden_style", "midden_receipt", "midden_replay"} {
 		if !names[name] {
 			t.Errorf("missing %s", name)
 		}
@@ -119,6 +123,92 @@ func TestMCPRejectsUnknownArgumentsAndPreservesFlagLikeText(t *testing.T) {
 	}
 	if args, err := Arguments("midden_replay", json.RawMessage(`{"collection":"a; b","out":"new.cast","limit":2}`)); err != nil || strings.Join(args, "|") != "replay|--json|--collection=a; b|--out=new.cast|--limit=2" {
 		t.Fatalf("replay argv: %v, %v", args, err)
+	}
+}
+
+func TestMCPCollectionToolsUseFixedPagedArgv(t *testing.T) {
+	tests := []struct {
+		name, input, want string
+	}{
+		{"midden_collection_read", `{"collection":"evidence pack","offset":1,"limit":2,"records":["r-1","r-2"]}`,
+			"collection|read|--json|--offset=1|--limit=2|--record=r-1|--record=r-2|--|evidence pack"},
+		{"midden_collection_search", `{"collection":"evidence pack","query":"--literal","offset":2,"limit":3}`,
+			"collection|search|--json|--query=--literal|--offset=2|--limit=3|--|evidence pack"},
+		{"midden_collection_verify", `{"collection":"evidence pack"}`,
+			"collection|verify|--json|--|evidence pack"},
+	}
+	for _, tc := range tests {
+		args, err := Arguments(tc.name, json.RawMessage(tc.input))
+		if err != nil || strings.Join(args, "|") != tc.want {
+			t.Errorf("%s argv %v, %v; want %s", tc.name, args, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name, input string
+	}{
+		{"midden_collection_read", `{}`},
+		{"midden_collection_read", `{"collection":"sources","limit":0}`},
+		{"midden_collection_read", `{"collection":"sources","unknown":true}`},
+		{"midden_collection_search", `{"collection":"sources","query":" "}`},
+		{"midden_collection_search", `{"collection":"sources","query":"needle","offset":-1}`},
+		{"midden_collection_verify", `{"collection":"sources","record":"r","quote":"words"}`},
+	} {
+		if _, err := Arguments(tc.name, json.RawMessage(tc.input)); err == nil {
+			t.Errorf("%s accepted invalid input %s", tc.name, tc.input)
+		}
+	}
+}
+
+func TestMCPUsesActiveCustomHarnessProfiles(t *testing.T) {
+	t.Cleanup(func() { _ = harness.ResetBuiltins() })
+	dir := t.TempDir()
+	gemini := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	sqlite := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"Unsupported SQLite","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_CUSTOM_DB"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(gemini), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sqlite-custom.json"), []byte(sqlite), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := harness.LoadDir(dir); err != nil {
+		t.Fatalf("LoadDir: %v", err)
+	}
+
+	var enum []string
+	for _, listed := range ToolList() {
+		if listed["name"] != "midden_read" {
+			continue
+		}
+		schema := listed["inputSchema"].(map[string]any)
+		properties := schema["properties"].(map[string]any)
+		enum, _ = properties["tool"].(map[string]any)["enum"].([]string)
+		break
+	}
+	has := func(name string) bool {
+		for _, value := range enum {
+			if value == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, name := range []string{"copilot", "claude", "opencode", "codex", "gemini"} {
+		if !has(name) {
+			t.Fatalf("active source %q missing from MCP enum: %v", name, enum)
+		}
+	}
+	if has("sqlite-custom") {
+		t.Fatalf("unsupported custom source in MCP enum: %v", enum)
+	}
+	args, err := Arguments("midden_read", json.RawMessage(`{"tool":"gemini","session":"gem_001","limit":2}`))
+	if err != nil || strings.Join(args, "|") != "read|--json|--tool=gemini|--session=gem_001|--limit=2" {
+		t.Fatalf("gemini arguments: %v, %v", args, err)
+	}
+	if _, err := Arguments("midden_read", json.RawMessage(`{"tool":"sqlite-custom","session":"missing"}`)); err == nil {
+		t.Fatal("unsupported custom source was accepted")
+	}
+	if _, err := Arguments("midden_read", json.RawMessage(`{"tool":"unknown","session":"missing"}`)); err == nil {
+		t.Fatal("unknown source was accepted")
 	}
 }
 

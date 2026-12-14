@@ -65,7 +65,9 @@ see [Models](#models).
 
 ### Create
 
-The development App starts with an outcome and source collection. Choose
+Start by asking about your past agent sessions, or browse Sessions without
+a model. Neither requires a collection or a decision about what to make.
+If you already know the outcome you want, choose
 article, short form, report/digest, teaching, slides, lessons/skill proposal,
 replay, narrated video, illustration/diagram, long-form or investigation.
 Preparation creates a fresh conversation with the selected evidence and an
@@ -73,10 +75,9 @@ editable request; review it before sending. Each conversation keeps its own
 draft and pending source context. Replay export uses Core directly without
 a chat model and retains its timing/source metadata.
 
-When no source collection exists, Create shows a short cold-start guide. One
-collection is selected automatically only on the first load or when the list
-changes from none to one. A deep-linked collection or an explicit selection
-is not replaced. Model-assisted actions explain when a model is required,
+Create does not choose a topic, collection or format for you. A deep-linked
+collection or an explicit selection is not replaced. If that collection
+goes missing, choose a new scope before continuing. Model-assisted actions explain when a model is required,
 while replay and local bundles remain available offline.
 
 ### Project
@@ -188,10 +189,13 @@ selected filter when the file list refreshes or selection changes.
 
 Conversations with the assistant. Give it context with **Use in chat** on a
 session, evidence, a collection or a file; **Preview what's sent** shows
-exactly what is added to your message. Send with Ctrl+Enter (Cmd+Enter on
+the references that will accompany your words. Attaching them does not send
+a turn. Pending selections stay with that draft across a reload in the same
+tab. Send with Ctrl+Enter (Cmd+Enter on
 macOS).
 
-Your messages show as you typed them. The assistant's replies are formatted:
+Your messages show as you typed them; attached references are shown separately.
+Existing saved messages keep their original wording. The assistant's replies are formatted:
 headings, lists, tables, code and links, which open in a new tab. A turn that
 fails, is stopped or is interrupted says so after the reply.
 
@@ -200,6 +204,11 @@ reply it gives later on its own, such as a reminder it scheduled or a
 background task's report, appears in its conversation while Midden runs. It
 posts only into the conversation it was asked in, unless you set
 `tools.message.targets` in `kernel/config.json` to `any`.
+
+A confirmed source read can open its exact record from the turn. A file link
+opens the version Midden observed and checks it again when opened. If it has
+changed, choose its current version separately in Files. A path in the
+assistant's prose or a tool's elapsed time alone does not create a result link.
 
 One turn runs at a time across the App. **Stop** cancels the turn; files it
 already wrote stay. **Tool activity** lists the tools the assistant used in
@@ -216,6 +225,11 @@ up to 30 minutes, and its reply keeps what it asked and what you answered.
 its messages in the App and the assistant's own record of it. Files it made
 stay in your files, and so do notes the assistant kept in its memory. A
 conversation can't be deleted while its turn runs.
+
+The app does not automatically add its chat history to searchable source
+sessions. To carry a decision into another conversation or compatible host,
+keep the original evidence and an explicitly saved note or edited draft.
+A note interpreting a session is not an independent confirmation of it.
 
 ### Models
 

@@ -88,7 +88,7 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `collect --view V --out DIR` | Save records into a new collection. Add `--record R` to choose records (otherwise all records of the views) and `--assets` to copy their images and files. |
 | `collection OP PATH` | Work with a collection; see [Collections](#collections). |
 | `assets` | List the images and files recorded in a view (`--view V`) or session (`--tool T --session ID`). With `--record R` and `--out DIR` it copies the available ones. Remote references are never downloaded. |
-| `skill bundle` | Package a named skill with a verified source collection and repeatability/redaction manifest. |
+| `skill bundle` | Package a named skill with a verified source collection and repeatability/redaction manifest. `--skills DIR` explicitly selects the only root; otherwise installed `skills` beside the resolved executable is checked first (exact folder, then alias), with `cwd/bundles` used only if it has no match. |
 | `flow bundle INTENT.json` | Package a structured intent with proof gates, rollback and privacy tier after collection verification. |
 | `corpus export` | Write stable, deterministically split corpus records plus redaction and pending-consent manifests. |
 | `context pack` | Select verified collection records into an estimated-token budget with privacy exclusion and rationale. |
@@ -106,6 +106,10 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 Custom profiles are discovered from `MIDDEN_HARNESS_DIR`. A custom profile
 must declare `driver: "jsonl-tree"` and the App forwards only its declared
 `MIDDEN_*` discovery environment variable, not arbitrary environment values.
+`mcp-config` accepts `--source-root tool=path` for an explicit custom source.
+Relative roots and relative profile `default_root` values are anchored as
+absolute paths. `--sources-only` adds an explicit scope marker and excluded
+source variables remain empty in the generated fragment.
 
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded

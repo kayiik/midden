@@ -15,9 +15,8 @@ from test_frontend import COMPA_VERSION, BrowserCase
 VIEWS = ("studio", "project", "usage", "capabilities", "jobs", "sessions", "evidence", "sources", "files", "assistant", "models")
 COLLECTION = dict(path="sources/synthetic", record_count=3, source_count=1, asset_count=0,
                   records_digest="c" * 64, warnings=[])
-ARTICLE = "Write an article from these sources. Ask me about the audience and length first if they're unclear."
-CONTEXT = ("Context selected in Midden:\n- Collection sources/synthetic (3 records from 1 source session, "
-           "integrity verified). Read it with midden collection read/search sources/synthetic.")
+ARTICLE = "Write an article from the selected evidence, with editable source, citations and the final checks."
+CONTEXT = "Context selected in Midden:\n- Collection: sources/synthetic · sha256:" + ("c" * 64)
 
 
 class ShellTests(BrowserCase):
@@ -150,15 +149,78 @@ class ShellTests(BrowserCase):
         with self.api_response("POST", "/api/sessions/s1/turn", 202):
             self.page.get_by_role("button", name="Send", exact=True).click()
         sent = [call[2] for call in self.host.calls if call[:2] == ("POST", "/api/sessions/s1/turn")]
-        self.assertEqual(sent, [{"message": f"{ARTICLE}\n\n{CONTEXT}"}])
+        self.assertEqual(sent, [{"message": ARTICLE,
+                                 "context": [{"kind": "collection", "path": "sources/synthetic",
+                                              "digest": "sha256:" + ("c" * 64)}]}])
         expect(self.page.locator("#contextTray")).to_be_hidden()
         expect(message).to_have_value("")
-        expect(self.page.locator("#messages .user pre")).to_have_text(f"{ARTICLE}\n\n{CONTEXT}")
+        expect(self.page.locator("#messages .user pre")).to_have_text(ARTICLE)
+        expect(self.page.locator("#messages .user .message-context")).to_contain_text("sources/synthetic")
         message.fill("Keep my own words.")
         self.nav("Sources").click()
-        card.get_by_role("button", name="Presentation", exact=True).click()
+        card.get_by_role("button", name="Slides", exact=True).click()
         self.shows_only("assistant")
         expect(message).to_have_value("Keep my own words.")
         self.page.get_by_role("button", name="Remove sources/synthetic from the next message").click()
         expect(self.page.locator("#contextTray")).to_be_hidden()
         expect(message).to_be_focused()
+
+    def test_workspace_file_context_is_typed_separate_and_survives_a_failed_send(self):
+        self.open("#/files")
+        self.page.get_by_role("button", name="draft & notes.txt", exact=False).click()
+        self.page.get_by_role("button", name="Ask for a revision", exact=True).click()
+        expect(self.page.locator("#contextChips")).to_contain_text("draft & notes.txt")
+        self.page.get_by_label("Message", exact=True).fill("Revise only this workspace file.")
+        preview_toggle = self.page.get_by_role("button", name="Preview what's sent")
+        preview_toggle.click()
+        preview = self.page.locator("#contextPreview")
+        expect(preview).to_contain_text("Workspace file: draft & notes.txt")
+        self.host.failures["POST", "/api/sessions/s1/turn"] = "Synthetic turn rejection"
+        self.page.get_by_role("button", name="Send", exact=True).click()
+        expect(self.page.locator("#notice")).to_contain_text("Synthetic turn rejection")
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Revise only this workspace file.")
+        expect(self.page.locator("#contextChips")).to_contain_text("draft & notes.txt")
+        expect(preview).to_be_visible()
+        self.page.reload()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Revise only this workspace file.")
+        expect(self.page.locator("#contextChips")).to_contain_text("draft & notes.txt")
+        del self.host.failures["POST", "/api/sessions/s1/turn"]
+        with self.api_response("POST", "/api/sessions/s1/turn", 202):
+            self.page.get_by_role("button", name="Send", exact=True).click()
+        sent = [call[2] for call in self.host.calls if call[:2] == ("POST", "/api/sessions/s1/turn")]
+        self.assertEqual(sent[-1], {
+            "message": "Revise only this workspace file.",
+            "context": [{"kind": "file", "path": "draft & notes.txt", "digest": "a" * 64}],
+        })
+        expect(self.page.locator("#messages .user pre")).to_have_text("Revise only this workspace file.")
+        expect(self.page.locator("#messages .user .message-context")).to_contain_text("draft & notes.txt")
+
+    def test_normal_file_download_does_not_use_preview_bytes_as_a_pinned_lock(self):
+        self.open("#/files")
+        self.page.get_by_role("button", name="draft & notes.txt", exact=False).click()
+        expect(self.page.locator("#fileHash")).to_have_text("a" * 64)
+        with self.page.expect_request(lambda request: request.url.endswith(
+                "/download?path=draft%20%26%20notes.txt")) as download_request:
+            with self.page.expect_download():
+                self.page.get_by_role("button", name="Download", exact=True).click()
+        self.assertNotIn("sha256=", download_request.value.url)
+
+    def test_rejected_first_turn_keeps_unassigned_evidence_and_creates_no_blank_chat(self):
+        self.host.sessions.clear()
+        self.open("#/files")
+        self.page.get_by_role("button", name="draft & notes.txt", exact=False).click()
+        self.page.get_by_role("button", name="Ask for a revision", exact=True).click()
+        self.page.get_by_label("Message", exact=True).fill("What's changed in this note?")
+        self.host.failures["POST", "/api/sessions/new/turn"] = "The selected file changed"
+        with self.api_response("POST", "/api/sessions/new/turn", 409):
+            self.page.get_by_role("button", name="Send", exact=True).click()
+        self.assertFalse(self.host.sessions)
+        self.page.reload()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("What's changed in this note?")
+        expect(self.page.locator("#contextChips")).to_contain_text("draft & notes.txt")
+        del self.host.failures["POST", "/api/sessions/new/turn"]
+        with self.api_response("POST", "/api/sessions/new/turn", 202):
+            self.page.get_by_role("button", name="Send", exact=True).click()
+        expect(self.page.locator("#messages .user pre")).to_have_text("What's changed in this note?")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.assertEqual(len(self.host.sessions), 1)

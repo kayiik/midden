@@ -140,4 +140,18 @@ func TestTheAppUsesCoreMCPTools(t *testing.T) {
 	if conversation.Outcomes[0].Status != "completed" || !strings.Contains(conversation.Messages[len(conversation.Messages)-1].Content, "mcp-app-fixture") {
 		t.Fatalf("MCP turn: %+v %+v", conversation.Outcomes, conversation.Messages)
 	}
+	writeTestFile(t, filepath.Join(app.paths.Files, "handout.md"), "The editable handout.")
+	id, err := app.StartTurn(s.ID, "DELIVER-FIXTURE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" && e.TurnID == id })
+	result := expectCore(t, app, "GET", "/api/sessions/"+s.ID+"/result?turn="+id+"&index=0", nil, 200)
+	if result["kind"] != "file" || result["path"] != "handout.md" {
+		t.Fatalf("explicit delivery linked the display name or wrong file: %v", result)
+	}
+	content := expectCore(t, app, "GET", "/api/file?path=handout.md&sha256="+result["digest"].(string), nil, 200)
+	if content["content"] != "The editable handout." {
+		t.Fatal("delivered bytes do not match the saved workspace file")
+	}
 }

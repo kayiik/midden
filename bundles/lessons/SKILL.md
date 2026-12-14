@@ -11,8 +11,8 @@ current harness; deterministic Core supplies the evidence without a model.
 
 ## Read the pattern and the correction
 
-Scope by project, task, harness and period. Search session text across the
-four supported sources, then read the relevant records, context and later
+Scope by the person's work, task, sources and period. Search the authorized
+recorded sessions, then read the relevant records, context and later
 outcome. An opening sample or isolated complaint does not establish a lesson.
 Record the search bounds, exclusions and clipped/unreadable evidence.
 
@@ -44,7 +44,9 @@ Choose a skill for a reusable multi-step workflow, a repository instruction
 for a local invariant, and a note/hypothesis for insufficient evidence.
 Explain that choice. Do not pad the result with weak candidates.
 
-Save `lessons.md` with the proposals and receipts. If drafting a skill was
+For a conversational question, offer the supported lesson or hypothesis
+without installing a rule or writing a file. When a saved set of proposals
+is requested, save `lessons.md` with the proposals and receipts. If drafting a skill was
 requested, also write an ordinary `skill-proposals/NAME/SKILL.md` with valid
 name/description frontmatter, trigger boundaries, steps, evidence links and
 success checks. Proposing a skill does not install it or rewrite the host's

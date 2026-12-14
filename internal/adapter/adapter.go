@@ -43,50 +43,35 @@ type Roots struct {
 // AllWithRoots returns every adapter, using explicit roots where supplied and
 // falling back to user-profile resolution where not.
 func AllWithRoots(r Roots) []core.Adapter {
+	copilot, _ := ResolveExplicitRoot(r.Copilot)
+	claude, _ := ResolveExplicitRoot(r.Claude)
+	opencode, _ := ResolveExplicitRoot(r.Opencode)
+	codex, _ := ResolveExplicitRoot(r.Codex)
 	config := map[string]string{
-		"copilot":  r.Copilot,
-		"claude":   r.Claude,
-		"opencode": r.Opencode,
-		"codex":    r.Codex,
+		"copilot":  copilot,
+		"claude":   claude,
+		"opencode": opencode,
+		"codex":    codex,
 		"strict":   fmt.Sprintf("%t", r.Strict),
 	}
 	for k, v := range r.Extra {
-		if v != "" {
-			config[k] = v
+		tool := core.Tool(k)
+		if harness.IsBuiltinTool(tool) || k == "strict" {
+			continue
+		}
+		if p := harness.Get(tool); p != nil && (p.Driver != harness.DriverJSONLTree || !harness.IsSafeDiscoveryEnvName(p.Discovery.EnvVar)) {
+			continue
+		}
+		if path, err := ResolveExplicitRoot(v); err == nil && path != "" {
+			config[k] = path
 		}
 	}
 	var out []core.Adapter
 	for _, source := range middenplugin.All() {
-		if r.Strict {
-			switch source.Tool() {
-			case core.ToolCopilot:
-				if r.Copilot == "" {
-					continue
-				}
-			case core.ToolClaude:
-				if r.Claude == "" {
-					continue
-				}
-			case core.ToolOpencode:
-				if r.Opencode == "" {
-					continue
-				}
-			case core.ToolCodex:
-				if r.Codex == "" {
-					continue
-				}
-			default:
-				if r.Extra != nil {
-					if v, ok := r.Extra[string(source.Tool())]; ok {
-						config[string(source.Tool())] = v
-						break
-					}
-				}
-				if _, isCustom := customProfilePlugins[source.Tool()]; isCustom {
-					continue
-				}
-				config[string(source.Tool())] = ""
-			}
+		tool := source.Tool()
+		if r.Strict && (harness.IsBuiltinTool(tool) || harness.Get(tool) != nil) &&
+			(tool == "strict" || config[string(tool)] == "") {
+			continue
 		}
 		if source.Provider() == nil {
 			continue

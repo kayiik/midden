@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	middenbundle "github.com/kayiik/midden/internal/bundle"
 )
@@ -15,7 +16,7 @@ func runBundle(args []string, out io.Writer) error {
 	switch args[0] {
 	case "skill":
 		if len(args) < 2 || args[1] != "bundle" {
-			return fmt.Errorf("usage: midden skill bundle --name NAME --collection COLLECTION --out DIR")
+			return fmt.Errorf("usage: midden skill bundle --name NAME --collection COLLECTION --out DIR [--skills DIR]")
 		}
 		return runSkillBundle(args[2:], out)
 	case "flow":
@@ -38,13 +39,22 @@ func runSkillBundle(args []string, out io.Writer) error {
 	name := fs.String("name", "", "skill folder name")
 	collection := fs.String("collection", "", "verified source collection")
 	destination := fs.String("out", "", "new bundle directory")
-	skills := fs.String("skills", "bundles", "bundle skill folders")
+	skills := fs.String("skills", "", "explicit source skill folders")
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	explicitSkills := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "skills" {
+			explicitSkills = true
+		}
+	})
 	if fs.NArg() != 0 || *name == "" || *collection == "" || *destination == "" {
-		return fmt.Errorf("usage: midden skill bundle --name NAME --collection COLLECTION --out DIR")
+		return fmt.Errorf("usage: midden skill bundle --name NAME --collection COLLECTION --out DIR [--skills DIR]")
+	}
+	if explicitSkills && strings.TrimSpace(*skills) == "" {
+		return fmt.Errorf("skill source root is required")
 	}
 	result, err := middenbundle.CreateSkillBundle(*skills, *name, *collection, *destination)
 	if err != nil {

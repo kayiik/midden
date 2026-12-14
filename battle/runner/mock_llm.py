@@ -114,11 +114,16 @@ class MockLLMServer:
                 elif "BATTLE_FULL_WORKFLOW" in user_text:
                     step = len(tool_results)
                     mcp_list = next((n for n in tool_names if "midden_list" in n), "")
+                    mcp_read = next((n for n in tool_names if n.endswith("_midden_read")), "")
                     if step == 0 and mcp_list:
                         msg_payload, finish_reason = make_tool_call(
                             "call-mcp-list", mcp_list, {"days": 0, "limit": 10}
                         )
-                    elif step == 1 and "ask_user" in tool_names:
+                    elif step == 1 and mcp_read:
+                        msg_payload, finish_reason = make_tool_call(
+                            "call-mcp-read", mcp_read, {"tool": "claude", "session": "battle-claude-01", "limit": 1}
+                        )
+                    elif step == 2 and "ask_user" in tool_names:
                         msg_payload, finish_reason = make_tool_call(
                             "call-ask-audience",
                             "ask_user",
@@ -142,7 +147,7 @@ class MockLLMServer:
                                 ]
                             },
                         )
-                    elif step == 2 and "write_file" in tool_names:
+                    elif step == 3 and "write_file" in tool_names:
                         article = (
                             "# Importer Rollback Postmortem\n\n"
                             "## Root Cause\n\n"

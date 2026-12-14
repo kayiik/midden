@@ -14,13 +14,15 @@ class StudioTests(BrowserCase):
         self.page.set_default_timeout(5000)
 
     def sources(self):
-        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[dict(path="sources/synthetic", record_count=4, source_count=2)])
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[
+            dict(path="sources/synthetic", record_count=4, source_count=2,
+                 records_digest="sha256:" + ("a" * 64))])
 
     def test_sources_cards_keep_four_starters_and_route_offline_outcomes_to_create(self):
         self.sources()
         self.open("#/sources")
         card = self.page.locator('[data-path="sources/synthetic"]')
-        for name in ("Investigation", "Article", "Presentation", "Long-form"):
+        for name in ("Investigation", "Article", "Slides", "Long-form document"):
             expect(card.get_by_role("button", name=name, exact=True)).to_be_visible()
         expect(card.get_by_role("link", name="Open in Create", exact=True)).to_have_attribute(
             "href", "#/studio/article/sources%2Fsynthetic")
@@ -63,9 +65,8 @@ class StudioTests(BrowserCase):
         self.open("#/studio")
         guide = self.page.locator(".cold-start")
         expect(guide).to_be_visible()
+        expect(guide).to_contain_text("Ask about previous agent sessions")
         expect(guide).to_contain_text("Browse Sessions")
-        expect(guide).to_contain_text("Collect Evidence")
-        expect(guide).to_contain_text("Create")
 
         self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[
             dict(path="sources/synthetic", record_count=4, source_count=2)])
@@ -77,10 +78,30 @@ class StudioTests(BrowserCase):
         expect(self.page.locator(".action-reason")).to_have_text(
             "Connect a model to prepare a conversation, or choose a local bundle / replay.")
 
-    def test_one_collection_is_selected_without_override_state(self):
+    def test_standalone_first_use_does_not_auto_choose_collection_topic_or_format(self):
         self.sources()
         self.open("#/studio")
-        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("sources/synthetic")
+        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("")
+        expect(self.page.get_by_label("What would you like to make?", exact=True)).to_have_value("")
+        self.page.get_by_role("button", name="Ask about previous agent sessions", exact=True).click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("What's in here that's worth picking up again?")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.assert_no_api_calls("POST", f"/api/sessions/{self.routed_session()}/turn")
+
+    def test_model_create_prepares_new_reviewed_draft_without_collection_or_send(self):
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[])
+        self.open("#/assistant")
+        self.page.get_by_label("Message", exact=True).fill("Keep this standalone draft.")
+        self.nav("Create").click()
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("investigation")
+        self.page.get_by_label("Source collection", exact=True).select_option("")
+        self.page.get_by_role("button", name="Prepare conversation", exact=True).click()
+        expect(self.page.locator("#sessionTitle")).to_have_text("New Investigation reviewed draft")
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("What's in here that's worth picking up again?")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.assert_no_api_calls("POST", f"/api/sessions/{self.routed_session()}/turn")
+        self.page.get_by_role("navigation", name="Conversation list").get_by_role("button", name=re.compile("Research notes")).click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Keep this standalone draft.")
 
     def test_outcome_preparation_preserves_the_previous_draft_and_never_auto_sends(self):
         self.sources()
@@ -245,6 +266,7 @@ class StudioTests(BrowserCase):
         self.page.locator('[data-path="sources/earlier"]').get_by_role("button", name="Use in chat", exact=True).click()
         expect(self.page.locator("#contextChips")).to_contain_text("sources/earlier")
         self.nav("Create").click()
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("lessons")
         self.page.get_by_label("Source collection", exact=True).select_option("sources/selected")
         self.page.get_by_role("button", name="Prepare conversation", exact=True).click()
         expect(self.page.locator("#contextChips")).to_contain_text("sources/selected")

@@ -528,7 +528,7 @@ class BattleDriver:
             guide = self.page.locator(".cold-start")
             _assert_product(guide.is_visible(), "Expected Create cold-start guide when 0 collections exist")
             text = guide.inner_text()
-            for item in ("Browse Sessions", "Collect Evidence", "Create"):
+            for item in ("Browse Sessions offline", "Ask about previous agent sessions"):
                 _assert_product(item in text, f"Cold-start guide missing {item!r}")
             return {"cold_start": True}
 
@@ -1314,6 +1314,21 @@ class BattleDriver:
         self.page.reload(wait_until="networkidle")
         self.page.locator("#messages").wait_for(state="visible")
         _assert_product("Draft Ready" in self.page.locator("#messages").inner_text(), "Assistant reply lost after page reload")
+        # These come from the real kernel's completed calls, not the model's Markdown or a file-list refresh.
+        record_link = self.page.locator("#messages .result-links button").filter(has_text="Open record").first
+        record_link.wait_for(state="visible")
+        record_id = record_link.inner_text().removeprefix("Open record ")
+        record_link.click()
+        self.page.locator("#view-evidence .rec").first.wait_for(state="visible")
+        _assert_product(self.page.locator("#view-evidence .rec").count() == 1 and
+                        self.page.locator("#view-evidence .rec").first.get_attribute("data-record") == record_id,
+                        "A turn result did not reopen its exact recorded evidence")
+        self.page.locator("nav.side").get_by_role("link", name="Assistant", exact=True).click()
+        self.page.get_by_role("button", name="Open file: battle-article.md", exact=True).click()
+        self.page.locator("#fileMarkdown").wait_for(state="visible")
+        _assert_product("Importer Rollback Postmortem" in self.page.locator("#fileMarkdown").inner_text(),
+                        "A confirmed file result did not reopen the authored bytes")
+        self.page.locator("nav.side").get_by_role("link", name="Assistant", exact=True).click()
 
         # Draft preservation across new conversation switch
         self.page.get_by_label("Message", exact=True).fill("Unsent follow-up draft")

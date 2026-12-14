@@ -32,6 +32,12 @@ const (
 	DriverSQLiteStore = "sqlite-store"
 )
 
+var (
+	safeDiscoveryEnvName       = regexp.MustCompile(`^MIDDEN_[A-Z0-9_]+$`)
+	sourceDiscoveryEnvName     = regexp.MustCompile(`^MIDDEN(_[A-Z0-9]+)*_(ROOT|DIR|DB|FILE|PATH)$`)
+	credentialDiscoveryEnvName = regexp.MustCompile(`(?i)(^|_)(API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORDS?|CREDENTIALS?|AUTH|COOKIE|BEARER)($|_)`)
+)
+
 //go:embed profiles/*.json
 var builtinProfilesFS embed.FS
 
@@ -108,25 +114,25 @@ type RecordsConfig struct {
 }
 
 type UsageConfig struct {
-	Mode                   string `json:"mode,omitempty"` // "per-record" | "cumulative"
-	RecordType             string `json:"record_type,omitempty"`
-	ModelRecordType        string `json:"model_record_type,omitempty"`
-	ModelPath              string `json:"model_path,omitempty"`
-	DirectEventType        string `json:"direct_event_type,omitempty"`
-	EventIDPath            string `json:"event_id_path,omitempty"`
-	UsagePath              string `json:"usage_path,omitempty"`
-	DirectUsagePath        string `json:"direct_usage_path,omitempty"`
-	CumulativeType         string `json:"cumulative_type,omitempty"`
-	CumulativePath         string `json:"cumulative_path,omitempty"`
-	DurationType           string `json:"duration_type,omitempty"`
-	DurationPath           string `json:"duration_path,omitempty"`
-	InputTokens            string `json:"input_tokens,omitempty"`
-	OutputTokens           string `json:"output_tokens,omitempty"`
-	CacheReadTokens        string `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens       string `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens        string `json:"reasoning_tokens,omitempty"`
-	TotalTokens            string `json:"total_tokens,omitempty"`
-	SubtractCachedFromIn   bool   `json:"subtract_cached_from_input,omitempty"`
+	Mode                 string `json:"mode,omitempty"` // "per-record" | "cumulative"
+	RecordType           string `json:"record_type,omitempty"`
+	ModelRecordType      string `json:"model_record_type,omitempty"`
+	ModelPath            string `json:"model_path,omitempty"`
+	DirectEventType      string `json:"direct_event_type,omitempty"`
+	EventIDPath          string `json:"event_id_path,omitempty"`
+	UsagePath            string `json:"usage_path,omitempty"`
+	DirectUsagePath      string `json:"direct_usage_path,omitempty"`
+	CumulativeType       string `json:"cumulative_type,omitempty"`
+	CumulativePath       string `json:"cumulative_path,omitempty"`
+	DurationType         string `json:"duration_type,omitempty"`
+	DurationPath         string `json:"duration_path,omitempty"`
+	InputTokens          string `json:"input_tokens,omitempty"`
+	OutputTokens         string `json:"output_tokens,omitempty"`
+	CacheReadTokens      string `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens     string `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens      string `json:"reasoning_tokens,omitempty"`
+	TotalTokens          string `json:"total_tokens,omitempty"`
+	SubtractCachedFromIn bool   `json:"subtract_cached_from_input,omitempty"`
 }
 
 type AssetsConfig struct {
@@ -196,12 +202,38 @@ func (p *Profile) ResolveDefaultRoot() string {
 	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return filepath.FromSlash(raw[2:])
+			home = ""
 		}
-		parts := strings.Split(strings.ReplaceAll(raw[2:], `\`, "/"), "/")
-		return filepath.Join(append([]string{home}, parts...)...)
+		if home != "" {
+			parts := strings.Split(strings.ReplaceAll(raw[2:], `\`, "/"), "/")
+			resolved := filepath.Join(append([]string{home}, parts...)...)
+			if absolute, err := filepath.Abs(resolved); err == nil {
+				return filepath.Clean(absolute)
+			}
+			return filepath.Clean(resolved)
+		}
 	}
-	return filepath.FromSlash(raw)
+	resolved := filepath.FromSlash(raw)
+	if filepath.IsAbs(resolved) {
+		if absolute, err := filepath.Abs(resolved); err == nil {
+			return filepath.Clean(absolute)
+		}
+		return filepath.Clean(resolved)
+	}
+	base := ""
+	if p.Source != "" && p.Source != "builtin" {
+		if source, err := filepath.Abs(p.Source); err == nil {
+			base = filepath.Dir(source)
+		}
+	}
+	if base == "" {
+		base, _ = os.Getwd()
+	}
+	absolute, err := filepath.Abs(filepath.Join(base, resolved))
+	if err != nil {
+		return filepath.Clean(filepath.Join(base, resolved))
+	}
+	return filepath.Clean(absolute)
 }
 
 // FormatResume renders the configured resume command for id and optional quoted instruction.
@@ -345,6 +377,89 @@ func All() []*Profile {
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Tool < out[j].Tool })
+	return out
+}
+
+// IsBuiltinTool reports whether tool is one of the four built-in source stores.
+func IsBuiltinTool(tool core.Tool) bool {
+	return tool == core.ToolCopilot ||
+		tool == core.ToolClaude ||
+		tool == core.ToolOpencode ||
+		tool == core.ToolCodex
+}
+
+// IsActiveSourceTool reports whether tool has an active profile that Core can
+// read. Built-ins remain active profiles, while custom third-party profiles
+// are accepted only for the generic JSONL-tree driver.
+func IsActiveSourceTool(tool core.Tool) bool {
+	p := Get(tool)
+	if p == nil {
+		return false
+	}
+	return IsBuiltinTool(tool) || p.Driver == DriverJSONLTree
+}
+
+// IsActiveCustomJSONLTool reports whether tool is a custom JSONL-tree profile,
+// distinct from built-in source-store profiles.
+func IsActiveCustomJSONLTool(tool core.Tool) bool {
+	p := Get(tool)
+	return p != nil && !IsBuiltinTool(tool) && p.Driver == DriverJSONLTree
+}
+
+// ActiveSourceTools returns the active tools exposed as MCP/CLI sources,
+// preserving the validated profile registry as the only source of truth.
+func ActiveSourceTools() []core.Tool {
+	out := make([]core.Tool, 0)
+	seen := map[core.Tool]bool{}
+	for _, p := range All() {
+		tool := core.Tool(p.Tool)
+		if seen[tool] || !IsActiveSourceTool(tool) {
+			continue
+		}
+		seen[tool] = true
+		out = append(out, tool)
+	}
+	return out
+}
+
+// IsSafeDiscoveryEnvName verifies that a discovery binding is an explicit
+// MIDDEN_* source-store path and is not a credential-shaped name or reserved
+// state/harness/global built-in binding.
+func IsSafeDiscoveryEnvName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" ||
+		name == "MIDDEN_HOME" ||
+		name == "MIDDEN_HARNESS_DIR" ||
+		name == "MIDDEN_CLAUDE_ROOT" ||
+		name == "MIDDEN_COPILOT_ROOT" ||
+		name == "MIDDEN_CODEX_ROOT" ||
+		name == "MIDDEN_OPENCODE_DB" {
+		return false
+	}
+	return safeDiscoveryEnvName.MatchString(name) &&
+		sourceDiscoveryEnvName.MatchString(name) &&
+		!credentialDiscoveryEnvName.MatchString(name)
+}
+
+// ActiveSafeDiscoveryEnvNames returns declared source-store environment names
+// for active built-in overrides and active custom JSONL profiles.
+func ActiveSafeDiscoveryEnvNames() []string {
+	names := map[string]bool{}
+	for _, p := range All() {
+		tool := core.Tool(p.Tool)
+		if !IsActiveCustomJSONLTool(tool) {
+			continue
+		}
+		name := strings.TrimSpace(p.Discovery.EnvVar)
+		if IsSafeDiscoveryEnvName(name) {
+			names[name] = true
+		}
+	}
+	out := make([]string, 0, len(names))
+	for name := range names {
+		out = append(out, name)
+	}
+	sort.Strings(out)
 	return out
 }
 

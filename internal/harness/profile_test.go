@@ -61,3 +61,23 @@ func TestLoadDirOverlaysAndFailsClosedOnInvalidProfile(t *testing.T) {
 		t.Fatal("expected LoadDir to fail closed on invalid schema")
 	}
 }
+
+func TestRelativeCustomDefaultRootIsAnchoredToProfile(t *testing.T) {
+	t.Cleanup(func() { _ = ResetBuiltins() })
+	dir := t.TempDir()
+	raw := `{"schema":"midden.harness-profile/v1","tool":"gemini","driver":"jsonl-tree","discovery":{"default_root":"sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadDir(dir); err != nil {
+		t.Fatalf("LoadDir: %v", err)
+	}
+	got := Get(core.Tool("gemini"))
+	if got == nil {
+		t.Fatal("gemini profile missing")
+	}
+	want := filepath.Join(dir, "sources", "gemini")
+	if got.ResolveDefaultRoot() != want {
+		t.Fatalf("relative default root = %q, want %q", got.ResolveDefaultRoot(), want)
+	}
+}

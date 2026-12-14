@@ -1,7 +1,7 @@
 import { el, button, toolBadge, toolNames, emptyState, errorBox, loading, copyButton, shortId, recordRow, pager, dialog, field, formatDate } from "/js/components.js";
 
 let root, ctx, traySlot;
-const view = { id: "", page: null, error: "", request: 0, contexts: new Map(), assets: null, message: "" };
+const view = { id: "", record: "", page: null, error: "", request: 0, contexts: new Map(), assets: null, message: "" };
 // Selection survives view changes (search, context, paging) and lives per workspace.
 const selection = new Map();
 
@@ -115,14 +115,10 @@ function assetsCard(page) {
 }
 
 function useInChat(items) {
-  const byView = new Map();
-  for (const item of items) { if (!byView.has(item.viewId)) byView.set(item.viewId, []); byView.get(item.viewId).push(item); }
-  for (const [viewId, group] of byView) {
-    const title = group[0].title || "a recorded session";
-    ctx.assistant.addContext({ kind: "records", label: `${group.length} record${group.length === 1 ? "" : "s"} from “${title}”`,
-      text: `Records from “${title}” (view ${viewId}): ${group.map(item => item.record.id).join(", ")}. Read them with: midden read --view ${viewId} --record <id>.` });
-  }
-  ctx.assistant.open();
+  if (ctx.assistant.addContext(items.map(item => ({
+    kind: "record", label: `Record ${item.record.reference?.record_index ?? item.record.id} from “${item.title || "a recorded session"}”`,
+    view: item.viewId, record: item.record.id,
+  })))) ctx.assistant.open();
 }
 
 function collectDialog(items) {
@@ -191,8 +187,11 @@ async function load(id, offset = 0) {
   const request = ++view.request;
   if (offset === 0) { view.page = null; view.error = ""; view.contexts.clear(); view.assets = null; render(); }
   try {
-    const page = await ctx.api(`/api/core/views/${encodeURIComponent(id)}?offset=${offset}&limit=24`);
+    const record = view.record;
+    const page = record ? await ctx.api(`/api/core/views/${encodeURIComponent(id)}/context`, "POST", { records: [record], before: 0, after: 0 }) :
+      await ctx.api(`/api/core/views/${encodeURIComponent(id)}?offset=${offset}&limit=24`);
     if (request !== view.request) return;
+    if (record && !page.records?.some(item => item.id === record)) throw new Error("The exact referenced record is no longer available.");
     view.page = page; view.error = "";
   } catch (reason) {
     if (request !== view.request) return;
@@ -225,7 +224,8 @@ export default {
   show(params) {
     if (!selection.size) loadSelection();
     const id = params[0] || "";
-    if (id !== view.id || !view.page) { view.id = id; if (id) load(id); else render(); }
+    const record = params[1] || "";
+    if (id !== view.id || record !== view.record || !view.page) { view.id = id; view.record = record; if (id) load(id); else render(); }
     else render();
   },
   hide() { view.message = ""; },
