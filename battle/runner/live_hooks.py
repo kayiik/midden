@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+from playwright.sync_api import expect
+
 from . import BlockedScenario, ExternalFailure, ProductFailure
 from .browser import BattleDriver
 
@@ -148,7 +150,9 @@ def connect_and_exercise_live_model(driver: BattleDriver, step: dict, state: dic
     driver.verb_open_route({"route": "#/models", "expect_heading": "Models"})
     driver.page.locator(".prov-card").first.wait_for(state="visible")
     if provider_kind == "free":
-        driver.page.get_by_role("button", name="Try free models", exact=True).click()
+        free = driver.page.get_by_role("button", name="Try free models", exact=True)
+        free.click()
+        expect(free).to_be_enabled(timeout=165000)
     else:
         card = driver.page.locator(f'.prov-card[data-provider="{provider_kind}"]')
         if card.count() == 0:
@@ -165,19 +169,31 @@ def connect_and_exercise_live_model(driver: BattleDriver, step: dict, state: dic
             dlg.wait_for(state="detached", timeout=65000)
         except Exception as exc:
             raise ExternalFailure("The configured live service did not connect") from exc
-    try:
-        driver.page.locator("#modelChip.ok").wait_for(timeout=135000)
-    except Exception as exc:
-        raise ExternalFailure("No live model was selected after connection") from exc
     if api_key and api_key in driver.page.content():
         raise ProductFailure("Live API key leaked into Models DOM")
     if lm.get("model"):
         select = driver.page.get_by_label("Default model", exact=True)
         if lm["model"] not in select.locator("option").evaluate_all("opts => opts.map(o => o.value)"):
             raise ExternalFailure("The configured model was not offered by the live service")
-        select.select_option(lm["model"])
-        driver.page.get_by_role("button", name="Use as default", exact=True).first.click()
-        driver.page.wait_for_function("m => document.querySelector('#modelChip.ok')?.textContent === m", arg=lm["model"])
+        if select.input_value() != lm["model"]:
+            select.select_option(lm["model"])
+            driver.page.get_by_role("button", name="Use as default", exact=True).first.click()
+            if provider_kind == "free":
+                expect(driver.page.get_by_text(f"Selected: {lm['model']}.", exact=True)).to_be_visible()
+                check = driver.page.get_by_role("button", name="Check model for chat", exact=True)
+                if check.is_visible():
+                    check.click()
+                    expect(free).to_be_enabled(timeout=65000)
+    if provider_kind == "free" and not driver.page.get_by_role("link", name="Return to chat", exact=True).is_visible():
+        raise ExternalFailure("No selected free model passed the tool check")
+    try:
+        ready = driver.page.locator("#modelChip.ok")
+        if lm.get("model"):
+            expect(ready).to_have_text(lm["model"], timeout=15000)
+        else:
+            ready.wait_for(timeout=15000)
+    except Exception as exc:
+        raise ExternalFailure("No live model was selected after connection") from exc
     model = driver.page.locator("#modelChip").inner_text()
     driver.evidence.write_snapshot("discovery_host.json", {"model": model, "kernel": driver.runtime.binaries.versions.get("compa_kernel"),
                                                           "store_mode": "synthetic", "human_quality": "not_reviewed"})

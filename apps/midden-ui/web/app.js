@@ -188,7 +188,8 @@ function controls() {
   $("turnStatus").textContent = state.active ? (state.canceling ? "Stopping..." : asking(entry(state.active.sessionId)).length ? "Your answer needed" :
     pending(entry(state.active.sessionId)).length ? "Permission needed" :
     state.active.sessionId && state.active.sessionId !== state.current ? "Running in another conversation" : workingLabel(item)) :
-    state.booting ? "Loading workspace..." : state.creating ? "Creating conversation..." : state.sending ? "Starting turn..." : item.loading ? "Loading conversation..." : item.error ? "Conversation unavailable" : state.modelSetupError ? "Model setup needed" : !state.modelConfigured ? "Set up model to send" : state.csrf ? "Ready" : "Midden not loaded";
+    state.booting ? "Loading workspace..." : state.creating ? "Creating conversation..." : state.sending ? "Starting turn..." : item.loading ? "Loading conversation..." : item.error ? "Conversation unavailable" : state.modelSetupError ? "Model setup needed" : !state.modelConfigured ? "Set up model to send" :
+    item.outcomes.at(-1)?.status === "failed" ? "Last turn failed" : state.csrf ? "Ready" : "Midden not loaded";
   if (state.interrupted) $("turnStatus").textContent = state.source?.readyState === EventSource.CLOSED ? "Live updates stopped. Reload Midden to reconnect." :
     `Live updates interrupted. ${state.active ? "Stop is available." : "Reconnecting..."}`;
   $("activeSession").hidden = !state.active?.sessionId || state.active.sessionId === state.current;
@@ -203,6 +204,10 @@ function controls() {
 }
 function renderModel(model) {
   state.modelSetupError = typeof model.setupError === "string" ? model.setupError.trim() : "";
+  if (!state.modelSetupError && model.freeCheck && model.freeCheck !== "tested") {
+    const reason = model.freeCheck === "failed" ? "failed its tool check" : "needs a tool check";
+    state.modelSetupError = `${model.defaultModel} ${reason}. Open Models to check it or choose another model. Your draft stays here.`;
+  }
   state.modelConfigured = model.configured === true && !state.modelSetupError;
   const chip = $("modelChip");
   chip.textContent = state.modelConfigured ? (model.summary || model.defaultModel || "Model selected") :
@@ -222,7 +227,6 @@ async function loadStatus() {
   const changed = bindWorkspace(data.workspaceId);
   if (state.csrf && state.csrf !== data.csrfToken) { state.seq = 0; state.completed.clear(); }
   state.csrf = data.csrfToken;
-  state.status = data;
   const workspace = String(data.workspace || "");
   const workspaceText = /[\\/]/.test(workspace)
     ? `…/${workspace.split(/[\\/]+/).filter(Boolean).slice(-3).join("/")}`
@@ -234,6 +238,8 @@ async function loadStatus() {
   $("appNotice").textContent = typeof data.notice === "string" ? data.notice : "";
   $("appNotice").hidden = !$("appNotice").textContent;
   renderModel(data.model);
+  data.model.configured = state.modelConfigured;
+  state.status = data;
   $("skills").replaceChildren(...skills.map(skill => {
     const li = node("li"); li.append(node("strong", "", skill.name), node("p", "quiet", skill.description)); return li;
   }));
@@ -324,11 +330,35 @@ function renderLive() {
   $("welcome").hidden = true;
   if (pinned) scrollBottom();
 }
-function outcomeNote(outcome) {
+function outcomeNote(outcome, request) {
   const note = node("aside", "turn-outcome"); note.setAttribute("role", "note");
   note.dataset.status = outcome.status;
   note.append(node("strong", "", `Turn status: ${outcome.status[0].toUpperCase()}${outcome.status.slice(1)}`), node("small", "", date(outcome.at)));
-  if (outcome.error) note.append(node("p", "", outcome.error));
+  if (outcome.status === "failed" && request?.role === "user") {
+    const detail = outcome.error || "";
+    const hint = /HTTP 413|PAYLOAD_TOO_LARGE/i.test(detail) ? "This request was too large for the provider. Try another model or a smaller selection." :
+      /HTTP 429|quota_exceeded/i.test(detail) ? "The provider is busy or out of quota. Wait or choose another model." :
+      /tool call|support tools/i.test(detail) ? "This model could not use tools. Check another model in Models." :
+      "Review any work already done before trying again.";
+    const restore = button("Restore draft", { small: true, onClick: () => {
+      if (state.sending || state.creating || state.active) { error("Wait for the current turn to finish."); return; }
+      let stored;
+      try { stored = localStorage.getItem(draft().key); }
+      catch { error("Cannot check for a newer saved draft. Copy the original request manually."); return; }
+      if (stored || $("message").value || draft().text || state.context.length) {
+        error("Your current draft or selection is still here. Clear it before restoring another request."); return;
+      }
+      if (request.context?.length && !addContext(request.context)) return;
+      ctx.assistant.prefill(request.content);
+      $("message").focus();
+    } });
+    const models = node("a", "", "Change model");
+    models.href = "#/models";
+    const actions = node("div", "row");
+    actions.append(restore, models);
+    note.append(node("p", "", hint + " Restoring the request does not send it."), actions);
+    if (detail) note.append(node("p", "quiet", detail));
+  } else if (outcome.error) note.append(node("p", "", outcome.error));
   return note;
 }
 function resultButton(turnId, index, label) {
@@ -363,6 +393,8 @@ function resultLinks(outcome, known) {
     box.append(group);
   }
   for (const [index, ref] of outcome.references.entries()) {
+    // Keep original server indexes, but only offer the last edit to each file in this turn.
+    if (ref.kind === "file" && outcome.references.findLastIndex(r => r.kind === "file" && r.path === ref.path) !== index) continue;
     const label = { record: `Open record ${ref.record}`, file: `Open file: ${ref.path}`, collection: `Open collection: ${ref.path}` }[ref.kind];
     if (!label) continue;
     const control = resultButton(outcome.turnId, index, label);
@@ -432,7 +464,7 @@ function renderChat() {
       while (at < item.messages.length && item.messages[at].role !== "user") at++;
     }
     const additions = [];
-    if (outcome.status !== "completed") additions.push(outcomeNote(outcome));
+    if (outcome.status !== "completed") additions.push(outcomeNote(outcome, item.messages[outcome.messageIndex]));
     if (outcome.references?.length) additions.push(resultLinks(outcome, known));
     linkCitations(messages[replies.get(outcome.turnId) - 1], known);
     notes.set(at, [...(notes.get(at) || []), ...additions]);
@@ -630,6 +662,7 @@ function addContext(selection) {
 async function send() {
   if ($("send").disabled) return;
   const typed = $("message").value, sentContext = [...state.context], sentRefs = sentContext.map(contextRef), scope = state.scope, workspace = state.workspaceId;
+  const expectedModel = state.status.model.defaultModel;
   if (sentRefs.some(ref => !ref)) {
     throw new Error("A selected context reference is incomplete or stale. Remove it or reselect the source before sending.");
   }
@@ -640,7 +673,7 @@ async function send() {
     if (!id && sentRefs.length) {
       // Validate and claim the first turn atomically, so stale evidence
       // leaves the unassigned draft in place without creating an empty chat.
-      const ack = await api("/api/sessions/new/turn", "POST", { message: typed, context: sentRefs });
+      const ack = await api("/api/sessions/new/turn", "POST", { message: typed, context: sentRefs, expectedModel });
       if (!ack?.sessionId || !ack.turnId) throw new Error("Missing turn acknowledgement. Reload before retrying.");
       clearMatchingDraft(sourceDraft, typed);
       if (scope !== state.scope) return;
@@ -660,7 +693,7 @@ async function send() {
       if (state.current === null) await choose(id, false);
     }
     const item = entry(id), before = item.messages.length, savedDraft = draft(id, workspace);
-    const body = { message: typed };
+    const body = { message: typed, expectedModel };
     if (sentRefs.length) body.context = sentRefs;
     const data = await api(`/api/sessions/${encodeURIComponent(id)}/turn`, "POST", body);
     if (!data?.turnId) throw new Error("Midden did not return a turn ID. Reload before retrying to avoid a duplicate turn.");

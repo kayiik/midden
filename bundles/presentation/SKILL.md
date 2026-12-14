@@ -50,7 +50,10 @@ pandoc --defaults PRESENTATION_DEFAULTS --resource-path=talk talk/slides.md --ou
 ```
 
 Use this shipped rendering path instead of writing a new slide runtime for
-each talk. Actually navigate the final deck from first slide to last. If
+each talk. Use workspace-relative input, output and resource paths. If the
+host denies rendering, do not retry through another shell or substitute
+handwritten HTML. Retain the editable source and report what remains.
+Actually navigate the final deck from first slide to last. If
 the renderer or viewer is unavailable, give the editable draft and say
 which part is unfinished; a file named `slides.html` is not that proof.
 

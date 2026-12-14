@@ -2,7 +2,7 @@ import { el, button, chip, emptyState, errorBox, loading, dialog, field } from "
 
 let root, ctx;
 const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionLoading: false, extensionTyped: null, flows: new Map(), route: null, providerQuery: "", providerFilter: "all" };
-const FREE_STATUS = { answers_text: ["Answers text", "ok"], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
+const FREE_STATUS = { answers_text: ["Answers text", ""], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
 const SOURCE = { free: "free", key: "API key", local: "local", extension: "extension" };
 // Messages from Midden never get to show back a secret the person just typed.
 const redact = (text, secret) => secret ? String(text).split(secret).join("[redacted]") : String(text);
@@ -55,17 +55,53 @@ async function loadExtension() {
   finally { view.extensionLoading = false; render(); }
 }
 
+function freeTarget(state, target) {
+  const instance = state.instances.find(i => i.source === "free" && i.state === "enabled" && target.startsWith(`${i.id}/`));
+  if (!instance) return null;
+  const model = target.slice(instance.id.length + 1);
+  return { instance, model, check: instance.checks?.[model] };
+}
+
+async function testTools(instance, model) {
+  const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model }, undefined, 65000);
+  view.message = `${instance.id}/${model}: ${result.message}`;
+  view.failed = result.status !== "tested";
+}
+
 function defaultSection(state) {
   const choices = [...state.routes.map(route => ({ value: route.name, label: `Route “${route.name}” · ${route.targets.length} model${route.targets.length === 1 ? "" : "s"}` })),
     ...targets(state).map(target => ({ value: target, label: target }))];
   const select = el("select", { attrs: { "aria-label": "Default model" } },
     el("option", { text: choices.length ? "Choose the model the assistant uses" : "Connect a model first", attrs: { value: "" } }),
-    ...choices.map(choice => el("option", { text: choice.label, attrs: { value: choice.value } })));
+    ...choices.map(choice => {
+      const option = el("option", { text: choice.label, attrs: { value: choice.value } });
+      option.disabled = freeTarget(state, choice.value)?.check?.status === "failed";
+      return option;
+    }));
   select.value = state.defaultModel || "";
-  const save = button("Use as default", { primary: true, disabled: !choices.length || !!view.busy, onClick: () => act("default", () => ctx.api("/api/models/default", "PUT", { selection: select.value })) });
+  const free = freeTarget(state, state.defaultModel || "");
+  const save = button("Use as default", { primary: !free, onClick: () => act("default", () => ctx.api("/api/models/default", "PUT", { selection: select.value })) });
+  const updateSave = () => { save.disabled = !choices.length || !!view.busy || !!select.selectedOptions[0]?.disabled || (!!free && select.value === state.defaultModel); };
+  select.addEventListener("change", updateSave);
+  updateSave();
+  let guidance;
+  if (free && !state.setupError && !view.busy) {
+    if (free.check?.status === "tested") {
+      guidance = el("div", { class: "row" }, chip("Tool check passed", "ok"),
+        el("a", { class: "button-link primary", text: "Return to chat", attrs: { href: "#/assistant" } }));
+    } else {
+      const failed = free.check?.status === "failed";
+      guidance = el("div", {}, el("p", { class: "sub", text: failed ?
+        "This model failed its tool check. Check again later or test another model under Connected." :
+        "Check that the selected model can use Midden's tools before sending a question." }),
+        button(failed ? "Check again" : "Check model for chat", { primary: true,
+          onClick: () => act("default", () => testTools(free.instance, free.model)) }));
+    }
+  }
   return el("div", { class: "card" }, el("h2", { text: "Default model" }),
-    el("p", { class: "sub", text: state.configured ? `The assistant uses ${state.defaultModel}.` : "No working default yet. Deterministic work (Sessions, Sources, Files) doesn't need one." }),
+    el("p", { class: "sub", text: state.configured ? `${free ? "Selected:" : "The assistant uses"} ${state.defaultModel}.` : "No working default yet. Sessions, Sources and Files work offline." }),
     state.setupError ? errorBox(state.setupError) : null,
+    guidance,
     el("div", { class: "filters" }, el("label", { class: "field grow" }, el("span", { text: "Default" }), select), save), status("default"));
 }
 
@@ -81,12 +117,10 @@ function instanceCard(instance, state) {
     ...instance.models.slice(0, 200).map(model => {
       const target = `${instance.id}/${model.id}`;
       return el("div", { class: "model-row" }, el("span", { class: "mono grow", text: model.displayName ? `${model.displayName} (${model.id})` : model.id }), checkChip(instance, model),
-        button("Test tool calling", { small: true, link: true, onClick: () => act(where, async () => {
-          const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id }, undefined, 65000);
-          view.message = `${target}: ${result.message}`; view.failed = result.status !== "tested";
-          return null;
-        }) }),
-        state.defaultModel === target ? chip("default", "ok") : button("Use as default", { small: true, link: true, onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
+        button("Test tool calling", { small: true, link: true, disabled: !!view.busy, onClick: () => act(where, () => testTools(instance, model.id)) }),
+        state.defaultModel === target ? chip("default") : button("Use as default", { small: true, link: true,
+          disabled: !!view.busy || (instance.source === "free" && instance.checks?.[model.id]?.status === "failed"),
+          onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
     }));
   return el("div", { class: "card instance" },
     el("div", { class: "row" }, el("h2", { text: instance.label || instance.id }), chip(SOURCE[instance.source] || instance.source),
@@ -103,16 +137,26 @@ function freeSection(state) {
   const outcomes = view.free?.outcomes || [];
   return el("section", { class: "section" }, el("h2", { text: "Free models, no key" }),
     el("div", { class: "row" }, button("Try free models", { primary: !state?.configured, disabled: !!view.busy, onClick: () => act("free", async () => {
+      view.free = null;
       const result = await ctx.api("/api/models/free", "POST", {}, undefined, 130000);
-      view.free = result; return result;
-    }) }), el("span", { class: "sub", text: "Checks a few public services. Your prompts go to the service that answers." })),
+      view.free = result;
+      const next = result.state;
+      const selected = next && freeTarget(next, next.defaultModel || "");
+      if (!state.defaultModel && selected && result.outcomes?.some(o => o.instanceId === selected.instance.id && o.status === "answers_text")) {
+        view.state = next;
+        await testTools(selected.instance, selected.model);
+        return;
+      }
+      if (!next?.defaultModel) report("free", "No free model was selected. Try again later, choose another connection or browse Sessions offline.", true);
+      return result;
+    }) }), el("span", { class: "sub", text: "Checks public services and tests tools on the first new default. Checks send no draft or session text. When you chat, the selected service can receive your prompts and records the assistant reads." })),
     status("free"),
     outcomes.length ? el("ul", { class: "list" }, ...outcomes.map(outcome => {
       const [label, kind] = FREE_STATUS[outcome.status] || [outcome.status, ""];
       return el("li", {}, el("span", { class: "grow" }, el("strong", { text: outcome.label || outcome.instanceId }), ` · ${outcome.models ? `${outcome.models} model${outcome.models === 1 ? "" : "s"}` : "no models"}`,
-        outcome.error ? el("span", { class: "quiet", text: ` · ${outcome.error}` }) : null), chip(label, kind), chip("Tool calling: not tested"));
+        outcome.error ? el("span", { class: "quiet", text: ` · ${outcome.error}` }) : null), chip(label, kind));
     })) : null,
-    outcomes.length ? el("p", { class: "quiet", text: "“Answers text” means the service replied to a short check. Test tool calling before relying on a free model for outcomes." }) : null);
+    outcomes.length ? el("p", { class: "quiet", text: "“Answers text” is a short reply, not a tool check. See Default model above or test another model under Connected." }) : null);
 }
 
 function localSection() {
@@ -385,7 +429,7 @@ function render() {
 }
 
 export default {
-  mount(element, context) { root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; view.extension = null; }); },
+  mount(element, context) {   root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; view.extension = null; view.free = null; }); },
   show() { render(); reload().then(loadExtension); },
   hide() { view.message = ""; view.where = ""; view.failed = false; },
 };

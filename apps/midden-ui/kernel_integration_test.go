@@ -79,6 +79,8 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 		switch {
 		case strings.Contains(user, "DELIVER-FIXTURE") && asks:
 			toolCall("call-send", "send_file", map[string]any{"path": "files/handout.md", "filename": "class handout.md"})
+		case strings.Contains(user, "REVISE-FIXTURE") && asks:
+			toolCall("call-edit", "edit_file", map[string]any{"path": "files/handout.md", "old_text": "editable", "new_text": "revised"})
 		case strings.Contains(user, "SCHEDULED-REPORT") && asks:
 			toolCall("call-scheduled-report", "write_file", map[string]any{"path": "files/reports/scheduled-fixture.md", "content": "# Synthetic scheduled report\n\nLocal kernel-delivery fixture; not model content-quality acceptance.\n"})
 		case strings.Contains(user, "SCHEDULED-REPORT"):

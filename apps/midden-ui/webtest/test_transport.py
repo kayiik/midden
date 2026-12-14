@@ -89,7 +89,7 @@ class HTTPTransportTests(BrowserCase):
         body = self.gated_exchange(
             "POST", "/api/sessions/s3/turn",
             self.page.get_by_role("button", name="Send", exact=True).click, 202)
-        self.assertEqual(body, {"message": message})
+        self.assertEqual(body, {"message": message, "expectedModel": "synthetic/synthetic-model"})
         self.assertEqual(self.host.sessions["s3"]["messages"][-1]["content"], message)
         expect(self.page.get_by_role("button", name="Stop", exact=True)).to_be_enabled()
 

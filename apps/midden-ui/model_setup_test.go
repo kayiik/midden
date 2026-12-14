@@ -344,6 +344,18 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	if state.DefaultModel != keyless[0].ID+"/free-chat" || !state.Configured || strings.Join(state.ActiveModels, ",") != keyless[0].ID+"/free-chat" {
 		t.Fatalf("free default: %+v", state)
 	}
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{keyless[0].ID: {"free-chat": modelCheck{Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw, _ := json.Marshal(app.Status()["model"])
+		var selected struct{ FreeCheck string }
+		if err := json.Unmarshal(raw, &selected); err != nil || selected.FreeCheck != status {
+			t.Errorf("chat cannot distinguish a text reply from a %s tool check: %s", status, raw)
+		}
+	}
 	freeRunner = func(context.Context, string, []string) ([]byte, error) {
 		return []byte("Probing the free providers that need no key...\nError: auto-connect free failed: synthetic refusal\n"), errors.New("exit status 1")
 	}
@@ -395,6 +407,44 @@ func TestFreeModelCheckRestoresMiddenHookAndMCPEnvAfterCompaRedactsConfig(t *tes
 	if !strings.Contains(text, k.relayURL()) || !strings.Contains(text, "/synthetic/copilot") {
 		t.Fatalf("hook relay or Core MCP env was not restored: %s", text)
 	}
+}
+
+func TestTurnAdmissionChecksTheVisibleModelAndFreeToolResult(t *testing.T) {
+	app := newTestApp(t)
+	var ids []string
+	for _, entry := range callModels(t, app, "GET", "/api/models/state", nil).State.Roster {
+		if entry.Keyless {
+			ids = append(ids, entry.ID)
+		}
+	}
+	app.opts.Kernel = "synthetic-kernel"
+	fakeFreeRun(t, ids...)
+	state := callModels(t, app, "POST", "/api/models/free", struct{}{}).State
+	session, _ := app.NewSession("private draft")
+	app.runtime = outcomeEngine{process: func(context.Context, string, string, string) (string, error) { return "Tested.", nil }}
+	url := "/api/sessions/" + session.ID + "/turn"
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{ids[0]: {"free-chat": {Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		visible := state.DefaultModel
+		if status == "tested" {
+			visible = "local/previous"
+		}
+		reply := callCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": visible})
+		if reply.status != 409 {
+			t.Errorf("%s: admitted an unchecked or stale target: %d", status, reply.status)
+			app.wg.Wait()
+		}
+	}
+	saved, _ := app.Session(session.ID)
+	if len(saved.Messages) != 0 || len(saved.Outcomes) != 0 {
+		t.Fatal("refusing a stale model must not append to the conversation")
+	}
+	expectCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": state.DefaultModel}, 202)
+	app.wg.Wait()
 }
 
 func TestFreeResultsReadCompasReport(t *testing.T) {

@@ -206,6 +206,10 @@ Your messages show as you typed them; attached references are shown separately.
 Existing saved messages keep their original wording. The assistant's replies are formatted:
 headings, lists, tables, code and links, which open in a new tab. A turn that
 fails, is stopped or is interrupted says so after the reply.
+For a failed turn, **Restore draft** puts its question and selected context
+back in an empty composer. It never overwrites another draft, sends the
+request or undoes work. Inspect saved files first. **Change model** opens
+Models without resending anything to a different provider.
 
 Messages and files the assistant sends during a turn show in its reply. A
 reply it gives later on its own, such as a reminder it scheduled or a
@@ -219,7 +223,8 @@ code can reopen an unambiguous source from this or an earlier turn. A
 record read from a portable collection opens from that verified collection
 without requiring the original session or a local view cache.
 
-Chat can also open replay files and their metadata, video plans, context
+Edits and appends confirmed by the assistant's file tools have their own
+file links. Chat can also open replay files and their metadata, video plans, context
 packs and the manifests of exported skills, flows and corpora. A file link
 checks the version Midden observed before opening it. If it has
 changed, choose its current version separately in Files. A path in the
@@ -252,8 +257,14 @@ The assistant needs a model you connect here:
 
 - **Try free models** connects the keyless services that answer: Kilo Code,
   LLM7.io, OVH AI Endpoints and Pollinations.ai. The first one that answers
-  becomes the default if you have none. Your prompts go to that service, and
-  its tool calling isn't tested.
+  becomes the default if you have none. The page tests tool calling on
+  that new default and offers **Return to chat** on success. The checks
+  do not send your draft or session text. When you send a message, the
+  selected public service can receive the conversation and evidence the
+  assistant reads. A short test cannot guarantee capacity for a full turn.
+  For an unchecked free default, choose **Check model for chat**. If a
+  check fails, use **Check again** later or test another model under
+  **Connected**. The page never switches an existing default for you.
 - **Find local model servers** looks on this computer for Ollama (port 11434),
   LM Studio (1234), llama.cpp or LocalAI (8080), vLLM (8000) and Jan (1337).
 - **With an API key or address** connects a provider from Compa's list, such

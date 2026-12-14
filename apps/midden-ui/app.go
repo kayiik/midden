@@ -408,10 +408,10 @@ func (a *App) StartTurn(id, text string) (string, error) {
 }
 
 func (a *App) StartTurnContext(ctx context.Context, id, text string, contextRefs []TurnContext) (string, error) {
-	return a.startTurn(ctx, id, text, contextRefs, false)
+	return a.startTurn(ctx, id, text, contextRefs, false, "")
 }
 
-func (a *App) startTurn(ctx context.Context, id, text string, contextRefs []TurnContext, newSession bool) (string, error) {
+func (a *App) startTurn(ctx context.Context, id, text string, contextRefs []TurnContext, newSession bool, expectedModel string) (string, error) {
 	if strings.TrimSpace(text) == "" || len(text) > 64000 {
 		return "", fmt.Errorf("message must be nonempty and at most 64000 bytes")
 	}
@@ -444,7 +444,16 @@ func (a *App) startTurn(ctx context.Context, id, text string, contextRefs []Turn
 		a.mu.Unlock()
 		return "", errors.New("the assistant is not available: compa-kernel is not installed with this App")
 	}
-	if !a.storedModelStatus().Configured {
+	model := a.storedModelStatus()
+	if expectedModel != "" && expectedModel != model.DefaultModel {
+		a.mu.Unlock()
+		return "", errors.New("the selected model changed; reload Midden and review the selection before sending")
+	}
+	if model.FreeCheck != "" && model.FreeCheck != "tested" {
+		a.mu.Unlock()
+		return "", errors.New("the free model needs a successful tool check; open Models to check it or choose another model")
+	}
+	if !model.Configured {
 		a.mu.Unlock()
 		return "", errors.New(chooseModelMessage)
 	}

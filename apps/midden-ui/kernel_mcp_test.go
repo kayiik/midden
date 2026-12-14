@@ -157,6 +157,21 @@ func TestTheAppUsesCoreMCPTools(t *testing.T) {
 	if content["content"] != "The editable handout." {
 		t.Fatal("delivered bytes do not match the saved workspace file")
 	}
+	initial := "/api/sessions/" + s.ID + "/result?turn=" + id + "&index=0"
+	id, err = app.StartTurn(s.ID, "REVISE-FIXTURE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" && e.TurnID == id })
+	expectCore(t, app, "GET", initial, nil, 409)
+	edited := expectCore(t, app, "GET", "/api/sessions/"+s.ID+"/result?turn="+id+"&index=0", nil, 200)
+	if edited["path"] != "handout.md" || edited["digest"] == result["digest"] {
+		t.Fatal("revision is not linked to its own version", edited)
+	}
+	content = expectCore(t, app, "GET", "/api/file?path=handout.md&sha256="+edited["digest"].(string), nil, 200)
+	if content["content"] != "The revised handout." {
+		t.Fatal("reopened the wrong file version", content)
+	}
 
 	// Import only the portable files, without the original store or view cache.
 	author := coreApp(t)

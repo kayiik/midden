@@ -12,6 +12,7 @@ type modelStatus struct {
 	DefaultModel string `json:"defaultModel"`
 	Summary      string `json:"summary"`
 	SetupError   string `json:"setupError"`
+	FreeCheck    string `json:"freeCheck,omitempty"`
 }
 
 // selectionStatus reports whether cfg's default selection resolves against
@@ -58,5 +59,18 @@ func (a *App) storedModelStatus() modelStatus {
 	if err != nil {
 		return modelStatus{SetupError: err.Error()}
 	}
-	return selectionStatus(a.paths.Kernel, cfg)
+	status := selectionStatus(a.paths.Kernel, cfg)
+	target, err := parseExactTarget(status.DefaultModel)
+	if err != nil || !status.Configured {
+		return status
+	}
+	instance := cfg.instance(target.Instance)
+	item, known := rosterByID()[instance.ProviderKind]
+	if instanceSource(instance, item, known) == "free" {
+		status.FreeCheck = a.loadModelChecks()[target.Instance][target.Model].Status
+		if status.FreeCheck == "" {
+			status.FreeCheck = "untested"
+		}
+	}
+	return status
 }

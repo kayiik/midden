@@ -69,13 +69,14 @@ func projectToolResult(params json.RawMessage) []byte {
 	}
 	report := referenceReport{ChatID: in.ChatID, TurnID: in.MessageID}
 	switch hook.Tool {
-	case "write_file", "send_file":
+	case "write_file", "edit_file", "append_file", "send_file":
 		p := hook.Arguments.Path
 		if p == "" || len(p) > 1024 || hook.Arguments.Channel != "" || hook.Arguments.To != "" || hook.Arguments.ChatID != "" {
 			return nil
 		}
 		ref := resultRef{Kind: "file", Path: p}
-		if hook.Tool == "write_file" {
+		switch hook.Tool {
+		case "write_file":
 			if hook.Arguments.Content == nil || hook.Result.Body != "File written: "+p {
 				return nil
 			}
@@ -83,8 +84,20 @@ func projectToolResult(params json.RawMessage) []byte {
 			// the same path must not become this call's version.
 			sum := sha256.Sum256([]byte(*hook.Arguments.Content))
 			ref.Digest = hex.EncodeToString(sum[:])
-		} else if len(hook.Result.Media) == 0 || hook.Result.Media[0] == "" {
-			return nil
+		case "edit_file":
+			// Compa can append a diff preview notice after the confirmation.
+			line, _, _ := strings.Cut(hook.Result.Body, "\n")
+			if line != "File edited: "+p {
+				return nil
+			}
+		case "append_file":
+			if hook.Result.Body != "Appended to "+p {
+				return nil
+			}
+		case "send_file":
+			if len(hook.Result.Media) == 0 || hook.Result.Media[0] == "" {
+				return nil
+			}
 		}
 		report.Refs = []resultRef{ref}
 	case "mcp_midden-core_midden_read", "mcp_midden-core_midden_search", "mcp_midden-core_midden_collection_read", "mcp_midden-core_midden_collection_search":
@@ -286,6 +299,19 @@ func (a *App) resultEntry(ctx context.Context, ref resultRef) json.RawMessage {
 	return nil
 }
 
+func alreadyObserved(refs []resultRef, ref resultRef) bool {
+	if ref.Kind != "file" {
+		return slices.Contains(refs, ref)
+	}
+	// A later edit can restore earlier bytes. Compare only the last version.
+	for i := len(refs) - 1; i >= 0; i-- {
+		if refs[i].Kind == "file" && refs[i].Path == ref.Path {
+			return refs[i].Digest == ref.Digest
+		}
+	}
+	return false
+}
+
 func (a *App) observeReferences(report referenceReport) {
 	sessionID, ok := strings.CutPrefix(report.ChatID, "web:")
 	if !ok || len(report.Refs) > maxRecordResults {
@@ -354,7 +380,7 @@ func (a *App) observeReferences(report referenceReport) {
 	}
 	for _, r := range checked {
 		// Keep indexes stable: a click on an earlier card cannot retarget it.
-		if slices.Contains(next, r) {
+		if alreadyObserved(next, r) {
 			continue
 		}
 		if len(next) >= maxRecordResults+8 || (r.Kind == "record" && records >= maxRecordResults) {

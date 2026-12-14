@@ -61,6 +61,9 @@ rewrite them. If no file is wanted, explain what changed in the conversation.
 After a requested revision, compare the saved result with the previous
 text and the requested change. If only the evidence or receipt changed,
 say so. Do not describe unchanged prose as revised.
+Check explicit word, item and slide limits against the actual result before
+handing it back. If the limit applies to a card or paste-ready copy, keep
+the evidence in separate notes rather than lengthening the copy.
 
 When changing formats, recheck consequential claims against their records:
 a request to verify something must not become "verified" in a shorter

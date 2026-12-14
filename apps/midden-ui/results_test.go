@@ -55,8 +55,16 @@ func TestFileHookBindsTheWrittenBytesOrConfirmedLocalDelivery(t *testing.T) {
 		t.Fatal("the reported write did not bind the exact decoded bytes", refs)
 	}
 	result["for_llm"] = "Some file was written"
-	if project("write_file") != nil || project("send_file") != nil {
-		t.Fatal("unconfirmed write or send yielded a link")
+	if project("write_file") != nil || project("send_file") != nil || project("edit_file") != nil || project("append_file") != nil {
+		t.Fatal("unconfirmed file operation yielded a link")
+	}
+	result["for_llm"] = "File edited: files/copy.md.extra"
+	if project("edit_file") != nil {
+		t.Fatal("edit confirmation belonged to a different file")
+	}
+	result["for_llm"] = "Appended to files/copy.md"
+	if refs := project("append_file"); len(refs) != 1 || refs[0].Path != args["path"] {
+		t.Fatal("appended file was not linked")
 	}
 	result["media"] = []string{"media://synthetic"}
 	if refs := project("send_file"); len(refs) != 1 || refs[0].Path != args["path"] {
@@ -234,6 +242,23 @@ func TestResultRetainsLaterEvidenceFromMultipleReadsWithoutRetargeting(t *testin
 	refs := saved.Outcomes[0].References
 	if len(refs) != len(records) || refs[0].Record != records[0]["id"] || refs[13].Record != records[13]["id"] {
 		t.Fatalf("lost or retargeted records: %v", refs)
+	}
+}
+
+func TestRevertingAnEditInOneTurnKeepsTheFinalVersionLast(t *testing.T) {
+	app := newTestApp(t)
+	s, _ := app.NewSession("revision")
+	app.active = &activeTurn{ID: "edit", SessionID: s.ID}
+	defer func() { app.active = nil }()
+	app.sessions[s.ID].Outcomes = []TurnOutcome{{TurnID: "edit", Status: "running"}}
+	for _, body := range []string{"original", "changed", "original", "original"} {
+		writeTestFile(t, filepath.Join(app.paths.Files, "note.md"), body)
+		app.observeReferences(referenceReport{ChatID: "web:" + s.ID, TurnID: "edit",
+			Refs: []resultRef{{Kind: "file", Path: "files/note.md"}}})
+	}
+	refs := app.sessions[s.ID].Outcomes[0].References
+	if len(refs) != 3 || refs[0] != refs[2] || refs[1] == refs[2] || app.checkResultFile(refs[2]) != nil {
+		t.Fatal("duplicate, lost or stale last version", refs)
 	}
 }
 

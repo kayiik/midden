@@ -106,8 +106,9 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "turn" && r.Method == "POST" {
 			var input struct {
-				Message string        `json:"message"`
-				Context []TurnContext `json:"context,omitempty"`
+				Message       string        `json:"message"`
+				Context       []TurnContext `json:"context,omitempty"`
+				ExpectedModel string        `json:"expectedModel,omitempty"`
 			}
 			if !decode(w, r, &input) {
 				return
@@ -116,7 +117,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if create {
 				id = randomID()
 			}
-			turn, err := a.startTurn(r.Context(), id, input.Message, input.Context, create)
+			turn, err := a.startTurn(r.Context(), id, input.Message, input.Context, create, input.ExpectedModel)
 			var contextErr *TurnContextError
 			if errors.As(err, &contextErr) {
 				apiError(w, contextErr.Status, contextErr.Text)

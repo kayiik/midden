@@ -111,6 +111,19 @@ class ShellTests(BrowserCase):
         modal.get_by_role("button", name="Close").click()
         expect(self.page.locator("#messages .assistant")).to_be_visible()
 
+    def test_repeated_edits_in_one_turn_expose_the_latest_index_for_each_file(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Revise."), dict(role="assistant", content="Done.", turnId="edit")]
+        refs = [dict(kind="file", path=path, digest=digest * 64)
+                for path, digest in (("note.md", "a"), ("guide.md", "b"), ("note.md", "c"))]
+        session["outcomes"] = [dict(turnId="edit", messageIndex=0, status="completed", references=refs)]
+        self.host.routes["GET", "/api/sessions/s1/result"] = lambda *_: refs[-1]
+        self.open()
+        expect(self.page.locator(".result-links button")).to_have_count(2)
+        with self.page.expect_request(lambda r: "/result?" in r.url) as request:
+            self.page.get_by_role("button", name="Open file: note.md", exact=True).click()
+        self.assertIn("turn=edit&index=2", request.value.url)
+
     def test_navigation_marks_only_the_current_view(self):
         self.open("")
         current = self.page.locator("nav.side [aria-current]")
@@ -223,7 +236,7 @@ class ShellTests(BrowserCase):
         with self.api_response("POST", "/api/sessions/s1/turn", 202):
             self.page.get_by_role("button", name="Send", exact=True).click()
         sent = [call[2] for call in self.host.calls if call[:2] == ("POST", "/api/sessions/s1/turn")]
-        self.assertEqual(sent, [{"message": ARTICLE,
+        self.assertEqual(sent, [{"message": ARTICLE, "expectedModel": "synthetic/synthetic-model",
                                  "context": [{"kind": "collection", "path": "sources/synthetic",
                                               "digest": "sha256:" + ("c" * 64)}]}])
         expect(self.page.locator("#contextTray")).to_be_hidden()
@@ -264,6 +277,7 @@ class ShellTests(BrowserCase):
         sent = [call[2] for call in self.host.calls if call[:2] == ("POST", "/api/sessions/s1/turn")]
         self.assertEqual(sent[-1], {
             "message": "Revise only this workspace file.",
+            "expectedModel": "synthetic/synthetic-model",
             "context": [{"kind": "file", "path": "draft & notes.txt", "digest": "a" * 64}],
         })
         expect(self.page.locator("#messages .user pre")).to_have_text("Revise only this workspace file.")

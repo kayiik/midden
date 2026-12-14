@@ -10,8 +10,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; }
 button:hover:not(:disabled) { background: #eaf0e8; border-color: #a2b2a4; }
 button:disabled { cursor: not-allowed; opacity: .55; }
-button.primary { color: #fff; background: var(--green); border-color: var(--green); }
-button.primary:hover:not(:disabled) { background: #194632; }
+button.primary, a.button-link.primary { color: #fff; background: var(--green); border-color: var(--green); }
+button.primary:hover:not(:disabled), a.button-link.primary:hover { background: #194632; }
 button.danger { color: #923b2d; border-color: #c7a99f; }
 button.compact { min-height: 32px; padding: 3px 10px; font-size: .85rem; }
 button.link { border-color: transparent; background: transparent; color: var(--green); padding: 3px 6px; min-height: 32px; }
