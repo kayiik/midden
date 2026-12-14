@@ -99,6 +99,18 @@ independent quote/receipt/share-safe checks, decoder/render evidence and
 provider refusals. A refusal is error-path evidence, not successful creation.
 The reported host and model must match the selected case.
 
+For release qualification pass `--release DIRECTORY` to `live`. `full`
+passes the reviewed product directory to the live driver automatically.
+Without it a live profile can still run diagnostically but cannot qualify
+an installed build. Each host trace must include the actual `target`
+(for example `windows/amd64`) and `product_files`, a map of installed
+relative paths to lowercase SHA-256 hashes measured from the files in use.
+Include the Core executable and all bundle files under `skills/`; for
+App cases also include `midden-ui` and `app/compa-kernel`. Use `/` separators
+and include `.exe` on Windows executables. Do not copy expected hashes from
+the manifest. The live driver checks the measurements against `manifest.tsv`;
+E2E requires that same manifest, even for a rebuild of the same commit.
+
 An `investigation` case may instead set `delivery: "answer"` and omit
 `expected_artifacts`. Its evaluator trace retains the nonempty `answer`,
 the supporting `record_ids`, skill and tool use, and passing `citations`,

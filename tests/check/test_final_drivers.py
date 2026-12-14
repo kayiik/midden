@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
-from final_drivers import Driver, container_checkout, live, products, record_browser_tests
+from final_drivers import Driver, container_checkout, e2e, live, products, record_browser_tests
+from release_contract import archive_name, release_tsv
 from local_check import cleanup_driver_resources
 from local_check import reusable_checks
 
@@ -125,3 +126,46 @@ class FinalDriverTests(unittest.TestCase):
                 live(driver,profile)
             self.assertTrue(any(step["id"].endswith("execution-trace") and step["status"]=="blocked" for step in driver.steps))
             self.assertTrue(any(step["id"]=="human-quality-and-media-review" and step["status"]=="blocked" for step in driver.steps))
+
+    def test_live_execution_must_match_the_measured_core_app_and_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = dict(revision="a"*40, dirty=False, fingerprint="b"*64)
+            target = "windows/amd64"
+            core = {"midden.exe": "1"*64}
+            app = {"midden-ui.exe": "2"*64, "app/compa-kernel.exe": "3"*64}
+            skills = {"skills/midden-investigation/SKILL.md": "4"*64}
+            entries = [(kind, platform, archive_name(kind, "0.1.0", platform), files)
+                       for kind, platform, files in [("core", target, core), ("app", target, app), ("bundle", "universal", skills)]]
+            (root / "manifest.tsv").write_text(release_tsv("0.1.0", source["revision"], entries))
+            case = dict(argv=["fixture"], mode="app", host="app", model="example", outcome="investigation", delivery="answer")
+            profile = root / "profile.json"
+            files = {**core, **app, **skills}
+            measured = [files] + [{**files, name: "0"*64} for name in files]
+            profile.write_text(json.dumps(dict(schema="midden.live-profile/v1", cases=[case]*len(measured))))
+            driver = Driver(root)
+            def command(*args, **kwargs):
+                trace = dict(schema="midden.host-run/v1", generation_kind="real", status="completed", host="app",
+                             model="example", skill_read=True, tool_calls=["midden_read"], target=target,
+                             product_files=measured.pop(0), answer="The change was proposed.", record_ids=["a:b:1@0-20"],
+                             checks=dict(citations="pass", share_safe="pass", no_unrequested_files="pass"))
+                (kwargs["cwd"] / "run-result.json").write_text(json.dumps(trace))
+                return True
+            with patch("final_drivers.source_state", return_value=source), patch.object(driver, "run", side_effect=command):
+                live(driver, profile, root)
+            self.assertEqual([s["id"] for s in driver.steps if s["id"].endswith("-answer")], ["live-1-answer"])
+            self.assertEqual(sum(s["id"].endswith("-products") and s["status"] == "blocked" for s in driver.steps), len(files))
+
+    def test_live_evidence_is_not_reused_for_another_build_of_the_same_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.tsv").write_bytes(b"second build")
+            source = dict(revision="a"*40, dirty=False, fingerprint="b"*64)
+            proof = root / "live.json"
+            proof.write_text(json.dumps(dict(schema="midden.driver/v1", stage="live", source=source, status="pass",
+                                             product_manifest_sha256="0"*64)))
+            driver = Driver(root)
+            with patch("final_drivers.source_state", return_value=source), patch("final_drivers.products", return_value=root), \
+                    patch("final_drivers.linux"), patch.object(driver, "run"):
+                e2e(driver, root, proof)
+            self.assertEqual(driver.steps[-1]["status"], "blocked")

@@ -459,7 +459,7 @@ def run_check(check, output, root=ROOT, kernel=None, video_toolkit=None, mermaid
     if check.engine == "driver":
         if check.id=="diagram-render" and mermaid_cli:
             command += ["--mermaid-cli",str(mermaid_cli)]
-        if release and check.id in ("release-products", "product-e2e"):
+        if release and check.id in ("release-products", "live-content", "product-e2e"):
             command += ["--release", str(release)]
         if live_profile and check.id == "live-content":
             command += ["--profile", str(live_profile)]
@@ -571,7 +571,7 @@ def main(argv=None):
     parser.add_argument("--video-toolkit", type=Path, help="explicit local toolkit for real narrated-video integration")
     parser.add_argument("--mermaid-cli", type=Path, help="installed Mermaid CLI's JavaScript entry point")
     parser.add_argument("--browser", type=Path, help="installed browser for local diagram rendering")
-    parser.add_argument("--release", type=Path, help="existing reviewed local product directory for final E2E")
+    parser.add_argument("--release", type=Path, help="existing reviewed local product directory for live qualification or final E2E")
     parser.add_argument("--live-evidence",type=Path,help="passing source-bound live result for installed outcome E2E")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--live-profile", type=Path)

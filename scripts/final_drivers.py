@@ -15,7 +15,7 @@ import uuid
 
 from check_registry import Check
 from local_check import ROOT, ProcessLease, prepare_output, result_evidence, source_state, stop_tree, process_options
-from release_contract import TARGETS, take_compa
+from release_contract import TARGETS, parse_release_tsv, take_compa
 
 
 class Driver:
@@ -23,6 +23,7 @@ class Driver:
         self.output = Path(output)
         self.steps = []
         self.products = None
+        self.product_manifest_sha256 = None
         self.cross_binaries = []
 
     def blocked(self, id, reason):
@@ -205,14 +206,33 @@ def e2e(driver, release, live_evidence=None):
         if file.is_file() and file.stat().st_size<=4<<20:
             proof=json.loads(file.read_text(encoding="utf-8"))
             accepted=(proof.get("schema")=="midden.driver/v1" and proof.get("stage")=="live" and proof.get("status")=="pass" and
-                      proof.get("source")==source_state(ROOT))
+                      proof.get("source")==source_state(ROOT) and
+                      proof.get("product_manifest_sha256")==hashlib.sha256((directory/"manifest.tsv").read_bytes()).hexdigest())
     if accepted:
         driver.steps.append(dict(id="host-skill-and-studio-outcomes",status="pass",evidence=str(live_evidence),scope="Completed four-host/skill/App matrix and operator quality report for the same source fingerprint"))
     else:
-        driver.blocked("host-skill-and-studio-outcomes", "Actual four-host skill execution, installed studio creation/media and human quality evidence must accompany a passing source-bound live report; configuration discovery is separate evidence.")
+        driver.blocked("host-skill-and-studio-outcomes", "Actual four-host skill execution, installed studio creation/media and human quality evidence must accompany a passing live report for this source and product manifest; configuration discovery is separate evidence.")
 
 
-def live(driver, profile):
+def matches_live_products(manifest, mode, trace):
+    target = trace.get("target")
+    if target not in TARGETS:
+        return False
+    suffix = ".exe" if target.startswith("windows/") else ""
+    files = manifest["files"]
+    try:
+        required = dict(files["bundle", "universal"])
+        core = "midden" + suffix
+        required[core] = files["core", target][core]
+        if mode == "app":
+            for name in ("midden-ui" + suffix, "app/compa-kernel" + suffix):
+                required[name] = files["app", target][name]
+    except KeyError:
+        return False
+    return trace.get("product_files") == required
+
+
+def live(driver, profile, release=None):
     if profile is None:
         driver.blocked("live-profile", "Select an explicit live profile with model/host commands, budgets and expected artifacts")
         return
@@ -251,6 +271,17 @@ def live(driver, profile):
             file=Path(path)
             if not file.is_file() or file.stat().st_size>16<<10:
                 raise ValueError("Credential reference is unavailable or oversized")
+    manifest = None
+    if release:
+        raw = (Path(release) / "manifest.tsv").read_bytes()
+        manifest = parse_release_tsv(raw.decode("utf-8"))
+        source = source_state(ROOT)
+        if source["dirty"] or manifest["commit"] != source["revision"]:
+            driver.blocked("live-product-identity", "The selected products must match a clean source commit")
+            return
+        driver.product_manifest_sha256 = hashlib.sha256(raw).hexdigest()
+    else:
+        driver.blocked("live-product-identity", "Diagnostic runs without --release cannot qualify installed products")
     start = time.monotonic(); covered = set(); matrix=set()
     for index, case in enumerate(config["cases"]):
         id = f"live-{index+1}"
@@ -300,6 +331,9 @@ def live(driver, profile):
                     not trace.get("model") or not trace.get("skill_read") or not isinstance(trace.get("tool_calls"),list) or not trace["tool_calls"]):
                 driver.blocked(id+"-execution-trace","Host trace does not establish successful real-model skill/tool execution")
                 continue
+            if manifest is not None and not matches_live_products(manifest, case["mode"], trace):
+                driver.blocked(id+"-products", "Measured Core, skill bundle or App files do not match the selected product manifest")
+                continue
             checks=trace.get("checks",{})
             if not isinstance(checks,dict) or checks.get("citations")!="pass" or checks.get("share_safe")!="pass":
                 driver.blocked(id+"-output-checks","The host must check source references and sharing independently")
@@ -345,6 +379,8 @@ def live(driver, profile):
             driver.blocked("human-quality-and-media-review", "Human review does not accept every required criterion for this source fingerprint")
     else:
         driver.blocked("human-quality-and-media-review", "Retain independent citation/share-safe/render checks and a person's recorded judgement; file/hash checks alone do not establish content quality")
+    if manifest is not None and source != source_state(ROOT):
+        driver.blocked("live-source-changed", "Source changed during live execution")
 
 
 def main():
@@ -367,12 +403,14 @@ def main():
         elif args.stage == "cross": cross_builds(driver)
         elif args.stage == "products": products(driver, args.release)
         elif args.stage == "e2e": e2e(driver, args.release,args.live_evidence)
-        else: live(driver, args.profile)
+        else: live(driver, args.profile, args.release)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         driver.steps.append(dict(id="driver", status="fail", reason=str(error)))
     statuses = {step["status"] for step in driver.steps}
     status = "fail" if "fail" in statuses else "blocked" if statuses - {"pass"} or not statuses else "pass"
     report = dict(schema="midden.driver/v1", stage=args.stage, status=status, source=source_state(ROOT), steps=driver.steps)
+    if driver.product_manifest_sha256:
+        report["product_manifest_sha256"] = driver.product_manifest_sha256
     if driver.products:
         report["products_directory"] = driver.products
     if driver.cross_binaries:
