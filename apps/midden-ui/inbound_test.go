@@ -82,6 +82,27 @@ func TestTypedFileContextStaysSeparateFromCompaTransport(t *testing.T) {
 	app.wg.Wait()
 }
 
+func TestPinnedRecordKeepsItsOriginalWindowWhenOpeningAndSending(t *testing.T) {
+	app := coreApp(t)
+	for _, width := range []int{80, 800} {
+		view := expectCore(t, app, "POST", "/api/core/views", map[string]any{
+			"tool": "claude", "session": fixtureSession, "chars": width,
+		}, 200)
+		rows := list(t, view, "records")
+		last := rows[len(rows)-1]
+		ref := TurnContext{Kind: "record", View: view["view_id"].(string), Record: last["id"].(string)}
+		if _, err := app.validateRecordContext(context.Background(), ref); err != nil {
+			t.Errorf("failed to attach %s: %v", ref.Record, err)
+		}
+		page := expectCore(t, app, "POST", "/api/core/views/"+ref.View+"/context",
+			map[string]any{"records": []string{ref.Record}, "exact": true}, 200)
+		found := list(t, page, "records")
+		if len(found) != 1 || found[0]["id"] != ref.Record || found[0]["text"] != last["text"] {
+			t.Fatal("opening a result changed its source window")
+		}
+	}
+}
+
 func TestRealCoreTypedContextUsesValidatedSessionRecordsCollectionAndFile(t *testing.T) {
 	app := coreApp(t)
 	storeTestModel(t, app, "http://127.0.0.1:9/v1", "")

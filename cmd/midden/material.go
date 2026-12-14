@@ -93,6 +93,10 @@ func runMaterial(command string, args []string, out io.Writer) error {
 	after := fs.Int("after", 0, "records of context after each selection (0..5)")
 	offset := fs.Int("offset", 0, "record page offset")
 	includeTools := fs.Bool("include-tools", false, "include recorded tool output as evidence")
+	var exact bool
+	if command == "read" {
+		fs.BoolVar(&exact, "exact", false, "recheck and reopen one retained --view and --record window unchanged")
+	}
 	includeAssets := fs.Bool("assets", false, "copy available assets belonging to explicitly selected collection records")
 	destination := fs.String("out", "", "new collection directory or full read-result JSON file")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
@@ -103,7 +107,10 @@ func runMaterial(command string, args []string, out io.Writer) error {
 		return err
 	}
 	service.State = state
-	opts := material.ReadOptions{Records: records, Limit: *limit, Chars: *chars, Before: *before, After: *after, IncludeTools: *includeTools}
+	if exact && (len(views) != 1 || len(records) != 1 || *offset != 0) {
+		return fmt.Errorf("--exact requires one --view and --record and no offset")
+	}
+	opts := material.ReadOptions{Records: records, Limit: *limit, Chars: *chars, Before: *before, After: *after, IncludeTools: *includeTools, Exact: exact}
 	switch command {
 	case "read", "search":
 		var view material.View

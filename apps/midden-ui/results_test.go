@@ -157,6 +157,40 @@ func TestResultBelongsToTheConfirmedTurnAndVersion(t *testing.T) {
 	}
 }
 
+func TestResultRetainsLaterEvidenceFromMultipleReadsWithoutRetargeting(t *testing.T) {
+	app, chat, gate := chatApp(t)
+	s, _ := app.NewSession("many results")
+	id, err := app.StartTurn(s.ID, "Compare the earlier and later decisions.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFrame(t, gate)
+	view := "v-" + strings.Repeat("a", 64)
+	var records []map[string]any
+	for i := 0; i < 14; i++ {
+		records = append(records, map[string]any{"id": fmt.Sprintf("copilot:a:%d@0-100", i), "reference": map[string]string{"view_id": view}})
+	}
+	for _, batch := range [][]map[string]any{records[:8], records[7:]} {
+		body, _ := json.Marshal(map[string]any{"records": batch})
+		params, _ := json.Marshal(map[string]any{"tool": "mcp_midden-core_midden_search",
+			"context": map[string]any{"inbound": map[string]string{"chat_id": "web:" + s.ID, "message_id": id}},
+			"result":  map[string]string{"for_llm": string(body)}})
+		var report referenceReport
+		if err := json.Unmarshal(projectToolResult(params), &report); err != nil {
+			t.Fatal(err)
+		}
+		app.observeReferences(report)
+	}
+	chat.kernelEvent(kernelEvent{Kind: "agent.turn.end", ChatID: "web:" + s.ID, MessageID: id,
+		Payload: map[string]any{"Status": "completed", "FinalContent": "See `copilot:a:13@0-100`."}})
+	app.wg.Wait()
+	saved, _ := app.Session(s.ID)
+	refs := saved.Outcomes[0].References
+	if len(refs) != len(records) || refs[0].Record != records[0]["id"] || refs[13].Record != records[13]["id"] {
+		t.Fatalf("lost or retargeted records: %v", refs)
+	}
+}
+
 func TestStoppedTurnDoesNotAdoptALateFile(t *testing.T) {
 	app, chat, gate := chatApp(t)
 	s, _ := app.NewSession("cancelled")

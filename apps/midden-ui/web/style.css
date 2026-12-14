@@ -295,6 +295,10 @@ body[data-route="assistant"] main { overflow: hidden; padding: 0; display: flex;
 .result-list { margin: 4px 0 8px; padding-left: 1.2em; overflow-wrap: anywhere; }
 .result-links { margin: 0 0 14px; }
 .result-links button { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.record-results { min-width: 0; max-width: 100%; }
+.record-results summary { color: var(--green); cursor: pointer; }
+.record-results button { display: block; margin-top: 5px; }
+.md button.citation { max-width: 100%; overflow-wrap: anywhere; text-align: left; text-decoration: underline; }
 .permission { border: 1px solid var(--warn-line); background: #fffaf0; border-radius: 10px; padding: 12px; margin: 8px 0; }
 .permission > strong { display: block; margin-bottom: 4px; }
 .permission-target { margin: 2px 0 6px; }

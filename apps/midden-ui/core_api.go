@@ -561,6 +561,7 @@ func (a *App) coreSearchView(w http.ResponseWriter, r *http.Request, id string) 
 func (a *App) coreViewContext(w http.ResponseWriter, r *http.Request, id string) (coreRequest, error) {
 	var input struct {
 		Records []string `json:"records"`
+		Exact   bool     `json:"exact"`
 		Before  *int     `json:"before"`
 		After   *int     `json:"after"`
 		Chars   *int     `json:"chars"`
@@ -576,6 +577,7 @@ func (a *App) coreViewContext(w http.ResponseWriter, r *http.Request, id string)
 	for _, record := range input.Records {
 		c.id("--record", "record id", record)
 	}
+	c.when(input.Exact, "--exact")
 	c.add("--json")
 	c.number("--before", "before", input.Before, 0, 5)
 	c.number("--after", "after", input.After, 0, 5)

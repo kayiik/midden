@@ -114,6 +114,9 @@ source variables remain empty in the generated fragment.
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded
 tool output. `--out FILE` saves the complete result to a new file.
+Use `read --view VIEW --record RECORD --exact` to recheck the source and
+reopen the same retained window, including its original clipping. Omit
+`--exact` to request a different width or surrounding context.
 
 `read`, `search`, `collect`, `assets` and `usage` also take
 `--claude-root`, `--copilot-root`, `--opencode-db`, `--codex-root`,

@@ -47,7 +47,7 @@ function header(page) {
     el("div", { class: "crumb" }, el("a", { text: "Sessions", attrs: { href: `#/sessions/${encodeURIComponent(tool)}/${encodeURIComponent(page.source?.session_id)}` } }), ` › ${page.title || page.source?.session_id || ""}`),
     el("div", { class: "view-heading" }, el("h1", { text: "Evidence" })),
     el("p", { class: "row sub" }, toolBadge(tool), `View `, el("span", { class: "mono", text: shortId(page.view_id, 6) }), copyButton(page.view_id),
-      ` · ${page.selection} · pinned at ${page.boundary?.records ?? "?"} records`,
+      ` · ${view.record ? "exact record" : page.selection} · pinned at ${page.boundary?.records ?? "?"} records`,
       page.first_time ? ` · ${formatDate(page.first_time)} – ${formatDate(page.last_time)}` : ""),
     el("p", { class: "row sub" }, "Newer activity needs a fresh view.", button("Refresh view", { small: true, onClick: () => refreshView(page) }),
       page.selection !== "representative" ? button("Back to sample", { small: true, link: true, onClick: () => refreshView(page) }) : null));
@@ -188,7 +188,7 @@ async function load(id, offset = 0) {
   if (offset === 0) { view.page = null; view.error = ""; view.contexts.clear(); view.assets = null; render(); }
   try {
     const record = view.record;
-    const page = record ? await ctx.api(`/api/core/views/${encodeURIComponent(id)}/context`, "POST", { records: [record], before: 0, after: 0 }) :
+    const page = record ? await ctx.api(`/api/core/views/${encodeURIComponent(id)}/context`, "POST", { records: [record], exact: true }) :
       await ctx.api(`/api/core/views/${encodeURIComponent(id)}?offset=${offset}&limit=24`);
     if (request !== view.request) return;
     if (record && !page.records?.some(item => item.id === record)) throw new Error("The exact referenced record is no longer available.");
@@ -209,7 +209,7 @@ function render() {
   traySlot = el("div", {}, tray());
   root.replaceChildren(el("div", { class: "grid2" },
     el("div", {}, header(page), searchForm(page), records(page),
-      pager({ offset: page.offset, shown: page.records.length, total: page.matched_records, nextOffset: page.next_offset, label: "Records",
+      pager({ offset: page.offset, shown: page.records.length, total: view.record ? 1 : page.matched_records, nextOffset: page.next_offset, label: "Records",
         onNext: () => load(page.view_id, page.next_offset), onPrevious: () => load(page.view_id, Math.max(0, page.offset - 24)) })),
     el("aside", { class: "stack tray" }, traySlot, assetsCard(page),
       el("p", { class: "quiet", text: `${toolNames[page.source?.tool] || ""} session ${page.source?.session_id || ""}` }))));

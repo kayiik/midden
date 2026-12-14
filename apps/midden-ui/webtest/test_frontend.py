@@ -840,7 +840,7 @@ class FrontendTests(BrowserCase):
         self.assertEqual(self.page.locator("#chatScroll").evaluate("element => element.scrollTop"), 0)
         self.screenshot("mobile-chat.png")
         nav = self.page.get_by_role("navigation", name="Main")
-        expect(nav.get_by_role("link")).to_have_text(["Create", "Project", "Sessions", "Sources", "Files", "Assistant", "Usage", "Scheduled jobs", "Capabilities", "Models"])
+        expect(nav.get_by_role("link")).to_have_text(["Assistant", "Sessions", "Sources", "Files", "Project", "Create", "Usage", "Scheduled jobs", "Capabilities", "Models"])
         bar, main = nav.bounding_box(), self.page.locator("main").bounding_box()
         self.assertLessEqual(bar["y"] + bar["height"], main["y"] + 1, "Navigation is a bar above the view")
         self.assertLess(bar["height"], 60, "Navigation links share one row")

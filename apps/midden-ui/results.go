@@ -24,10 +24,13 @@ type resultRef struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+const maxRecordResults = 64
+
 type referenceReport struct {
-	ChatID string      `json:"chat_id"`
-	TurnID string      `json:"turn_id"`
-	Refs   []resultRef `json:"refs"`
+	ChatID  string      `json:"chat_id"`
+	TurnID  string      `json:"turn_id"`
+	Refs    []resultRef `json:"refs"`
+	Clipped bool        `json:"clipped,omitempty"`
 }
 
 var pinnedViewID = regexp.MustCompile(`^v-[a-f0-9]{64}$`)
@@ -88,7 +91,8 @@ func projectToolResult(params json.RawMessage) []byte {
 			Records []struct {
 				ID        string
 				Reference struct {
-					View string `json:"view_id"`
+					View   string `json:"view_id"`
+					Digest string `json:"source_digest"`
 				}
 			}
 		}
@@ -97,10 +101,15 @@ func projectToolResult(params json.RawMessage) []byte {
 		}
 		for _, record := range data.Records {
 			if pinnedViewID.MatchString(record.Reference.View) && coreToken("record", record.ID) == nil {
-				report.Refs = append(report.Refs, resultRef{Kind: "record", View: record.Reference.View, Record: record.ID})
-				if len(report.Refs) == 6 {
+				if len(report.Refs) == maxRecordResults {
+					report.Clipped = true
 					break
 				}
+				ref := resultRef{Kind: "record", View: record.Reference.View, Record: record.ID}
+				if digest, ok := strings.CutPrefix(record.Reference.Digest, "sha256:"); ok && artifactDigest.MatchString(digest) {
+					ref.Digest = record.Reference.Digest
+				}
+				report.Refs = append(report.Refs, ref)
 			}
 		}
 	case "mcp_midden-core_midden_collect":
@@ -206,7 +215,7 @@ func (a *App) verifyResultCollection(ctx context.Context, ref resultRef) bool {
 
 func (a *App) observeReferences(report referenceReport) {
 	sessionID, ok := strings.CutPrefix(report.ChatID, "web:")
-	if !ok || len(report.Refs) > 6 {
+	if !ok || len(report.Refs) > maxRecordResults {
 		return
 	}
 	owns := func() bool {
@@ -228,7 +237,7 @@ func (a *App) observeReferences(report referenceReport) {
 			}
 		case "record":
 			if pinnedViewID.MatchString(ref.View) && coreToken("record", ref.Record) == nil {
-				checked = append(checked, resultRef{Kind: "record", View: ref.View, Record: ref.Record})
+				checked = append(checked, resultRef{Kind: "record", View: ref.View, Record: ref.Record, Digest: ref.Digest})
 			}
 		case "collection":
 			if path, err := a.resultPath(a.paths.Files, ref.Path); err == nil {
@@ -252,30 +261,33 @@ func (a *App) observeReferences(report referenceReport) {
 	}
 	old := o.References
 	next := slices.Clone(old)
+	wasClipped := o.ResultsClipped
+	o.ResultsClipped = wasClipped || report.Clipped
+	records := 0
+	for _, ref := range next {
+		if ref.Kind == "record" {
+			records++
+		}
+	}
 	for _, r := range checked {
-		// Leave room for delivered files even after a turn reads many records.
 		// Keep indexes stable: a click on an earlier card cannot retarget it.
-		if len(next) >= 16 || slices.Contains(next, r) {
+		if slices.Contains(next, r) {
+			continue
+		}
+		if len(next) >= maxRecordResults+8 || (r.Kind == "record" && records >= maxRecordResults) {
+			o.ResultsClipped = true
 			continue
 		}
 		if r.Kind == "record" {
-			count := 0
-			for _, prior := range next {
-				if prior.Kind == "record" {
-					count++
-				}
-			}
-			if count >= 8 {
-				continue
-			}
+			records++
 		}
 		next = append(next, r)
 	}
-	changed := len(next) != len(old)
+	changed := len(next) != len(old) || wasClipped != o.ResultsClipped
 	if changed {
 		o.References = next
 		if err := a.saveSessionsLocked(); err != nil {
-			o.References, changed = old, false
+			o.References, o.ResultsClipped, changed = old, wasClipped, false
 		}
 	}
 	a.mu.Unlock()

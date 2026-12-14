@@ -120,8 +120,7 @@ func (a *App) validateRecordContext(ctx context.Context, ref TurnContext) (TurnC
 	if err := coreToken("record id", ref.Record); err != nil {
 		return TurnContext{}, invalidTurnContext("invalid pinned record id: %v", err)
 	}
-	args := []string{"read", "--view", ref.View, "--record", ref.Record,
-		"--before", "0", "--after", "0", "--chars", "80", "--json"}
+	args := []string{"read", "--view", ref.View, "--record", ref.Record, "--exact", "--json"}
 	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := a.runCore(callCtx, args)

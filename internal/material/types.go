@@ -66,6 +66,7 @@ type ReadOptions struct {
 	Before, After        int
 	Offset, Limit, Chars int
 	IncludeTools         bool
+	Exact                bool
 }
 type Service struct {
 	State string

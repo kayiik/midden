@@ -1315,9 +1315,13 @@ class BattleDriver:
         self.page.locator("#messages").wait_for(state="visible")
         _assert_product("Draft Ready" in self.page.locator("#messages").inner_text(), "Assistant reply lost after page reload")
         # These come from the real kernel's completed calls, not the model's Markdown or a file-list refresh.
+        records = self.page.locator("#messages .record-results:not([open]) > summary").first
+        if records.is_visible():
+            records.click()
         record_link = self.page.locator("#messages .result-links button").filter(has_text="Open record").first
         record_link.wait_for(state="visible")
-        record_id = record_link.inner_text().removeprefix("Open record ")
+        record_id = record_link.get_attribute("data-record")
+        _assert_product(bool(record_id), "The confirmed record has no identity")
         record_link.click()
         self.page.locator("#view-evidence .rec").first.wait_for(state="visible")
         _assert_product(self.page.locator("#view-evidence .rec").count() == 1 and

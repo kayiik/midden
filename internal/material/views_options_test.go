@@ -37,6 +37,29 @@ func TestOpenRejectsExistingViewOnlyOptions(t *testing.T) {
 	}
 }
 
+func TestExactReadRequiresOriginalWindowAndUnchangedSource(t *testing.T) {
+	service, source, path := fixture(t)
+	view, err := service.Open(source, ReadOptions{Limit: 12, Chars: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := view.Records[5]
+	opts := ReadOptions{Exact: true, Records: []string{record.ID}}
+	exact, err := service.Read(view.ID, opts)
+	if err != nil || len(exact.Records) != 1 || exact.Records[0].ID != record.ID || exact.Records[0].Text != record.Text {
+		t.Fatalf("lost the original record window: %v %v", exact.Records, err)
+	}
+	if _, err := service.Read(view.ID, ReadOptions{Exact: true, Records: []string{record.ID + "0"}}); err == nil {
+		t.Fatal("accepted a different range")
+	}
+	if err := os.WriteFile(path, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Read(view.ID, opts); err == nil {
+		t.Fatal("opened an exact record from a stale source")
+	}
+}
+
 func TestExistingViewStillSupportsRecordContext(t *testing.T) {
 	service, source, _ := fixture(t)
 	view, err := service.Open(source, ReadOptions{Limit: 12, Chars: 128})

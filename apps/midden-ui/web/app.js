@@ -262,7 +262,7 @@ function renderSessions() {
     button.addEventListener("click", () => run(async () => { await choose(session.id); if (state.current === session.id) $("message").focus(); }));
     return button;
   }));
-  if (!state.sessions.length) $("sessionList").append(node("p", "quiet", "No conversations yet. Start a new one."));
+  if (!state.sessions.length) $("sessionList").append(node("p", "quiet", "Your first message starts a conversation."));
   if (focused) [...$("sessionList").children].find(button => button.dataset.session === focused)?.focus({ preventScroll: true });
   $("sessionTitle").textContent = state.sessions.find(session => session.id === state.current)?.title || "New conversation";
   $("sessionTitle").title = $("sessionTitle").textContent;
@@ -330,23 +330,45 @@ function outcomeNote(outcome) {
   if (outcome.error) note.append(node("p", "", outcome.error));
   return note;
 }
-function resultLinks(outcome) {
-  const session = state.current, scope = state.scope, box = node("aside", "row result-links");
+function resultButton(turnId, index, label) {
+  const session = state.current, scope = state.scope;
+  const control = node("button", "compact", label);
+  control.type = "button";
+  control.addEventListener("click", () => run(async () => {
+    const current = await api(`/api/sessions/${encodeURIComponent(session)}/result?turn=${encodeURIComponent(turnId)}&index=${index}`);
+    if (state.current !== session || state.scope !== scope || route.name !== "assistant") return;
+    if (current.kind === "record") ctx.navigate(`#/evidence/${encodeURIComponent(current.view)}/${encodeURIComponent(current.record)}`);
+    if (current.kind === "file") ctx.navigate(`#/files/${encodeURIComponent(current.path)}/${encodeURIComponent(current.digest)}`);
+    if (current.kind === "collection") ctx.navigate(`#/sources/${encodeURIComponent(current.path)}`);
+  }));
+  return control;
+}
+function resultLinks(outcome, known) {
+  const box = node("aside", "row result-links");
   box.setAttribute("aria-label", "Results from this turn");
+  const records = outcome.references.filter(ref => ref.kind === "record");
+  const group = records.length > 1 ? node("details", "record-results") : box;
+  if (group !== box) {
+    group.append(node("summary", "", `Records read (${records.length})`));
+    box.append(group);
+  }
   for (const [index, ref] of outcome.references.entries()) {
     const label = { record: `Open record ${ref.record}`, file: `Open file: ${ref.path}`, collection: `Open collection: ${ref.path}` }[ref.kind];
     if (!label) continue;
-    const control = node("button", "compact", label);
-    control.type = "button";
-    control.addEventListener("click", () => run(async () => {
-      const current = await api(`/api/sessions/${encodeURIComponent(session)}/result?turn=${encodeURIComponent(outcome.turnId)}&index=${index}`);
-      if (state.current !== session || state.scope !== scope || route.name !== "assistant") return;
-      if (current.kind === "record") ctx.navigate(`#/evidence/${encodeURIComponent(current.view)}/${encodeURIComponent(current.record)}`);
-      if (current.kind === "file") ctx.navigate(`#/files/${encodeURIComponent(current.path)}/${encodeURIComponent(current.digest)}`);
-      if (current.kind === "collection") ctx.navigate(`#/sources/${encodeURIComponent(current.path)}`);
-    }));
-    box.append(control);
+    const control = resultButton(outcome.turnId, index, label);
+    if (ref.kind !== "record") { box.append(control); continue; }
+    control.dataset.record = ref.record;
+    control.title = ref.record;
+    if (group === box) control.textContent = "Open record";
+    group.append(control);
+    // A search and a read can show the same window. Different source
+    // versions with the same record ID must not silently replace each other.
+    const prior = known.get(ref.record);
+    const sameSource = prior?.view === ref.view || (ref.digest && prior?.digest === ref.digest);
+    known.set(ref.record, known.has(ref.record) && !sameSource ? null :
+      { view: ref.view, digest: ref.digest, turn: outcome.turnId, index });
   }
+  if (outcome.resultsClipped) box.append(node("small", "quiet", "Some results are not shown. Open Sessions to inspect more."));
   return box;
 }
 function renderChat() {
@@ -355,6 +377,8 @@ function renderChat() {
   // person's next message.
   const notes = new Map();
   const replies = new Map();
+  const known = new Map();
+  const messages = item.messages.map(m => message(m.role, m.content, m.at, m.context));
   item.messages.forEach((m, index) => { if (m.role === "assistant" && m.turnId) replies.set(m.turnId, index + 1); });
   for (const outcome of item.outcomes) {
     let at = replies.get(outcome.turnId) ?? outcome.messageIndex + 1;
@@ -363,10 +387,21 @@ function renderChat() {
     }
     const additions = [];
     if (outcome.status !== "completed") additions.push(outcomeNote(outcome));
-    if (outcome.references?.length) additions.push(resultLinks(outcome));
+    if (outcome.references?.length) additions.push(resultLinks(outcome, known));
+    const reply = messages[replies.get(outcome.turnId) - 1], labels = new Map();
+    for (const code of reply?.querySelectorAll(".md code") || []) {
+      const result = known.get(code.textContent);
+      if (!result || code.closest("pre, a")) continue;
+      if (!labels.has(result)) labels.set(result, `Source ${labels.size + 1}`);
+      const control = resultButton(result.turn, result.index, labels.get(result));
+      control.title = code.textContent;
+      control.classList.add("link", "citation");
+      control.setAttribute("aria-label", `Open record ${code.textContent}`);
+      code.replaceWith(control);
+    }
     notes.set(at, [...(notes.get(at) || []), ...additions]);
   }
-  $("messages").replaceChildren(...item.messages.flatMap((record, index) => [...(notes.get(index) || []), message(record.role, record.content, record.at, record.context)]),
+  $("messages").replaceChildren(...messages.flatMap((element, index) => [...(notes.get(index) || []), element]),
     ...(notes.get(item.messages.length) || []));
   const uncoveredError = item.turnError && !item.outcomes.some(outcome => outcome.turnId === item.turnError.turnId);
   $("sessionError").hidden = !uncoveredError;
@@ -1113,7 +1148,7 @@ function expandPreview() {
 }
 function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return ""; } });
-  const name = ROUTES.includes(parts[0]) ? parts[0] : "studio";
+  const name = ROUTES.includes(parts[0]) ? parts[0] : "assistant";
   return { name, params: name === parts[0] ? parts.slice(1) : [] };
 }
 function applyRoute() {

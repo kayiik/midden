@@ -56,12 +56,13 @@ type Session struct {
 	Questions []questionView `json:"questions,omitempty"`
 }
 type TurnOutcome struct {
-	TurnID       string      `json:"turnId"`
-	Status       string      `json:"status"`
-	Error        string      `json:"error,omitempty"`
-	At           time.Time   `json:"at"`
-	MessageIndex int         `json:"messageIndex"`
-	References   []resultRef `json:"references,omitempty"`
+	TurnID         string      `json:"turnId"`
+	Status         string      `json:"status"`
+	Error          string      `json:"error,omitempty"`
+	At             time.Time   `json:"at"`
+	MessageIndex   int         `json:"messageIndex"`
+	References     []resultRef `json:"references,omitempty"`
+	ResultsClipped bool        `json:"resultsClipped,omitempty"`
 }
 type Event struct {
 	Seq          uint64 `json:"seq"`

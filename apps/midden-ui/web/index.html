@@ -10,10 +10,10 @@
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body data-route="studio">
+<body data-route="assistant">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="#/studio">Midden</a>
+    <a class="brand" href="#/assistant">Midden</a>
     <span id="workspace" class="pill" title="">Loading workspace...</span>
     <span class="spacer"></span>
     <a id="modelChip" class="chip" href="#/models">Model loading...</a>
@@ -24,15 +24,15 @@
   <div class="layout">
     <nav class="side" aria-label="Main">
       <span class="nav-label" aria-hidden="true">Work</span>
-      <a href="#/studio" data-nav="studio">Create</a>
-      <a href="#/project" data-nav="project">Project</a>
+      <a href="#/assistant" data-nav="assistant">Assistant</a>
       <a href="#/sessions" data-nav="sessions">Sessions</a>
       <a href="#/sources" data-nav="sources">Sources</a>
       <a href="#/files" data-nav="files">Files</a>
-      <a href="#/assistant" data-nav="assistant">Assistant</a>
+      <a href="#/project" data-nav="project">Project</a>
+      <a href="#/studio" data-nav="studio">Create</a>
+      <a href="#/usage" data-nav="usage">Usage</a>
       <span class="grow" aria-hidden="true"></span>
       <span class="nav-label" aria-hidden="true">Configure</span>
-      <a href="#/usage" data-nav="usage">Usage</a>
       <a href="#/jobs" data-nav="jobs">Scheduled jobs</a>
       <a href="#/capabilities" data-nav="capabilities">Capabilities</a>
       <a href="#/models" data-nav="models">Models</a>
@@ -85,8 +85,9 @@
             <div id="chatScroll" class="chat-scroll">
               <div id="welcome" class="welcome">
                 <p class="eyebrow">Your recorded work</p>
-                <h2>Start with what<br>you want to do.</h2>
-                <p>Ask about previous agent sessions. What did you set aside? What has changed since? You don't need to pick a source or decide what to make first.</p>
+                <h2>What would you like to explore?</h2>
+                <p>Ask about your past work with agents. Start with a question, follow a lead, or describe something you want to make.</p>
+                <a href="#/sessions" class="button-link">Browse sessions offline</a>
                 <p class="quiet">To point to particular evidence, choose “Use in chat”. By default the assistant writes workspace files and runs commands there without asking first. Your tool permissions apply.</p>
               </div>
               <p id="sessionLoading" class="quiet" role="status" hidden>Loading conversation...</p>

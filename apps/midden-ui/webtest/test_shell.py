@@ -1,8 +1,7 @@
 """Journey shell checks against the synthetic host, not live core or kernel work.
 
 Covers hash routes and the default view, navigation state, the model chip,
-footer versions, deep links and the composer's context tray. Context chips are
-appended to the sent message as a visible "Context selected in Midden:" block.
+footer versions, deep links and the composer's separate context tray.
 """
 
 import re
@@ -28,14 +27,63 @@ class ShellTests(BrowserCase):
             else:
                 expect(section).to_be_hidden()
 
-    def test_default_route_shows_the_outcome_first_studio(self):
+    def test_default_route_starts_in_chat_and_keeps_offline_inspection_available(self):
+        self.host.sessions.clear()
+        self.host.model.update(configured=False, defaultModel="", summary="")
         self.open("")
-        self.shows_only("studio")
-        expect(self.page.get_by_role("heading", name="Create from your recorded work", level=1)).to_be_visible()
-        expect(self.nav("Create")).to_have_attribute("aria-current", "page")
+        self.shows_only("assistant")
+        expect(self.nav("Assistant")).to_have_attribute("aria-current", "page")
+        self.page.get_by_label("Message", exact=True).fill("A question for later")
+        expect(self.page.locator("#send")).to_be_disabled()
+        expect(self.page.locator("#setupModel")).to_be_visible()
+        self.page.locator("#welcome").get_by_role("link", name="Browse sessions offline").click()
+        self.shows_only("sessions")
+        self.page.locator(".brand").click()
+        expect(self.page.locator("#message")).to_have_value("A question for later")
         self.page.evaluate("location.hash = '#/not-a-view'")
-        self.shows_only("studio")
+        self.shows_only("assistant")
         self.assert_no_api_calls()
+
+    def test_only_exact_confirmed_citations_are_actionable_in_followups(self):
+        record = "claude:example:12@0-198"
+        session = self.host.sessions["s1"]
+        session["messages"] = [
+            dict(role="user", content="Find the decision."),
+            dict(role="assistant", content="I found it.", turnId="first"),
+            dict(role="user", content="Where?"),
+            dict(role="assistant", content=f"Here: `{record}`. Unconfirmed: `{record}9`.", turnId="second"),
+        ]
+        session["outcomes"] = [
+            dict(turnId="first", messageIndex=0, status="completed",
+                 references=[dict(kind="record", view="v-" + "a"*64, record=record)]),
+            dict(turnId="second", messageIndex=2, status="completed"),
+        ]
+        self.host.routes["GET", "/api/sessions/s1/result"] = lambda *_: session["outcomes"][0]["references"][0]
+        self.host.routes["POST", "/api/core/views/v-" + "a"*64 + "/context"] = lambda *_: dict(
+            records=[], view_id="v-" + "a"*64)
+        self.open("#/assistant/s1")
+        reply = self.page.locator("#messages .assistant").last
+        expect(reply.get_by_role("button")).to_have_count(1)
+        expect(reply.locator("code")).to_have_text(record + "9")
+        with self.page.expect_request(lambda r: "/result?" in r.url) as sent:
+            reply.get_by_role("button").click()
+        self.assertIn("/api/sessions/s1/result?turn=first&index=0", sent.value.url)
+        expect(self.page.locator("#view-evidence")).to_contain_text("The exact referenced record is no longer available")
+
+    def test_different_source_versions_with_the_same_record_id_need_explicit_selection(self):
+        record = "claude:example:12@0-198"
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Compare."),
+                               dict(role="assistant", content=f"See `{record}`.", turnId="compare")]
+        session["outcomes"] = [dict(turnId="compare", status="completed", messageIndex=0,
+                                    references=[dict(kind="record", view="v-" + x*64, record=record, digest="sha256:" + x*64)
+                                                for x in ("a", "b")])]
+        self.open("#/assistant/s1")
+        reply = self.page.locator("#messages .assistant")
+        expect(reply.locator("code")).to_have_text(record)
+        expect(reply.get_by_role("button")).to_have_count(0)
+        self.page.locator(".record-results summary").click()
+        expect(self.page.locator(".record-results button")).to_have_count(2)
 
     def test_navigation_marks_only_the_current_view(self):
         self.open("")

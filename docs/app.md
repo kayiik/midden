@@ -63,6 +63,10 @@ App stops with an error: use another port, such as
 Sessions, Sources and Files work without a model. The assistant needs one;
 see [Models](#models).
 
+The App opens in **Assistant**. Start typing without choosing a collection
+or output. With no model, you can still draft a question, browse sessions
+offline, inspect sources or use the local tools in Create.
+
 ### Create
 
 Start by asking about your past agent sessions, or browse Sessions without
@@ -205,7 +209,10 @@ background task's report, appears in its conversation while Midden runs. It
 posts only into the conversation it was asked in, unless you set
 `tools.message.targets` in `kernel/config.json` to `any`.
 
-A confirmed source read can open its exact record from the turn. A file link
+A confirmed source read can open its exact record from the turn. Larger sets
+are folded under **Records read**. An exact record ID in inline code in a
+later answer can reopen a confirmed, unambiguous source in this conversation.
+A file link
 opens the version Midden observed and checks it again when opened. If it has
 changed, choose its current version separately in Files. A path in the
 assistant's prose or a tool's elapsed time alone does not create a result link.
