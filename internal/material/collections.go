@@ -57,10 +57,14 @@ func (s Service) Collect(opts CollectOptions) (CollectionResult, error) {
 			chosen = append(chosen, record)
 			records = append(records, record)
 		}
+		workspace := cached.Session.Dir
+		if opts.OmitWorkspace {
+			workspace = ""
+		}
 		manifest.Sources = append(manifest.Sources, CollectionSource{
 			Source: view.Source, Digest: view.Digest, Boundary: view.Boundary,
 			FirstTime: view.FirstTime, LastTime: view.LastTime,
-			Workspace: cached.Session.Dir, Repo: cached.Session.Repo,
+			Workspace: workspace, Repo: cached.Session.Repo,
 		})
 		manifest.Warnings = append(manifest.Warnings, view.Warnings...)
 		if opts.IncludeAssets && len(chosen) > 0 {
@@ -104,8 +108,15 @@ func canonicalRecords(records []Record, sources []CollectionSource) ([]Record, [
 			return nil, nil, fmt.Errorf("invalid collection source provenance")
 		}
 		key := sourceKey(source)
-		if previous, ok := sourceMap[key]; ok && !sameJSON(previous, source) {
-			return nil, nil, fmt.Errorf("conflicting collection source boundaries")
+		if previous, ok := sourceMap[key]; ok {
+			// An optional local path must not reappear when a portable
+			// collection is combined with another view of the same source.
+			if previous.Workspace == "" || source.Workspace == "" {
+				previous.Workspace, source.Workspace = "", ""
+			}
+			if !sameJSON(previous, source) {
+				return nil, nil, fmt.Errorf("conflicting collection source boundaries")
+			}
 		}
 		sourceMap[key] = source
 	}

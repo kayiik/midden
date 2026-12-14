@@ -63,7 +63,9 @@ reading its visible source window.
 Use `midden_search` with `view` and a literal `query` (3 to 300 bytes) to
 search one pinned session beyond its sample. It returns a new view, so
 later appends stay out of scope. Use `midden_read` on that view and its
-record IDs for surrounding context.
+record IDs for surrounding context. With `exact: true` and one retained
+record, the same tool checks the source and returns the original window
+instead of selecting a different amount of text.
 
 Read beyond opening samples to later corrections, outcomes and contrary
 evidence. Keep view/record IDs exactly as returned. Collection verification
@@ -71,6 +73,14 @@ checks integrity; quote checks match words; neither proves factual truth.
 When evidence spans sessions, give `midden_collect` the original `view` and
 up to 24 `additional_views` with the selected record IDs. This uses Core's
 repeatable `--view` option and produces one portable pack for the output.
+
+For a verified collection inside the host workspace, `midden_skill_bundle`
+(`name`), `midden_flow_bundle` (`intent` JSON file), `midden_corpus_export`
+(`privacy`, `seed`) and `midden_context_pack` (`privacy`, `budget`) also take
+`collection` and `out`. These are local writes, not installations, uploads
+or permission to train. Use workspace-relative paths without symlinks and
+a new destination outside the collection and session stores. Context tools
+return counts and a repeat key; the selected texts stay in the saved file.
 
 Dedicated collection tools expose existing Core operations without expanding
 the quote-check tool:

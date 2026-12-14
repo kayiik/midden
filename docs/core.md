@@ -158,6 +158,12 @@ out.
 
 ## Collections
 
+`collect --omit-workspace` (`omit_workspace: true` in `midden_collect`)
+omits the optional local workspace from each source in the new manifest.
+It does not remove paths inside records, warnings or assets. Merging views
+of the same source preserves an omitted workspace. The records, source
+digests and boundaries still have to agree.
+
 A collection is a portable folder of chosen records:
 
 | Path | What it holds |

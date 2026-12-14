@@ -81,6 +81,7 @@ type CollectOptions struct {
 	Records       []string
 	Out           string
 	IncludeAssets bool
+	OmitWorkspace bool
 }
 type CollectionSource struct {
 	Source    Source           `json:"source"`

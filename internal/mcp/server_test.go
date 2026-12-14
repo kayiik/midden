@@ -159,6 +159,19 @@ func TestMCPCollectionToolsUseFixedPagedArgv(t *testing.T) {
 	}
 }
 
+func TestBuilderToolsRequireLocalPathsAndBoundedOptions(t *testing.T) {
+	for name, raw := range map[string]string{
+		"midden_skill_bundle":  `{"collection":"evidence","name":"review","skills":"elsewhere","out":"preview"}`,
+		"midden_flow_bundle":   `{"collection":"evidence","intent":"../elsewhere.json","out":"review"}`,
+		"midden_context_pack":  `{"collection":"evidence","budget":0,"out":"context.json"}`,
+		"midden_corpus_export": `{"collection":"evidence","out":"../corpus"}`,
+	} {
+		if _, err := Arguments(name, json.RawMessage(raw)); err == nil {
+			t.Errorf("%s accepted invalid builder input", name)
+		}
+	}
+}
+
 func TestMCPUsesActiveCustomHarnessProfiles(t *testing.T) {
 	t.Cleanup(func() { _ = harness.ResetBuiltins() })
 	dir := t.TempDir()

@@ -52,7 +52,7 @@ func (a *App) coreContextPack(w http.ResponseWriter, r *http.Request, _ string) 
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"context", "pack", "--json"}}
+	c := coreArgs{list: []string{"context", "pack", "--json", "--summary"}}
 	c.relative("--collection", "collection", input.Collection)
 	c.number("--budget", "budget", input.Budget, 1, 1048576)
 	if input.Privacy != "public" && input.Privacy != "team" && input.Privacy != "private" {

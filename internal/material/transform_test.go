@@ -49,6 +49,36 @@ func TestCollectionSelectionMergeAndExportPreserveEvidence(t *testing.T) {
 	}
 }
 
+func TestMergeDoesNotRestoreOmittedWorkspaceOrIgnoreConflictingBoundaries(t *testing.T) {
+	service, source, _ := fixture(t)
+	view, err := service.Open(source, ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "collection")
+	if _, err = service.Collect(CollectOptions{Views: []string{view.ID}, Out: path}); err != nil {
+		t.Fatal(err)
+	}
+	rows, manifest, err := ReadCollectionWithManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := manifest.Sources[0]
+	local.Workspace = "recorded-workspace"
+	portable := local
+	portable.Workspace = ""
+	for _, versions := range [][]CollectionSource{{local, portable}, {portable, local}} {
+		_, sources, err := canonicalRecords(rows, versions)
+		if err != nil || len(sources) != 1 || sources[0].Workspace != "" {
+			t.Errorf("inconsistent private path: %+v, %v", sources, err)
+		}
+	}
+	portable.Boundary.Records++
+	if _, _, err = canonicalRecords(rows, []CollectionSource{local, portable}); err == nil {
+		t.Fatal("conflicting source boundaries were merged")
+	}
+}
+
 func TestCollectionVerificationFindsTampering(t *testing.T) {
 	service, source, _ := fixture(t)
 	view, err := service.Open(source, ReadOptions{})

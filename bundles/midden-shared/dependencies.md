@@ -21,8 +21,12 @@ TeX distribution, JavaScript package stack, or new AI runtime is required for
 the default HTML and EPUB outcomes. In the Midden App, `pandoc` is already on
 the agent's PATH.
 
-Run Pandoc from the content directory, with an absolute path to the selected
-defaults file and explicit input/output paths. The slide defaults resolve
+Run Pandoc as a single command with an absolute path to the selected
+defaults file and explicit input/output paths. From a parent directory,
+specify the content folder with `--resource-path` rather than changing
+directories in the same command. Check other tools separately: a denied
+compound command does not establish that the renderer is missing. Respect
+denied operations. The slide defaults resolve
 their CSS relative to themselves. Long-form input order is supplied explicitly
 by the agent, not a wildcard. The defaults do not select or overwrite a draft.
 

@@ -70,6 +70,10 @@ Each output carries a Sources section linking the shared collection and the
 exact supporting record notes. For media/binary artifacts, save a neighbouring
 `ARTIFACT.sources.md` with those pointers and the inspected scope. Sources
 appendices and receipts are separate from raw evidence.
+When a verified collection travels with the work, point to its relative path
+and the exact supporting records. Leave hashes and view metadata in the
+machine-written records and receipts. Re-typing those values in your notes
+can create a broken reference even when the receipt itself is valid.
 
 After final artifact edits and rendering, create a receipt with the shared
 pack, using a new sidecar path:

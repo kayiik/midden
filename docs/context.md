@@ -2,6 +2,9 @@
 
 `midden context pack --collection sources --budget 4000 --privacy private --out context-pack.json`
 
+Add `--summary` to return just the path, counts, budget, privacy tier and
+digests without printing the material in the new file.
+
 A context pack verifies the collection first, excludes private redacted records
 before selection where the private tier is selected, and then fills the
 estimated-token budget in deterministic source/record order. The JSON report

@@ -67,8 +67,11 @@ without quotation marks. For a direct quote, match a continuous passage
 exactly, including the original spelling, or explicitly label a paraphrase.
 
 If the request was discovery-only, answer in conversation without writing a
-file. If an artifact or another action is requested later, reuse the relevant
-evidence; do not make the person repeat the investigation or reselect a format.
+file. If the request includes an artifact or another action, continue with the
+appropriate shared skill using the same evidence. In particular, use
+`midden_replay` or `midden replay` for a recorded replay; never simulate
+the events by hand. Do not make the person repeat the investigation or
+reselect a format.
 
 “Is this saved version ready to send?” is a delivery check, even when the
 answer needs no new prose. Open the person's current file. Check its

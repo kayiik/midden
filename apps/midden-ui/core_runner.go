@@ -217,7 +217,7 @@ var (
 		"context": true, "skill": true, "flow": true, "corpus": true, "harnesses": true}
 	coreOperations = map[string]bool{"inspect": true, "read": true, "search": true, "select": true, "merge": true, "verify": true, "export": true}
 	coreSwitches   = map[string]bool{"--json": true, "--all": true, "--live": true, "--assets": true, "--include-tools": true, "--help": true,
-		"--h": true, "--group": true, "--sizes": true, "--handoff": true, "--exact": true}
+		"--h": true, "--group": true, "--sizes": true, "--handoff": true, "--exact": true, "--summary": true}
 	coreValueFlags = map[string]bool{"--tool": true, "--session": true, "--query": true, "--record": true, "--view": true, "--limit": true,
 		"--offset": true, "--chars": true, "--before": true, "--after": true, "--format": true, "--out": true, "--days": true,
 		"--workspace": true, "--repo": true, "--top": true, "--turns": true, "--clip": true, "--scan": true, "--quote": true,

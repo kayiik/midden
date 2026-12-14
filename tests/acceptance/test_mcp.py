@@ -108,8 +108,37 @@ class MCPProductTests(unittest.TestCase):
                     combined = root / "combined"
                     tool("midden_collect", dict(view=view["view_id"], additional_views=[correction["view_id"]],
                                                 records=chosen, out=str(combined)))
+                    portable = root / "portable"
+                    tool("midden_collect", dict(view=view["view_id"], records=[record["id"]],
+                                                omit_workspace=True, out=str(portable)))
+                    self.assertNotIn("workspace", json.loads((portable / "manifest.json").read_bytes())["sources"][0])
+                    self.assertEqual((portable / "records.jsonl").read_bytes(), (collection / "records.jsonl").read_bytes())
                     saved = tool("midden_collection_read", dict(collection=str(combined)))
                     self.assertCountEqual([row["id"] for row in saved["records"]], chosen)
+                    intent = dict(schema="midden.flow-intent/v1", name="review", intent="Review a correction",
+                                  privacy_tier="private", proof_gates=["Check the original"], rollback="Keep the old draft.")
+                    (root / "intent.json").write_text(json.dumps(intent), encoding="utf-8")
+                    (root / "go.mod").write_text("module github.com/kayiik/midden\n", encoding="utf-8")
+                    skill = root / "bundles" / "review"
+                    skill.mkdir(parents=True)
+                    (skill / "SKILL.md").write_text("---\nname: review\ndescription: Review evidence.\n---\n", encoding="utf-8")
+                    for name, inputs in (("midden_skill_bundle", dict(name="review")),
+                                         ("midden_flow_bundle", dict(intent="intent.json")),
+                                         ("midden_corpus_export", dict(privacy="private", seed=42)),
+                                         ("midden_context_pack", dict(budget=500))):
+                        build = dict(inputs, collection="combined", out=name)
+                        first = tool(name, build)
+                        second = tool(name, dict(build, out=name + "-repeat"))
+                        self.assertTrue(first["repeat_key"])
+                        self.assertEqual(first["repeat_key"], second["repeat_key"])
+                        for dest in (name, "combined/nested-output", "sources/claude/wrong-output"):
+                            denied = request("tools/call", dict(name=name, arguments=dict(build, out=dest)))
+                            self.assertTrue(denied["isError"], (name, dest))
+                        self.assertFalse((combined / "nested-output").exists())
+                        self.assertFalse((store / "wrong-output").exists())
+                    self.assertEqual(json.loads((root / "midden_corpus_export" / "consent.json").read_bytes())["status"], "pending")
+                    self.assertNotIn("records", first)
+                    self.assertTrue(json.loads((root / "midden_context_pack").read_bytes())["records"])
                     tool("midden_quote_check", dict(collection=str(collection), record=record["id"], quote="synthetic pipeline passed"))
                     negative = request("tools/call", dict(name="midden_quote_check", arguments=dict(collection=str(collection), record=record["id"], quote="invented words")))
                     self.assertTrue(negative["isError"])

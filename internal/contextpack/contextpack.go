@@ -175,7 +175,16 @@ func Create(collection, out, privacy string, budget int64) (Manifest, error) {
 		return manifest, err
 	}
 	raw = append(raw, '\n')
-	if err = os.WriteFile(out, raw, 0600); err != nil {
+	file, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return manifest, err
+	}
+	_, err = file.Write(raw)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(out)
 		return manifest, err
 	}
 	return manifest, nil

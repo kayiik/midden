@@ -6,8 +6,16 @@ import (
 	"io"
 	"strings"
 
+	"github.com/kayiik/midden/internal/adapter"
 	middenbundle "github.com/kayiik/midden/internal/bundle"
 )
+
+func checkBundleDestination(collection, out string) error {
+	if err := adapter.CheckDestination(out, adapter.EnvironmentRoots()); err != nil {
+		return err
+	}
+	return adapter.CheckDestination(out, adapter.Roots{Claude: collection, Strict: true})
+}
 
 func runBundle(args []string, out io.Writer) error {
 	if len(args) == 0 {
@@ -56,6 +64,9 @@ func runSkillBundle(args []string, out io.Writer) error {
 	if explicitSkills && strings.TrimSpace(*skills) == "" {
 		return fmt.Errorf("skill source root is required")
 	}
+	if err := checkBundleDestination(*collection, *destination); err != nil {
+		return err
+	}
 	result, err := middenbundle.CreateSkillBundle(*skills, *name, *collection, *destination)
 	if err != nil {
 		return err
@@ -73,6 +84,9 @@ func runFlowBundle(args []string, out io.Writer) error {
 	}
 	if fs.NArg() != 1 || *collection == "" || *destination == "" {
 		return fmt.Errorf("usage: midden flow bundle INTENT.json --collection COLLECTION --out DIR")
+	}
+	if err := checkBundleDestination(*collection, *destination); err != nil {
+		return err
 	}
 	result, err := middenbundle.CreateFlowBundle(fs.Arg(0), *collection, *destination)
 	if err != nil {
@@ -93,6 +107,9 @@ func runCorpusExport(args []string, out io.Writer) error {
 	}
 	if fs.NArg() != 0 || *collection == "" || *destination == "" {
 		return fmt.Errorf("usage: midden corpus export --collection COLLECTION --out DIR")
+	}
+	if err := checkBundleDestination(*collection, *destination); err != nil {
+		return err
 	}
 	result, err := middenbundle.CreateCorpus(*collection, *destination, *privacy, *seed)
 	if err != nil {

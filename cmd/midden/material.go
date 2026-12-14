@@ -93,9 +93,11 @@ func runMaterial(command string, args []string, out io.Writer) error {
 	after := fs.Int("after", 0, "records of context after each selection (0..5)")
 	offset := fs.Int("offset", 0, "record page offset")
 	includeTools := fs.Bool("include-tools", false, "include recorded tool output as evidence")
-	var exact bool
+	var exact, omitWorkspace bool
 	if command == "read" {
 		fs.BoolVar(&exact, "exact", false, "recheck and reopen one retained --view and --record window unchanged")
+	} else if command == "collect" {
+		fs.BoolVar(&omitWorkspace, "omit-workspace", false, "omit local workspace paths from the collection manifest")
 	}
 	includeAssets := fs.Bool("assets", false, "copy available assets belonging to explicitly selected collection records")
 	destination := fs.String("out", "", "new collection directory or full read-result JSON file")
@@ -177,7 +179,7 @@ func runMaterial(command string, args []string, out io.Writer) error {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("collect accepts --view, --record and --out")
 		}
-		result, err := service.Collect(material.CollectOptions{Views: views, Records: records, Out: *destination, IncludeAssets: *includeAssets})
+		result, err := service.Collect(material.CollectOptions{Views: views, Records: records, Out: *destination, IncludeAssets: *includeAssets, OmitWorkspace: omitWorkspace})
 		if err != nil {
 			return err
 		}
