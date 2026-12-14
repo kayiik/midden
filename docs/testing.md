@@ -5,7 +5,7 @@ own, and when the slow runs are needed. The commands are in
 [Development and releases](development.md#test).
 
 The [offline build acceptance plan](testing-plan.md) specifies the full
-roadmap's feature cases, Core/Bundle/App and four-host matrix, current
+roadmap's feature cases, Core/Bundle/App and distinct host setup checks, current
 coverage gaps, live rounds and required evidence. It is a specification of
 checks to build, not a statement that all of them already pass.
 
@@ -93,7 +93,7 @@ it, rather than rerunning unrelated passing suites after every feature.
 | `COMPA_VERSION` | Changed contracts and the affected conversation/model paths against the real pinned kernel with a scripted model. | Full App E2E and live conversation/model-setup coverage. |
 | `PANDOC_VERSION` | Affected rendering cases with the pinned Pandoc. | Full rendered-output checks and the affected live skill outcomes. |
 | Support for a harness version | Synthetic format fixtures and affected reader/index/cache regressions. | Full source/host matrix and native usage checks. |
-| A skill's text | That skill's source, citation, output/checking contracts and a selected host scenario when needed. | The skill's App/Bundle matrix and live content-quality review. |
+| A skill's text | That skill's source, citation, output/checking contracts and a selected host scenario when needed. | Representative CLI execution, affected App journeys and live content-quality review. |
 | The App's chat or model code | Relevant Go, real-kernel and selected Chromium regression cases. | Full conversation, recovery, browser and host E2E matrix. |
 | Shared CLI/MCP JSON or data contracts | Producers and affected consumers, error paths and schema regressions. | Full Core/MCP/App and Bundle journeys. |
 

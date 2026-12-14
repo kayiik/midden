@@ -99,6 +99,27 @@ independent quote/receipt/share-safe checks, decoder/render evidence and
 provider refusals. A refusal is error-path evidence, not successful creation.
 The reported host and model must match the selected case.
 
+Live coverage is by journey, not the product of every skill and host.
+The trace's `outcome` must match the case to earn coverage:
+
+- For `mode: "bundle"`, exercise `investigation`, `article`, `short-form`,
+  `report`, `teaching`, `lessons`, `presentation`, `long-form`, `media` and
+  `multi-output` on `host: "copilot"`. Record `access: "cli"`, actual
+  `midden` operations in `tool_calls` (command names such as `midden read`
+  or `midden collection verify`, without private arguments), and passing
+  `checks.mcp_disabled` and `checks.core_cli`. Verify a successful evidence
+  operation, not a version check, help text or a call through MCP.
+  The other hosts' configuration checks remain separate.
+- For `mode: "app"` use `host: "app"` and `access: "ui"`. A free, keyless
+  answer-only investigation and a saved, reopened revision of a creative
+  output must each record `provider_source: "free"` and
+  `checks.free_setup: "pass"`. The latter also needs `checks.revision: "pass"`.
+  Check the visible provider and interactions, not just the connection test.
+- For `questions`, `stop` and `late-reply`, an App case may specify
+  `delivery: "interaction"` without files. Record the passing outcome by
+  name in `checks` and `no_unrequested_files: "pass"`. The completed
+  exercise must demonstrate the requested control actually worked.
+
 For release qualification pass `--release DIRECTORY` to `live`. `full`
 passes the reviewed product directory to the live driver automatically.
 Without it a live profile can still run diagnostically but cannot qualify

@@ -169,3 +169,60 @@ class FinalDriverTests(unittest.TestCase):
                     patch("final_drivers.linux"), patch.object(driver, "run"):
                 e2e(driver, root, proof)
             self.assertEqual(driver.steps[-1]["status"], "blocked")
+
+    def test_live_coverage_uses_one_plain_cli_and_separate_free_app_journeys(self):
+        skills = ("investigation", "article", "short-form", "report", "teaching", "lessons",
+                  "presentation", "long-form", "media", "multi-output")
+        for fault, missing in ((None, None), ("mcp", "bundle:investigation"), ("missing", "bundle:teaching"),
+                               ("diagnostic", "bundle:investigation"), ("mixed", "bundle:investigation"),
+                               ("paid", "app:free-investigation"), ("unrevised", "app:free-revision"),
+                               ("no-stop", "app:stop")):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                driver = Driver(root)
+                cases = []
+                for host, outcomes in (("copilot", skills), ("app", ("investigation", "article", "questions", "stop", "late-reply"))):
+                    for outcome in outcomes:
+                        if (fault, outcome) in (("missing", "teaching"), ("no-stop", "stop")):
+                            continue
+                        delivery = ("answer" if outcome == "investigation" else
+                                    "interaction" if outcome in ("questions", "stop", "late-reply") else "files")
+                        cases.append(dict(argv=["fixture"], mode="bundle" if host == "copilot" else "app",
+                                          host=host, model="example", outcome=outcome, delivery=delivery,
+                                          expected_artifacts=["output.md"] if delivery == "files" else []))
+                profile = root / "profile.json"
+                profile.write_text(json.dumps(dict(schema="midden.live-profile/v1", cases=cases)))
+                pending = iter(cases)
+                def command(*args, **kwargs):
+                    case = next(pending)
+                    app = case["host"] == "app"
+                    checks = dict(citations="pass", share_safe="pass", file_validity="pass", render="not_applicable",
+                                  no_unrequested_files="pass", mcp_disabled="pass", core_cli="pass", free_setup="pass", revision="pass")
+                    checks[case["outcome"]] = "pass"
+                    if fault == "unrevised":
+                        checks.pop("revision")
+                    trace = dict(schema="midden.host-run/v1", generation_kind="real", status="completed",
+                                 model="example", host=case["host"], outcome=case["outcome"], skill_read=True,
+                                 access="ui" if app else "cli", provider_source="free" if app else "key",
+                                 tool_calls=["midden_read" if app else "midden read"], checks=checks,
+                                 answer="A proposal only.", record_ids=["fixture:123:2@0-80"])
+                    if not app and fault == "mcp" and case["outcome"] == "investigation":
+                        trace.update(access="mcp", tool_calls=["midden_read"])
+                    if not app and case["outcome"] == "investigation" and fault in ("diagnostic", "mixed"):
+                        trace["tool_calls"] = ["midden.exe version", "midden mcp"] if fault == "diagnostic" else ["midden read", "midden_read"]
+                    if app and fault == "paid" and case["outcome"] == "investigation":
+                        trace["provider_source"] = "key"
+                    if case["delivery"] == "files":
+                        (kwargs["cwd"] / "output.md").write_text("Fixture")
+                    (kwargs["cwd"] / "run-result.json").write_text(json.dumps(trace))
+                    return True
+                with patch.object(driver, "run", side_effect=command):
+                    live(driver, profile)
+                coverage = next(s for s in driver.steps if s["id"] == "live-outcome-coverage")
+                if missing:
+                    self.assertEqual(coverage["status"], "blocked")
+                    self.assertIn(missing, coverage["reason"])
+                else:
+                    self.assertEqual(coverage["status"], "pass")
+                    self.assertEqual({s["id"] for s in driver.steps if s["status"] == "blocked"},
+                                     {"live-product-identity", "human-quality-and-media-review"})
