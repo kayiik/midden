@@ -105,6 +105,7 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 	}
 
 	read, problems := 0, 0
+	readable := false
 	var out []core.Session
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -194,6 +195,7 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 				s.Live = l
 			}
 		}
+		readable = true
 		if sc.Match(s) {
 			out = append(out, s)
 		}
@@ -203,7 +205,10 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 		return nil, fmt.Errorf("%s: %w", p.Tool, err)
 	}
 	if problems > 0 {
-		return out, fmt.Errorf("%s: skipped %d unreadable or unidentifiable transcript(s); result is partial", p.Tool, problems)
+		if !readable {
+			return out, fmt.Errorf("%s: no readable sessions; skipped %d unreadable or unidentifiable transcript(s)", p.Tool, problems)
+		}
+		return out, fmt.Errorf("%s: skipped %d unreadable or unidentifiable transcript(s); %w", p.Tool, problems, ErrPartialRead)
 	}
 	return out, nil
 }

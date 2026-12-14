@@ -1,6 +1,7 @@
 package material
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -83,7 +84,8 @@ func List(roots adapter.Roots, scope core.Scope, offset, limit int) (Inventory, 
 		if err != nil {
 			out.Warnings = append(out.Warnings, err.Error())
 			out.Partial = true
-		} else {
+		}
+		if err == nil || errors.Is(err, adapter.ErrPartialRead) || len(rows) != 0 {
 			out.StoresRead = append(out.StoresRead, a.Tool())
 		}
 		for _, row := range rows {

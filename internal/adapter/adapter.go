@@ -6,6 +6,7 @@
 package adapter
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,10 @@ import (
 	"github.com/kayiik/midden/internal/harness"
 	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
+
+// ErrPartialRead marks a readable store with omissions. It is still an
+// incomplete scan for index reconciliation, even if no rows match a filter.
+var ErrPartialRead = errors.New("result is partial")
 
 // Roots names the source-store locations explicitly, so a caller can supply
 // them instead of having them resolved from the user profile.

@@ -27,6 +27,10 @@ placement message and exits 2. `midden version` prints the version.
 same on every system. A store that doesn't exist is skipped. Once you set
 any of the four variables, Midden reads only the stores you set.
 
+In `ls --json`, `stores_read` includes stores that could be read only in
+part. Check `partial` and `warnings` even when no sessions match a filter.
+If no store could be read, the command fails instead of returning an empty list.
+
 Codex CLI sessions that a helper agent ran for another, such as a review or
 a guardian's check, count as automated, as do sessions in a temporary
 folder.

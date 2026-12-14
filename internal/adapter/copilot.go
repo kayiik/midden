@@ -131,7 +131,7 @@ func (c *Copilot) Sessions(sc core.Scope) ([]core.Session, error) {
 		return out, fmt.Errorf("copilot completeness: %w", err)
 	}
 	if skipped > 0 {
-		return out, fmt.Errorf("copilot: skipped %d session(s) without a working directory; result is partial", skipped)
+		return out, fmt.Errorf("copilot: skipped %d session(s) without a working directory; %w", skipped, ErrPartialRead)
 	}
 	return out, nil
 }

@@ -150,7 +150,7 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 		return out, fmt.Errorf("opencode completeness: %w", err)
 	}
 	if skipped > 0 {
-		return out, fmt.Errorf("opencode: skipped %d top-level session(s) without a directory; result is partial", skipped)
+		return out, fmt.Errorf("opencode: skipped %d top-level session(s) without a directory; %w", skipped, ErrPartialRead)
 	}
 	return out, nil
 }
