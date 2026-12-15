@@ -910,21 +910,20 @@ class BattleDriver:
         # 3. Search inside pinned view -> verify hit -> Back to sample.
         self.page.get_by_label("Search this view", exact=True).fill("CSV_IMPORT_MODE")
         self.page.locator("#view-evidence").get_by_role("button", name="Search", exact=True).click()
-        self._wait_settled(400)
-        _assert_product(
-            "CSV_IMPORT_MODE" in self.page.locator("#view-evidence").inner_text(),
-            "Evidence view search did not return matching CSV_IMPORT_MODE record",
-        )
-        self.page.locator("#view-evidence").get_by_role("button", name="Back to sample", exact=True).click()
-        self.page.locator("#view-evidence .rec").first.wait_for(state="visible")
-        self._wait_settled(300)
+        back = self.page.locator("#view-evidence").get_by_role("button", name="Back to sample", exact=True)
+        back.wait_for(state="visible")
+        self.page.locator("#view-evidence .rec").filter(has_text="CSV_IMPORT_MODE").first.wait_for(state="visible")
+        back.click()
+        # The single search hit is still present while the sample is being reopened.
+        back.wait_for(state="hidden")
 
         # 4. Tick 3 records and Collect WITH assets into out folder.
         boxes = self.page.locator("#view-evidence .rec input[type='checkbox']")
-        for i in range(min(3, boxes.count())):
+        boxes.nth(2).wait_for(state="visible")
+        for i in range(3):
             boxes.nth(i).check()
         self.page.get_by_role("button", name="Collect into workspace…", exact=True).click()
-        dlg = self.page.locator("dialog.app-dialog")
+        dlg = self.page.get_by_role("dialog", name="Collect 3 records", exact=True)
         dlg.wait_for(state="visible")
         out_folder = step.get("out", "sources/importer-battle")
         dlg.get_by_label("New folder in the workspace", exact=True).fill(out_folder)
@@ -932,7 +931,10 @@ class BattleDriver:
             dlg.get_by_label("Copy available images and files").check()
         dlg.get_by_role("button", name="Collect", exact=True).click()
         self.page.wait_for_function("() => location.hash.startsWith('#/sources')")
-        self._wait_settled(500)
+        saved = self.page.locator(f'.card.collection[data-path="{out_folder}"]')
+        saved.filter(has_text="3 records").wait_for(state="visible")
+        if step.get("copy_assets", True):
+            _assert_product("no assets" not in saved.inner_text(), "The selected asset was not collected")
         self.state["collection"] = out_folder
         return {"collection": out_folder, "asset_tiles": asset_count, "context_rows": ctx_count}
 
@@ -953,7 +955,7 @@ class BattleDriver:
         card.get_by_role("button", name="Read", exact=True).click()
         card.locator(".collection-panel .rec").first.wait_for(state="visible")
         read_rows = card.locator(".collection-panel .rec").count()
-        _assert_product(read_rows >= 1, "Sources inline Read showed 0 records")
+        _assert_product(read_rows == 3, f"Expected the three selected sample records, got {read_rows}")
 
         # Inline Search
         card.get_by_role("button", name="Search", exact=True).click()
@@ -969,20 +971,18 @@ class BattleDriver:
         dlg.wait_for(state="visible")
         dlg.get_by_role("button", name="Export", exact=True).click()
         dlg.wait_for(state="detached")
-        self._wait_settled(300)
 
-        # Merge dialog (when >=2 collections exist)
-        merged_ok = False
-        merge_btn = card.get_by_role("button", name="Merge…", exact=True)
-        if merge_btn.count() > 0 and merge_btn.is_visible():
-            merge_btn.click()
-            mdlg = self.page.locator("dialog.app-dialog")
-            mdlg.wait_for(state="visible")
-            mdlg.locator('input[type="checkbox"]').first.check()
-            mdlg.get_by_role("button", name="Merge", exact=True).click()
-            mdlg.wait_for(state="detached")
-            self._wait_settled(500)
-            merged_ok = True
+        # The first checkbox can be the export of the primary collection itself.
+        secondary = step["merge_with"]
+        card.get_by_role("button", name="Merge…", exact=True).click()
+        mdlg = self.page.get_by_role("dialog", name="Merge into a new collection", exact=True)
+        mdlg.get_by_role("checkbox", name=f"{secondary} (2 records)", exact=True).check()
+        mdlg.get_by_role("button", name="Merge", exact=True).click()
+        mdlg.wait_for(state="detached")
+        merged = self.page.locator(f'.card.collection[data-path="{primary}-merged"]')
+        merged.filter(has_text="5 records").filter(has_text="2 source sessions").filter(
+            has_text="Integrity verified"
+        ).wait_for(state="visible")
 
         # Check More outcomes drawer persists across Verify redraw.
         more = card.locator("details.more-outcomes")
@@ -991,7 +991,7 @@ class BattleDriver:
         card.get_by_role("button", name="Verify", exact=True).click()
         self._wait_settled(400)
         _assert_product(card.locator("details.more-outcomes").evaluate("el => el.open"), "More outcomes collapsed after Verify")
-        return {"read_rows": read_rows, "exported": True, "merged": merged_ok}
+        return {"read_rows": read_rows, "exported": True, "merged": True, "merged_with": secondary}
 
     def verb_seed_workspace_artifacts(self, step: dict):
         files_dir = self.runtime.data_dir / "workspace" / "files"

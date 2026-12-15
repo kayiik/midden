@@ -35,6 +35,7 @@ steps:
   - id: sources_read_search_export_merge_and_drawer
     verb: exercise_sources_deep
     collection: "sources/importer-battle"
+    merge_with: "sources/copilot-battle"
 
   - id: capture_sources_after_merge
     verb: capture_screen
