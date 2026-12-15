@@ -1,9 +1,9 @@
 module github.com/kayiik/midden
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/gomarkdown/markdown v0.0.0-20260411013819-759bbc3e3207
+	github.com/gomarkdown/markdown v0.0.0-20260724235538-61af6e1e6971
 	golang.org/x/sys v0.46.0
 	modernc.org/sqlite v1.54.0
 )

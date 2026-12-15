@@ -223,7 +223,16 @@ func TestSkillResolutionExplicitExactAndAlias(t *testing.T) {
 }
 
 func TestSkillResolutionInstalledThenCheckoutAndExplicitOverride(t *testing.T) {
-	install := t.TempDir()
+	// Windows can spell TEMP differently from the canonical path returned by the resolver.
+	tempRoot := func() string {
+		t.Helper()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	install := tempRoot()
 	executable := filepath.Join(install, "midden")
 	if err := os.WriteFile(executable, []byte("fixture executable"), 0700); err != nil {
 		t.Fatal(err)
@@ -231,7 +240,7 @@ func TestSkillResolutionInstalledThenCheckoutAndExplicitOverride(t *testing.T) {
 	installed := filepath.Join(install, "skills")
 	writeSkillFolder(t, installed, "midden-alpha")
 
-	cwd := t.TempDir()
+	cwd := tempRoot()
 	checkout := filepath.Join(cwd, "bundles")
 	writeSkillFolder(t, checkout, "alpha")
 	writeSkillFolder(t, checkout, "beta")
@@ -269,7 +278,7 @@ func TestSkillResolutionInstalledThenCheckoutAndExplicitOverride(t *testing.T) {
 		t.Fatalf("checkout fallback did not resolve: %+v", location)
 	}
 
-	override := t.TempDir()
+	override := tempRoot()
 	writeSkillFolder(t, override, "only-in-override")
 	if _, err = resolveSkillLocation(override, "alpha", executable); err == nil {
 		t.Fatal("explicit --skills override fell back to installed or checkout roots")

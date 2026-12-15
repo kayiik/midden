@@ -134,6 +134,8 @@ class HTTPTransportTests(BrowserCase):
         expect(default).to_have_value("synthetic/other-model")
 
     def test_models_response_survives_connection_burst_with_sse_open(self):
+        # This test gates accept(), so the model request must use a new socket.
+        self.server.RequestHandlerClass.protocol_version = "HTTP/1.0"
         self.open()
         expect(self.page.locator("#message")).to_be_enabled()
         expect(self.page.locator("#fileList button")).to_have_count(2)

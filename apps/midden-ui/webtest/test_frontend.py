@@ -169,6 +169,11 @@ class MockHost:
         host = self
 
         class Handler(BaseHTTPRequestHandler):
+            # Reuse connections for modules and API calls instead of exhausting
+            # Windows loopback ports across repeated browser loads.
+            protocol_version = "HTTP/1.1"
+            disable_nagle_algorithm = True
+
             def log_message(self, *_):
                 pass
 
@@ -208,6 +213,7 @@ class MockHost:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     try:
                         self.wfile.write(b": connected\n\n")
@@ -310,6 +316,7 @@ class MockHost:
             do_PUT = do_POST
 
             def do_DELETE(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 path = unquote(urlsplit(self.path).path)
                 token = self.headers.get("X-Midden-CSRF")
                 self.wait_for_gate(path)
