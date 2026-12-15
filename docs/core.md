@@ -197,6 +197,19 @@ A collection is a portable folder of chosen records:
 A collection holds at most 10,000 records. Output paths must not exist yet;
 Midden never overwrites.
 
+HTML receipts check up to 64 distinct commit citations per record together
+against local Git objects. Label an all-digit short hash with `commit` or
+`SHA:` to distinguish it from timestamps and other decimal IDs.
+
+### Review embedded images
+
+`share-safe` reports an inline base64 image as `embedded_media`, not a
+credential. Review the image visually. To acknowledge just that image,
+add its `image_uri_sha256` from `--json` to the `reviewed_image_uri_sha256`
+array in the sharing policy. The digest covers the exact data URI. Changing
+it requires another review. This does not clear other findings, uninspected
+files or scan limits.
+
 ## JSON output
 
 `--json` prints exactly one JSON document on standard output:

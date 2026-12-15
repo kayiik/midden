@@ -28,6 +28,10 @@ func syntheticCollection(t *testing.T) string {
 	}
 	encoder := json.NewEncoder(file)
 	for i := 0; i < 4; i++ {
+		text := "Synthetic evidence turn " + string(rune('A'+i)) + "."
+		if i == 0 {
+			text += ` API_KEY="synthetic-data"`
+		}
 		record := map[string]any{
 			"type":      "assistant",
 			"cwd":       root,
@@ -35,7 +39,7 @@ func syntheticCollection(t *testing.T) string {
 			"timestamp": time.Date(2026, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339),
 			"message": map[string]string{
 				"role":    "assistant",
-				"content": "Synthetic evidence turn " + string(rune('A'+i)) + ".",
+				"content": text,
 			},
 		}
 		if err = encoder.Encode(record); err != nil {
@@ -135,6 +139,14 @@ func TestCorpusExportStableSplitsConsentAndRedaction(t *testing.T) {
 	}
 	if !manifest.StableIDs || manifest.ConsentStatus != "pending" {
 		t.Fatalf("corpus manifest lacks deterministic consent contract: %+v", manifest)
+	}
+	corpus, err := os.ReadFile(filepath.Join(first.Path, "corpus.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(corpus), "synthetic-data") || strings.Count(string(corpus), `"redacted":true`) != 1 ||
+		manifest.Redaction.Findings != 1 || manifest.Redaction.Rules["source_redacted"] != 1 {
+		t.Fatalf("corpus lost the original redaction: %+v", manifest.Redaction)
 	}
 	if sum := manifest.SplitCounts["train"] + manifest.SplitCounts["validation"] + manifest.SplitCounts["test"]; sum != manifest.RecordCount {
 		t.Fatalf("corpus split counts do not cover records: %+v", manifest.SplitCounts)

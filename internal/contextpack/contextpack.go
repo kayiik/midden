@@ -122,7 +122,7 @@ func Create(collection, out, privacy string, budget int64) (Manifest, error) {
 			Text:            redacted.Text,
 			EstimatedTokens: tokens,
 			Rationale:       "Selected in deterministic source/record order within the privacy policy and token budget.",
-			Redacted:        redacted.Redacted,
+			Redacted:        record.Redacted || redacted.Redacted,
 		})
 		total += tokens
 	}

@@ -62,7 +62,10 @@ midden corpus export --collection sources --out corpus --privacy private --seed 
 
 The export assigns stable SHA-256 record ids and deterministic train,
 validation and test splits. It writes `corpus.jsonl`, `manifest.json` and
-`consent.json`. Consent remains pending until an operator reviews rights,
+`consent.json`. The privacy tier labels the corpus, not a record-exclusion
+policy. All tiers retain filtered text and its `redacted` flag. Reports count
+each previously filtered record once as `source_redacted`, separately from
+new matches. Consent remains pending until an operator reviews rights,
 privacy, redaction and data use.
 
 ## Builder skills

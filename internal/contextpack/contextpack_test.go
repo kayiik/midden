@@ -62,6 +62,25 @@ func contextFixture(t *testing.T) string {
 	return collection
 }
 
+func TestContextPackPreservesSourceRedactionFlags(t *testing.T) {
+	collection := contextFixture(t)
+	for _, tier := range []string{"team", "public"} {
+		pack, err := Create(collection, filepath.Join(t.TempDir(), "pack.json"), tier, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flagged := 0
+		for _, rec := range pack.Records {
+			if rec.Redacted {
+				flagged++
+			}
+		}
+		if flagged != 2 || len(pack.Records) != 12 {
+			t.Errorf("%s: expected the two filtered records to keep their flags, got %d", tier, flagged)
+		}
+	}
+}
+
 func TestContextPackBudgetPrivacyAndEvalDelta(t *testing.T) {
 	collection := contextFixture(t)
 	manifest, err := Create(collection, filepath.Join(t.TempDir(), "pack.json"), "private", 80)

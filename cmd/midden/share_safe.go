@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kayiik/midden/internal/redact"
@@ -142,6 +143,10 @@ func runShareSafe(args []string, out io.Writer) error {
 				report.Partial = true
 			}
 			for _, f := range found {
+				// Apply image approvals after accounting for the scan limit.
+				if f.ImageURISHA256 != "" && slices.Contains(policy.ReviewedImageURISHA256, f.ImageURISHA256) {
+					continue
+				}
 				report.Findings = append(report.Findings, finding{label, f})
 			}
 			return nil
@@ -163,6 +168,15 @@ func runShareSafe(args []string, out io.Writer) error {
 	report.Findings = report.Findings[*offset:end]
 	report.Offset = *offset
 	if *asJSON {
+		for len(report.Findings) > 1 {
+			raw, _ := json.Marshal(report)
+			if len(raw) < 16<<10 {
+				break
+			}
+			end--
+			report.NextOffset = &end
+			report.Findings = report.Findings[:len(report.Findings)-1]
+		}
 		if err := emitMaterial(out, true, report); err != nil {
 			return err
 		}

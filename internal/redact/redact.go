@@ -11,6 +11,7 @@
 package redact
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -43,6 +44,15 @@ type Location struct {
 	Placeholder string `json:"placeholder"`
 }
 
+func (rule Rule) span(text string, match []int) (int, int, bool) {
+	group := rule.Group * 2
+	if group+1 >= len(match) || match[group] < 0 {
+		return 0, 0, false
+	}
+	start, end := match[group], match[group+1]
+	return start, end, start < end && !valuePlaceholder.MatchString(text[start:end])
+}
+
 func Locations(text string) []Location {
 	result := []Location{}
 	for _, rule := range rules {
@@ -50,12 +60,8 @@ func Locations(text string) []Location {
 			if len(result) >= 200 {
 				return result
 			}
-			group := rule.Group * 2
-			if group+1 >= len(match) || match[group] < 0 {
-				continue
-			}
-			start, end := match[group], match[group+1]
-			if placeholderPattern.MatchString(text[start:end]) {
+			start, end, ok := rule.span(text, match)
+			if !ok {
 				continue
 			}
 			overlaps := false
@@ -81,12 +87,22 @@ type Result struct {
 	Redacted bool      `json:"redacted"`
 }
 
+const operatorPlaceholder = `<[A-Z_]+ [-—] ask operator>`
+const placeholder = `<[A-Z_]+>|` + operatorPlaceholder
+const nestedPlaceholder = "<SECRET - ask operator>"
+
+var placeholderPattern = regexp.MustCompile(placeholder)
+
+// Markdown delimiters and punctuation can push <token> past the assignment
+// threshold. Exempt only a whole placeholder, not a prefix of a longer value.
+var valuePlaceholder = regexp.MustCompile(`^(?:` + placeholder + `|<[A-Za-z_]{1,5}>)[\x60*\]}]*[.!?]?$`)
+
 // rules are ordered most-specific first: a GitHub token should be recognised
 // as a GitHub token before a generic high-entropy match claims it.
 var rules = []Rule{
 	{
 		Name:        "image_data_uri",
-		Pattern:     regexp.MustCompile(`(?i)\bdata:image/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+\b`),
+		Pattern:     regexp.MustCompile(`(?i)\bdata:image/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+(?:[\r\n]+[A-Za-z0-9+/]+)*={0,2}`),
 		Placeholder: "<IMAGE_BINARY - ask operator>",
 	},
 	{
@@ -147,11 +163,11 @@ var rules = []Rule{
 		Group:       2,
 	},
 	{
-		// Assignments like API_KEY="...", token: '...', secret=...
+		// Match complete placeholders before the generic value, which stops at spaces.
 		Name:        "assigned_secret",
-		Pattern:     regexp.MustCompile(`(?i)\b((?:api[_-]?key|secret|password|passwd|token|credential|auth)[a-z_]*)\s*[:=]\s*["']?([^\s"',;)]{8,})["']?`),
+		Pattern:     regexp.MustCompile(`(?i:\b(?:api[_-]?key|secret|password|passwd|token|credential|auth)[a-z_]*)\s*[:=]\s*["']?(` + operatorPlaceholder + `|[^\s"',;)]{8,})["']?`),
 		Placeholder: "<SECRET — ask operator>",
-		Group:       2,
+		Group:       1,
 	},
 	{
 		Name:        "bearer_token",
@@ -167,72 +183,112 @@ var rules = []Rule{
 	},
 }
 
-// placeholderPattern recognises text that is already redacted, so repeated
-// passes do not nest placeholders.
-var placeholderPattern = regexp.MustCompile(`<[A-Z_]+(?: — ask operator)?>`)
-
 // Text redacts secrets from a string.
 func Text(s string) Result {
-	result := text(s)
 	trimmed := strings.TrimSpace(s)
-	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
-		return result
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') || !json.Valid([]byte(trimmed)) {
+		return text(s)
 	}
-	var value any
-	if json.Unmarshal([]byte(trimmed), &value) != nil {
-		return result
+	result := jsonText(trimmed)
+	if len(s) != len(trimmed) {
+		result.Text = strings.Replace(s, trimmed, result.Text, 1)
 	}
-	nested, findings, changed := redactNestedValue(value)
-	if !changed {
-		return result
-	}
-	raw, err := json.Marshal(nested)
-	if err != nil {
-		return result
-	}
-	result.Text = string(raw)
-	result.Redacted = true
-	for name, count := range findings {
-		result.Findings = append(result.Findings, Finding{Rule: name, Count: count})
-	}
-	sort.Slice(result.Findings, func(i, j int) bool {
-		return result.Findings[i].Rule < result.Findings[j].Rule
-	})
 	return result
 }
 
+func jsonText(s string) Result {
+	// Splice only changed tokens into the original JSON. Re-encoding a map
+	// would discard duplicate fields, change quoting and lose exact evidence.
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var out strings.Builder
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	counts := map[string]int{}
+	copied := 0
+	replace := func(start int, replacement string) {
+		out.WriteString(s[copied:start])
+		encoded.Reset()
+		_ = encoder.Encode(replacement)
+		out.Write(bytes.TrimSuffix(encoded.Bytes(), []byte("\n")))
+		copied = int(dec.InputOffset())
+	}
+	// The complete document is validated above. Filter decoded strings,
+	// including object keys, once even when the source contains escapes.
+	token := func() json.Token {
+		start := int(dec.InputOffset())
+		tok, _ := dec.Token()
+		if str, ok := tok.(string); ok {
+			if clean := text(str); clean.Redacted {
+				replace(start+strings.IndexByte(s[start:], '"'), clean.Text)
+				mergeFindings(counts, clean.Findings)
+			}
+		}
+		return tok
+	}
+	var visit func()
+	visit = func() {
+		open, container := token().(json.Delim)
+		if !container {
+			return
+		}
+		for dec.More() {
+			if open == '{' {
+				key := token().(string)
+				value := strings.TrimLeft(s[dec.InputOffset():], ": \r\n\t")
+				if nestedKey(key, value) {
+					var raw json.RawMessage
+					_ = dec.Decode(&raw)
+					var previous string
+					if raw[0] == '"' && json.Unmarshal(raw, &previous) == nil && previous == nestedPlaceholder {
+						continue
+					}
+					replace(int(dec.InputOffset())-len(raw), nestedPlaceholder)
+					counts["nested_secret"]++
+					continue
+				}
+			}
+			visit()
+		}
+		_, _ = dec.Token()
+	}
+	visit()
+	if copied == 0 {
+		return Result{Text: s}
+	}
+	out.WriteString(s[copied:])
+	return resultWithCounts(out.String(), counts)
+}
+
 func text(s string) Result {
-	res := Result{Text: s}
 	counts := map[string]int{}
 
 	for _, rule := range rules {
 		rule := rule
-		res.Text = rule.Pattern.ReplaceAllStringFunc(res.Text, func(match string) string {
-			if placeholderPattern.MatchString(match) {
-				return match
-			}
-
+		s = rule.Pattern.ReplaceAllStringFunc(s, func(match string) string {
 			if rule.Group == 0 {
 				counts[rule.Name]++
 				return rule.Placeholder
 			}
 
-			groups := rule.Pattern.FindStringSubmatch(match)
-			if len(groups) <= rule.Group || groups[rule.Group] == "" {
+			start, end, ok := rule.span(match, rule.Pattern.FindStringSubmatchIndex(match))
+			if !ok {
 				return match
 			}
-			// Replace only the captured secret, keeping surrounding context
-			// so the sentence still reads.
 			counts[rule.Name]++
-			return strings.Replace(match, groups[rule.Group], rule.Placeholder, 1)
+			return match[:start] + rule.Placeholder + match[end:]
 		})
 	}
+	return resultWithCounts(s, counts)
+}
 
+func resultWithCounts(s string, counts map[string]int) Result {
+	res := Result{Text: s, Redacted: len(counts) != 0}
 	for name, n := range counts {
 		res.Findings = append(res.Findings, Finding{Rule: name, Count: n})
 	}
 	sort.Slice(res.Findings, func(i, j int) bool { return res.Findings[i].Rule < res.Findings[j].Rule })
-	res.Redacted = len(res.Findings) > 0
 	return res
 }
 
@@ -277,11 +333,24 @@ var (
 		`auth(?:key|code|token|header)|(?:basic|proxy)auth|tokenvalue|tokens?$`)
 )
 
-func nestedKey(key string, value any) bool {
-	key = camelBoundary.ReplaceAllString(key, `${1}_${2}`)
-	words := strings.FieldsFunc(strings.ToLower(key), func(r rune) bool {
-		return !unicode.IsLetter(r)
-	})
+// value starts at the field's first JSON byte in a validated document.
+func nestedKey(key, value string) bool {
+	key = placeholderPattern.ReplaceAllString(key, "")
+	key = strings.ToLower(camelBoundary.ReplaceAllString(key, `${1}_${2}`))
+	number := value[0] == '-' || value[0] >= '0' && value[0] <= '9'
+	switch key {
+	case "max_token":
+		return !number
+	case "auth_required":
+		return value[0] != 't' && value[0] != 'f'
+	case "secret_name":
+		return value[0] != '"'
+	case "tokens":
+		if value[0] == '{' && tokenCounts(value) {
+			return false
+		}
+	}
+	words := strings.FieldsFunc(key, func(r rune) bool { return !unicode.IsLetter(r) })
 	for i, word := range words {
 		next := ""
 		if i+1 < len(words) {
@@ -294,7 +363,7 @@ func nestedKey(key string, value any) bool {
 			}
 		case "tokens":
 			// Usage counters are numbers; a list of tokens is still sensitive.
-			if _, count := value.(float64); !count && value != nil && next != "details" {
+			if !number && value[0] != 'n' && next != "details" {
 				return true
 			}
 		case "token":
@@ -316,53 +385,23 @@ func nestedKey(key string, value any) bool {
 	return false
 }
 
-func redactNestedValue(value any) (any, map[string]int, bool) {
-	findings := map[string]int{}
-	changed := false
-	switch value := value.(type) {
-	case map[string]any:
-		for key, child := range value {
-			if nestedKey(key, child) {
-				value[key] = "<SECRET - ask operator>"
-				findings["nested_secret"]++
-				changed = true
-				continue
-			}
-			redacted, childFindings, childChanged := redactNestedValue(child)
-			value[key] = redacted
-			if childChanged {
-				changed = true
-				for name, count := range childFindings {
-					findings[name] += count
-				}
-				if redactedText := text(fmt.Sprint(redacted)); redactedText.Redacted {
-					for _, finding := range redactedText.Findings {
-						findings[finding.Rule] += finding.Count
-					}
-				}
-			}
+func tokenCounts(value string) bool {
+	dec := json.NewDecoder(strings.NewReader(value))
+	dec.UseNumber()
+	_, _ = dec.Token()
+	for dec.More() {
+		name, _ := dec.Token()
+		switch name {
+		case "input", "output", "total", "cached", "reasoning", "input_tokens", "output_tokens", "total_tokens":
+		default:
+			return false
 		}
-	case []any:
-		for i, child := range value {
-			redacted, childFindings, childChanged := redactNestedValue(child)
-			value[i] = redacted
-			if childChanged {
-				changed = true
-				for name, count := range childFindings {
-					findings[name] += count
-				}
-			}
-		}
-	case string:
-		redacted := text(value)
-		if redacted.Redacted {
-			for _, finding := range redacted.Findings {
-				findings[finding.Rule] += finding.Count
-			}
-			return redacted.Text, findings, true
+		n, _ := dec.Token()
+		if _, ok := n.(json.Number); !ok {
+			return false
 		}
 	}
-	return value, findings, changed
+	return true
 }
 
 // RedactImageBytes replaces a complete binary image when a known magic header

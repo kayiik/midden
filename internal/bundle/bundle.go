@@ -256,15 +256,24 @@ func evidence(collection string) ([]material.Record, material.CollectionManifest
 func redactionReport(records []material.Record) RedactionReport {
 	report := RedactionReport{Records: len(records), Rules: map[string]int{}}
 	for _, record := range records {
-		result := redact.Text(record.Text)
-		if result.Redacted {
-			report.Findings += len(result.Findings)
-		}
-		for _, finding := range result.Findings {
-			report.Rules[finding.Rule] += finding.Count
-		}
+		report.filter(record)
 	}
 	return report
+}
+
+func (report *RedactionReport) filter(record material.Record) redact.Result {
+	result := redact.Text(record.Text)
+	if record.Redacted {
+		// A collection retains the flag, not the original matches or their values.
+		result.Redacted = true
+		report.Findings++
+		report.Rules["source_redacted"]++
+	}
+	for _, finding := range result.Findings {
+		report.Findings += finding.Count
+		report.Rules[finding.Rule] += finding.Count
+	}
+	return result
 }
 
 func digestBytes(raw []byte) string {

@@ -5,8 +5,10 @@
 Add `--summary` to return just the path, counts, budget, privacy tier and
 digests without printing the material in the new file.
 
-A context pack verifies the collection first, excludes private redacted records
-before selection where the private tier is selected, and then fills the
+A context pack verifies the collection and checks each record for redaction.
+The default `private` tier excludes records flagged at collection time or
+during packing. `team` and `public` can include the filtered text and retain
+its `redacted` flag. Neither is clearance to share. The pack fills the
 estimated-token budget in deterministic source/record order. The JSON report
 contains exact record references, source digests, estimated tokens,
 rationales, excluded counts and a repeat key.

@@ -124,6 +124,11 @@ The person can configure `midden-share-safe.json` in this work area or
 Never add an allow entry merely to make a failing check pass; credentials
 cannot be allowed through these lists.
 
+An `embedded_media` finding calls for visual review, not credential removal.
+Only after inspecting the image may the person acknowledge that exact data
+URI by adding its `image_uri_sha256` to `reviewed_image_uri_sha256` in the
+policy. Do not approve images on the person's behalf.
+
 Uninspected binary media, inaccessible files or scan limits remain explicit
 review gaps. Report them; a pattern check is not an all-purpose clearance.
 Reopen delivered files and report the final check result and remaining gaps.
