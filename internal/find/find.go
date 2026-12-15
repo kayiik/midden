@@ -106,7 +106,7 @@ type Result struct {
 	// reached. Non-zero means this is a partial answer.
 	Skipped int `json:"skipped"`
 
-	// Truncated reports that at least one transcript was read only in part.
+	// Truncated reports that a source inventory or transcript was read only in part.
 	Truncated  bool `json:"truncated"`
 	Matched    int  `json:"matched"`
 	Omitted    int  `json:"omitted"`

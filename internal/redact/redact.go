@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Rule is one secret pattern and what to put in its place.
@@ -268,11 +269,48 @@ func mergeFindings(counts map[string]int, findings []Finding) map[string]int {
 	return counts
 }
 
-func nestedKey(key string) bool {
-	key = strings.ToLower(strings.ReplaceAll(key, "-", "_"))
-	for _, needle := range []string{"password", "passwd", "secret", "token", "credential", "api_key", "apikey", "private_key", "authorization", "auth"} {
-		if strings.Contains(key, needle) {
-			return true
+var (
+	camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	// Strong markers also occur inside unseparated names such as SECRETACCESSKEY.
+	// Bare "auth" and "token" need boundaries to spare authors and tokenizers.
+	credentialPart = regexp.MustCompile(`password|passwd|secret|credential|apikey|privatekey|authorization|` +
+		`auth(?:key|code|token|header)|(?:basic|proxy)auth|tokenvalue|tokens?$`)
+)
+
+func nestedKey(key string, value any) bool {
+	key = camelBoundary.ReplaceAllString(key, `${1}_${2}`)
+	words := strings.FieldsFunc(strings.ToLower(key), func(r rune) bool {
+		return !unicode.IsLetter(r)
+	})
+	for i, word := range words {
+		next := ""
+		if i+1 < len(words) {
+			next = words[i+1]
+		}
+		switch word {
+		case "auth", "oauth":
+			if next != "method" && next != "provider" && next != "type" {
+				return true
+			}
+		case "tokens":
+			// Usage counters are numbers; a list of tokens is still sensitive.
+			if _, count := value.(float64); !count && value != nil && next != "details" {
+				return true
+			}
+		case "token":
+			if next != "count" && next != "usage" && next != "limit" {
+				return true
+			}
+		case "api", "private":
+			if next == "key" || next == "keys" {
+				return true
+			}
+		case "secretary", "secretaries", "secretariat":
+			continue
+		default:
+			if credentialPart.MatchString(word) {
+				return true
+			}
 		}
 	}
 	return false
@@ -284,7 +322,7 @@ func redactNestedValue(value any) (any, map[string]int, bool) {
 	switch value := value.(type) {
 	case map[string]any:
 		for key, child := range value {
-			if nestedKey(key) {
+			if nestedKey(key, child) {
 				value[key] = "<SECRET - ask operator>"
 				findings["nested_secret"]++
 				changed = true

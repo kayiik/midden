@@ -4,8 +4,68 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kayiik/midden/internal/assay"
 	"github.com/kayiik/midden/internal/core"
 )
+
+func TestScanAdoptsLegacySessionsBySourcePath(t *testing.T) {
+	for _, mode := range []string{"full", "partial"} {
+		t.Run(mode, func(t *testing.T) {
+			db, err := OpenAt(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			now := time.Now().Truncate(time.Second)
+			sources := []core.Session{
+				{Tool: core.ToolClaude, ID: "file", Dir: "project", TranscriptPath: "file.jsonl"},
+				{Tool: core.ToolOpencode, ID: "database", Dir: "project"},
+				{Tool: core.ToolClaude, ID: "moved", Dir: "project", TranscriptPath: "old.jsonl"},
+			}
+			for _, s := range sources {
+				// Migrating a pre-SessionKey index leaves an empty key on every existing row.
+				if _, err := db.SQL().Exec(`INSERT INTO sessions(tool,id,dir,transcript,seen_at) VALUES(?,?,?,?,?)`,
+					s.Tool, s.ID, s.Dir, s.TranscriptPath, now.Unix()); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.PutManifest(&assay.Manifest{Tool: string(s.Tool), SessionID: s.ID}, 10, now); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.ReplaceSessionRecords(s, []FTSRecord{{Body: "legacy " + s.ID}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sources[2].TranscriptPath = "new.jsonl"
+			var tools []core.Tool
+			if mode == "full" {
+				tools = []core.Tool{core.ToolClaude, core.ToolOpencode}
+			}
+			ids, err := db.PutScanSessions(core.ResolveSessionKeys(sources), tools, 1, now)
+			if err != nil || len(ids) != len(sources) {
+				t.Fatalf("scan IDs %v: %v", ids, err)
+			}
+			for i, s := range sources {
+				wantID := s.ID
+				wantHits := 1
+				if s.ID == "moved" && mode == "partial" {
+					wantID = s.SessionKey().QualifiedID()
+				} else if s.ID == "moved" {
+					wantHits = 0
+				}
+				if ids[i] != wantID {
+					t.Errorf("source %s: stored ID %s, want %s", s.ID, ids[i], wantID)
+				}
+				if db.ManifestFresh(string(s.Tool), s.ID, 10, now) != (wantHits == 1) {
+					t.Errorf("source %s: unexpected manifest freshness", s.ID)
+				}
+				hits, err := db.SearchFTS("legacy "+s.ID, core.Scope{}, 2)
+				if err != nil || len(hits) != wantHits || (len(hits) == 1 && hits[0].SessionID != s.ID) {
+					t.Errorf("source %s: expected %d legacy hits, got %v, %v", s.ID, wantHits, hits, err)
+				}
+			}
+		})
+	}
+}
 
 func TestSessionKeyPreventsSameIDDifferentPathCollision(t *testing.T) {
 	db, err := OpenAt(t.TempDir())

@@ -165,6 +165,28 @@ func TestNestedJSONKeysAndJSONLLinesAreRedacted(t *testing.T) {
 	}
 }
 
+func TestNestedMetadataIsNotACredential(t *testing.T) {
+	raw := `{ "usage": {"input_tokens":5,"output_tokens":3,"max_tokens":100,"token_count":8,"input_tokens_details":{"cached_tokens":2}}, "author":"Jane", "authority":"local", "oauth_provider":"test", "auth_method":"device", "tokenizer":"example", "secretary":"Sam" }`
+	if got := Text(raw); got.Redacted || len(got.Findings) != 0 || got.Text != raw {
+		t.Errorf("ordinary metadata was changed: %+v", got)
+	}
+	for _, key := range []string{
+		"auth", "authorization", "accessToken", "refresh_token", "client-secret", "X-API-Key", "privateKey",
+		"dbPassword", "password2", "credentials", "tokens", "passwords", "private_keys", "API_KEYS", "apiKeys",
+		"TS_AUTHKEY", "TAILSCALE_AUTHKEY", "authkey", "authcode", "SECRETKEY", "secretaccesskey", "JWT_SECRETKEY", "passwordhash",
+		"BASICAUTH", "PROXYAUTH", "AUTHHEADER", "TOKENVALUE",
+	} {
+		raw := `[{"` + key + `":"sensitive","author":"Jane"}]`
+		got := Text(raw)
+		if !got.Redacted || strings.Contains(got.Text, "sensitive") || !strings.Contains(got.Text, "Jane") {
+			t.Errorf("%s: expected only the credential to be filtered: %+v", key, got)
+		}
+	}
+	if got := Text(`{"author":"ghp_` + strings.Repeat("Z", 36) + `"}`); !got.Redacted || strings.Contains(got.Text, "ghp_") {
+		t.Error("ordinary keys must still have their values filtered")
+	}
+}
+
 func TestImageDataURIAndImageMagicAreRedacted(t *testing.T) {
 	got := Text("preview=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE")
 	if !got.Redacted || strings.Contains(got.Text, "iVBOR") {

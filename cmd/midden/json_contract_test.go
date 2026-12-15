@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/index"
 )
 
 // Contract tests run the real command line in a child process, so they see
@@ -56,6 +59,15 @@ func runCLI(t *testing.T, args ...string) cliResult {
 		t.Fatalf("midden %s: %v", strings.Join(args, " "), err)
 	}
 	return result
+}
+
+func runCLIJSON(t *testing.T, args ...string) any {
+	t.Helper()
+	result := runCLI(t, append(args, "--json")...)
+	if result.code != 0 {
+		t.Fatalf("midden %v: %s", args, result.stderr)
+	}
+	return decodeOne(t, result.stdout)
 }
 
 func TestLeadingFlagsGetActionableCommandPlacement(t *testing.T) {
@@ -192,7 +204,10 @@ func writeTranscript(t *testing.T, dir, id string, records ...map[string]any) {
 	t.Helper()
 	var data []byte
 	for _, record := range records {
-		record["sessionId"], record["cwd"] = id, fixtureCwd
+		record["sessionId"] = id
+		if record["cwd"] == nil {
+			record["cwd"] = fixtureCwd
+		}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)
@@ -370,6 +385,116 @@ func wantFiltered(t *testing.T, doc any, path string) {
 }
 
 var reconciledLists = []string{"reconciled.ghost_sessions", "reconciled.stale_manifests", "reconciled.orphan_manifests"}
+
+func TestScanAssayTracksMovedTranscriptAcrossNarrowAndFullScans(t *testing.T) {
+	fixture := newContractFixture(t, false)
+	t.Setenv("MIDDEN_SOURCES_ONLY", "1")
+	stamp := time.Unix(1780000000, 0)
+	write := func(label string) string {
+		dir := filepath.Join(fixture.home, "claude", "projects", label)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		row := message("user", 1, map[string]any{"content": "horizon decision at " + label})
+		row["cwd"] = fixtureCwd + "-" + label
+		writeTranscript(t, dir, "history-a", row)
+		path := filepath.Join(dir, "history-a.jsonl")
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	checkIndex := func(labels ...string) {
+		t.Helper()
+		db, err := index.OpenReadOnly(index.Dir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		all, err := db.Sessions(core.Scope{IncludeNoise: true})
+		if err != nil || len(all) != len(labels) {
+			t.Errorf("cached sources: %+v, %v", all, err)
+			return
+		}
+		for _, label := range labels {
+			scope := core.Scope{IncludeNoise: true, Workspace: filepath.Clean(fixtureCwd + "-" + label)}
+			rows, err := db.Sessions(scope)
+			if err != nil || len(rows) != 1 || filepath.Base(filepath.Dir(rows[0].TranscriptPath)) != label {
+				t.Errorf("cached workspace %s: %+v, %v", label, rows, err)
+				continue
+			}
+			if len(labels) == 1 && rows[0].ID != "history-a" {
+				t.Errorf("lone source lost its native ID: %s", rows[0].ID)
+			}
+			hits, err := db.SearchFTS("horizon", scope, 10)
+			if err != nil || len(hits) != 1 || hits[0].SessionID != rows[0].ID || hits[0].Body != "horizon decision at "+label {
+				t.Errorf("wrong evidence for %s: %+v, %v", label, hits, err)
+			}
+		}
+	}
+
+	old := write("old")
+	runCLIJSON(t, "scan", "--assay")
+	// The move changes neither size nor mtime. A narrow scan cannot yet
+	// retire the old path or attach the new text to the old metadata.
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	write("new")
+	runCLIJSON(t, "scan", "--assay", "--workspace", filepath.Clean(fixtureCwd+"-new"))
+	checkIndex("old", "new")
+	runCLIJSON(t, "scan", "--assay")
+	checkIndex("new")
+	again := runCLIJSON(t, "scan", "--assay")
+	if len(items(t, again, "reconciled.ghost_sessions")) != 0 || number(t, again, "skipped_unchanged") != 1 {
+		t.Fatalf("repeated scan did not settle: %v", again)
+	}
+	checkIndex("new")
+}
+
+func TestSimultaneousTranscriptCopiesHaveDistinctReadableIDs(t *testing.T) {
+	fixture := newContractFixture(t, false)
+	t.Setenv("MIDDEN_SOURCES_ONLY", "1")
+	for _, label := range []string{"left", "right"} {
+		dir := filepath.Join(fixture.home, "claude", "projects", label)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		row := message("user", 1, map[string]any{"content": "horizon decision at " + label})
+		row["cwd"] = fixtureCwd + "-" + label
+		writeTranscript(t, dir, "copy", row)
+	}
+	runCLIJSON(t, "scan", "--assay")
+	list := runCLIJSON(t, "ls", "--all")
+	ids := map[string]string{}
+	for _, row := range items(t, list, "sessions") {
+		ids[text(t, row, "id")] = text(t, row, "title")
+	}
+	if len(ids) != 2 {
+		t.Fatalf("list merged the identities: %v", list)
+	}
+	listing := runCLI(t, "ls", "--all")
+	search := runCLI(t, "find", "horizon", "--all")
+	for id := range ids {
+		if !strings.Contains(listing.stdout, id) || !strings.Contains(search.stdout, id) {
+			t.Errorf("text output omitted the usable ID %s: ls=%+v find=%+v", id, listing, search)
+		}
+		if strings.Contains(listing.stdout, "--resume "+id) {
+			t.Errorf("native resume command used a Midden ID: %s", listing.stdout)
+		}
+	}
+	for _, label := range []string{"left", "right"} {
+		page := runCLIJSON(t, "find", "horizon", "--all", "--workspace", filepath.Clean(fixtureCwd+"-"+label))
+		id := text(t, page, "hits.0.session.id")
+		view := runCLIJSON(t, "read", "--tool", "claude", "--session", id)
+		if want := "horizon decision at " + label; ids[id] != want || text(t, view, "records.0.text") != want {
+			t.Fatalf("wrong source for %s: %v", id, view)
+		}
+	}
+	if result := runCLI(t, "read", "--tool", "claude", "--session", "copy", "--json"); result.code == 0 || !strings.Contains(result.stderr, "ambiguous") {
+		t.Fatalf("unqualified ID must remain ambiguous: %+v", result)
+	}
+}
 
 func TestJSONContractOnSyntheticStore(t *testing.T) {
 	fixture := newContractFixture(t, true)

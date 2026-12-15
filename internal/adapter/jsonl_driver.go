@@ -56,7 +56,7 @@ func (j *JSONLAdapter) ResumeCmd(s core.Session, instruction string) string {
 	if instruction != "" {
 		quoted = shellQuote(instruction)
 	}
-	return j.Profile.FormatResume(s.ID, quoted)
+	return j.Profile.FormatResume(s.SessionKey().ID, quoted)
 }
 
 func (j *JSONLAdapter) ReadAssets(s core.Session, boundary assay.SourceView, digest string, records []int64) (AssetRead, error) {
@@ -106,7 +106,8 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 
 	read, problems := 0, 0
 	readable := false
-	var out []core.Session
+	var candidates []core.Session
+	pathsPerID := map[string]int{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			problems++
@@ -124,7 +125,7 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 		}
 
 		id, ok := j.sessionIDFromFilename(d.Name(), fileExt, excludeIDs)
-		if !ok || !sc.WantsID(id) {
+		if !ok || (!sc.WantsID(id) && !sc.WantsID(core.NewSessionKey(j.Tool(), id, path).QualifiedID())) {
 			return nil
 		}
 
@@ -136,6 +137,9 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 		if fi.Size() == 0 {
 			return nil
 		}
+		// Count before time, noise and workspace filters: narrowing a list
+		// must not turn an exact source handle back into an ambiguous ID.
+		pathsPerID[id]++
 		updated := fi.ModTime()
 		if !cutoff.IsZero() && updated.Before(cutoff) {
 			return nil
@@ -196,11 +200,20 @@ func (j *JSONLAdapter) Sessions(sc core.Scope) ([]core.Session, error) {
 			}
 		}
 		readable = true
+		candidates = append(candidates, s)
+		return nil
+	})
+	out := candidates[:0]
+	for _, s := range candidates {
+		if pathsPerID[s.ID] > 1 || !sc.WantsID(s.ID) || strings.HasPrefix(sc.IDPrefix, s.ID+"~") {
+			key := s.SessionKey()
+			s.Key = key.Fingerprint()
+			s.ID = key.QualifiedID()
+		}
 		if sc.Match(s) {
 			out = append(out, s)
 		}
-		return nil
-	})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p.Tool, err)
 	}
@@ -239,7 +252,7 @@ func (j *JSONLAdapter) sessionIDFromFilename(name, ext string, excludeIDs map[st
 
 func (j *JSONLAdapter) transcriptFor(sessionID string) (string, error) {
 	p := j.Profile
-	if re := p.SessionIDRegex(); re != nil && p.Discovery.TranscriptGlob != "" {
+	if re := p.SessionIDRegex(); re != nil && p.Discovery.TranscriptGlob != "" && !strings.Contains(sessionID, "~") {
 		if !re.MatchString(sessionID) {
 			return "", fmt.Errorf("%s session %s not found", p.Tool, sessionID)
 		}

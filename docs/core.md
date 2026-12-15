@@ -31,6 +31,10 @@ In `ls --json`, `stores_read` includes stores that could be read only in
 part. Check `partial` and `warnings` even when no sessions match a filter.
 If no store could be read, the command fails instead of returning an empty list.
 
+When two JSONL transcripts share a session ID, `ls` and `find` append a
+path-specific suffix such as `~a1b2c3d4` to each ID. Pass the complete ID
+to `read --session`; the unsuffixed ID is ambiguous.
+
 Codex CLI sessions that a helper agent ran for another, such as a review or
 a guardian's check, count as automated, as do sessions in a temporary
 folder.
@@ -69,7 +73,7 @@ other JSON session results keeps its own `version_warning` verbatim.
 | Command | What it does |
 |---|---|
 | `ls`, `list` | List sessions, newest first, 20 per page. Filter with `--tool`, `--days N`, `--workspace TEXT` and `--repo TEXT`; `--all` includes automated sessions; `--offset N` pages; `--group` groups by tool. |
-| `find TEXT` | Search all four stores, including OpenCode's text parts, ignoring case. Scans up to 300 sessions (`--scan`) before ranking by occurrence count, recency and stable source identity; pages with `--offset`/`--limit`, reports omissions and returns the matching record selector. JSON pages shrink to the inline bound. `--workspace`, `--repo` and `--all` control scope. |
+| `find TEXT` | Search live transcripts, including OpenCode's text parts, ignoring case, even after `scan --assay`. Scans up to 300 sessions (`--scan`) before ranking by occurrence count, recency and stable source identity; pages with `--offset`/`--limit`, reports omissions and returns the excerpt and selector for the first matching record. JSON pages shrink to the inline bound. `--workspace`, `--repo` and `--all` control scope. |
 | `show ID` | One session: workspace, repository, times, turns, size, resume risk and the command that resumes it. ID may be a unique prefix, or use `--session ID`. |
 | `brief ID` | A short brief of a session: its goal, its last 10 turns (`--turns`) and its last answer. `--handoff` formats it as a prompt for a fresh session and saves it in `~/.midden/artifacts`. |
 | `doctor` | Sessions and bytes per tool, live sessions, sessions whose workspace is gone, and sessions at resume risk. |

@@ -149,6 +149,14 @@ func (s Session) SessionKey() SessionKey {
 	if sourcePath == "" {
 		sourcePath = s.Dir
 	}
+	// A qualified ID is a handle for the original source, not a new input
+	// to its fingerprint. A native ID can itself contain a tilde.
+	if cut := strings.LastIndexByte(s.ID, '~'); cut > 0 && s.Key != "" {
+		key := NewSessionKey(s.Tool, s.ID[:cut], sourcePath)
+		if key.Fingerprint() == s.Key && key.QualifiedID() == s.ID {
+			return key
+		}
+	}
 	return NewSessionKey(s.Tool, s.ID, sourcePath)
 }
 
@@ -160,6 +168,8 @@ func (k SessionKey) ShortSalt() string {
 	}
 	return fp
 }
+
+func (k SessionKey) QualifiedID() string { return k.ID + "~" + k.ShortSalt() }
 
 // ResolveSessionKeys stamps every session with its path-salted SessionKey
 // fingerprint, deduplicates identical keys (keeping the newest record), and
@@ -206,7 +216,7 @@ func ResolveSessionKeys(sessions []Session) []Session {
 	for _, fp := range order {
 		item := byFingerprint[fp]
 		if pairCounts[pair{item.session.Tool, item.session.ID}] > 1 {
-			item.session.ID = item.session.ID + "~" + item.key.ShortSalt()
+			item.session.ID = item.key.QualifiedID()
 		}
 		out = append(out, item.session)
 	}

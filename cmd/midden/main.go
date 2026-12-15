@@ -372,6 +372,9 @@ func printSession(n int, s core.Session) {
 		core.Truncate(s.Title, 62),
 		render.Flags(s),
 	)
+	if s.ID != s.SessionKey().ID {
+		fmt.Printf("      %s\n", render.Dim("Midden ID: "+s.ID))
+	}
 	fmt.Printf("      %s\n", render.Dim(s.Dir))
 	fmt.Printf("      %s\n", render.Dim(oneLiner(s, "")))
 }

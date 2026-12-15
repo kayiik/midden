@@ -27,11 +27,13 @@ func TestTrigramIndexIndexesReplacesAndRedacts(t *testing.T) {
 		Tool: core.ToolCopilot, SessionID: "fixture",
 		RecordIndex: 3, RecordID: "3",
 		Body: `The synthetic Needle is ghp_` + strings.Repeat("a", 36),
+	}, {
+		RecordIndex: 10, Body: "Needle in a later record",
 	}}); err != nil {
 		t.Fatal(err)
 	}
 
-	hits, err := db.SearchFTS("Needle", core.Scope{}, 20)
+	hits, err := db.SearchFTS("Needle", core.Scope{}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

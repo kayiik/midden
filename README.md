@@ -19,7 +19,7 @@ It has four release products, built and verified together by SHA-256 checksums:
 
 | Part | What it is |
 |---|---|
-| **Core** | The `midden` command. It lists, searches (FTS5 trigram), collects, redacts, verifies receipts, builds skill/flow/corpus bundles and creates budgeted context packs. It opens source stores read-only, never calls a model and makes no network connections. |
+| **Core** | The `midden` command. It lists sessions, searches live transcripts, collects, redacts, verifies receipts, builds skill/flow/corpus bundles and creates budgeted context packs. It opens source stores read-only, never calls a model and makes no network connections. |
 | **The skills** | Twelve shared workflows for your existing agent: nine authoring/investigation skills plus three thin builder skills (`midden-skill-builder`, `midden-flow-builder`, `midden-corpus-builder`) that drive Midden's bundle and corpus commands. |
 | **The App** | A local studio with outcome/source selection, project associations, previews/revisions, recorded usage, declared capabilities, voice and kernel-managed reports. Its assistant uses the same Core and skills with a model you choose. |
 | **Proxy (beta)** | The separate `midden-proxy` loopback binary for sanitized request/latency telemetry and optional context-pack injection (`--pack`), keeping Core strictly offline and separate from live traffic ([proxy docs](docs/proxy.md)). |

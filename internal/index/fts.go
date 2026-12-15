@@ -115,7 +115,7 @@ func (d *DB) SearchFTS(query string, sc core.Scope, limit int) ([]FTSHit, error)
 		FROM records_fts r
 		JOIN sessions s ON s.tool=r.tool AND s.id=r.session_id
 		WHERE ` + strings.Join(where, " AND ") + `
-		ORDER BY COALESCE(s.updated,0) DESC, r.tool, r.session_id, r.record_id
+		ORDER BY COALESCE(s.updated,0) DESC, r.tool, r.session_id, CAST(r.record_id AS INTEGER), r.record_id
 		LIMIT ?`
 	rows, err := d.sql.Query(sql, args...)
 	if err != nil {
