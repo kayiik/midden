@@ -1,0 +1,21 @@
+{
+  "schema": "midden.plugin-manifest/v1",
+  "plugins": [
+    {
+      "tool": "copilot",
+      "capabilities": ["read_sessions", "read_evidence", "read_assets", "read_usage", "resume"]
+    },
+    {
+      "tool": "claude",
+      "capabilities": ["read_sessions", "read_evidence", "read_assets", "read_usage", "resume"]
+    },
+    {
+      "tool": "opencode",
+      "capabilities": ["read_sessions", "read_evidence", "read_assets", "read_usage", "resume"]
+    },
+    {
+      "tool": "codex",
+      "capabilities": ["read_sessions", "read_evidence", "read_assets", "read_usage", "resume"]
+    }
+  ]
+}

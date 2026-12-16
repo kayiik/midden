@@ -31,7 +31,8 @@ Windows publisher warnings. Checksums prove integrity, not authenticity.
 app (the default): Core, the skills and the App. core: Core only. bundle: Core,
 and the skills in the harness folders named by -Harness.
 .PARAMETER Harness
-copilot, claude or agents; one or more. Required with -Mode bundle. With
+copilot, claude, codex or agents; one or more. codex is an alias of agents.
+Required with -Mode bundle. With
 -Uninstall, removes only those copies of the skills.
 .PARAMETER Project
 Copies the skills into this project's harness folder instead of the person's.
@@ -72,7 +73,7 @@ extracts, probes and launches nothing and leaves PATH unchanged.
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'app', 'core', 'bundle')][string]$Mode = '',
+    [ValidateSet('', 'app', 'core', 'bundle', 'proxy')][string]$Mode = '',
     [string[]]$Harness = @(),
     [string]$Project = '',
     [string]$Version = 'latest',
@@ -105,7 +106,9 @@ param(
     $startName = 'Midden.lnk'
     $pandocPrefix = 'https://github.com/jgm/pandoc/releases/download/'
     $products = @('core', 'bundle', 'app')
-    $skillFolders = @('midden-investigation', 'midden-article', 'midden-presentation', 'midden-long-form', 'midden-shared')
+    $allProducts = @('core', 'bundle', 'app', 'proxy')
+    $requiredSkillFolders = @('midden-investigation', 'midden-article', 'midden-presentation', 'midden-long-form', 'midden-shared')
+    $skillFolders = @($requiredSkillFolders) + @('midden-short-form', 'midden-report', 'midden-lessons', 'midden-teaching', 'midden-media', 'midden-skill-builder', 'midden-flow-builder', 'midden-corpus-builder')
     $userSkillDirs = @{ copilot = '.copilot\skills'; claude = '.claude\skills'; agents = '.agents\skills' }
     $projectSkillDirs = @{ copilot = '.github\skills'; claude = '.claude\skills'; agents = '.agents\skills' }
     $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
@@ -462,7 +465,9 @@ public static class MiddenEnvironmentNotification {
         if ($build['commit'] -isnot [string] -or $build['commit'] -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
             throw 'Invalid build source commit'
         }
-        Assert-Keys @($build['products']) $products 'Release products'
+        $releaseProducts = @($build['products'])
+        $hasProxy = 'proxy' -cin $releaseProducts
+        Assert-Keys $releaseProducts $(if ($hasProxy) { $allProducts } else { $products }) 'Release products'
         Assert-Keys @($build['installers']) @('install.ps1', 'install.sh') 'Release installers'
         $targets = @($build['targets'])
         if (-not $targets.Count) { throw 'Release has no native targets' }
@@ -470,15 +475,23 @@ public static class MiddenEnvironmentNotification {
         $appHashes = Get-PropertyMap $build['app_binaries']
         Assert-Keys @($coreHashes.Keys) $targets 'Core binary'
         Assert-Keys @($appHashes.Keys) $targets 'App binary'
+        $proxyHashes = $null
+        if ($hasProxy) {
+            if (-not $build.ContainsKey('proxy_binaries')) { throw 'Build manifest lacks proxy_binaries' }
+            $proxyHashes = Get-PropertyMap $build['proxy_binaries']
+            Assert-Keys @($proxyHashes.Keys) $targets 'Proxy binary'
+        }
         $expectedArchives = New-Map
+        $nativeProducts = if ($hasProxy) { @('core', 'app', 'proxy') } else { @('core', 'app') }
         foreach ($target in $targets) {
             if ($target -cnotin @('windows/amd64', 'windows/arm64', 'linux/amd64', 'linux/arm64', 'darwin/amd64', 'darwin/arm64')) {
                 throw 'Unsupported release target'
             }
             $null = Assert-Hash $coreHashes[$target]
             $null = Assert-Hash $appHashes[$target]
+            if ($hasProxy) { $null = Assert-Hash $proxyHashes[$target] }
             $suffix = if ($target.StartsWith('windows/')) { '.zip' } else { '.tar.gz' }
-            foreach ($product in @('core', 'app')) {
+            foreach ($product in $nativeProducts) {
                 $expectedArchives.Add("$product|$target", "midden-${product}_${version}_$($target.Replace('/', '_'))$suffix")
             }
         }
@@ -546,7 +559,7 @@ public static class MiddenEnvironmentNotification {
         }
         return @{
             Version = $version; Commit = $build['commit']; Targets = $targets; Sums = $sums; Archives = $archives
-            Files = $files; Core = $coreHashes; App = $appHashes; Fetch = $fetch; Take = $take
+            Files = $files; Core = $coreHashes; App = $appHashes; Proxy = $proxyHashes; Fetch = $fetch; Take = $take
         }
     }
 
@@ -589,7 +602,7 @@ public static class MiddenEnvironmentNotification {
                 }
             }
             'bundle' {
-                foreach ($folder in $skillFolders) {
+                foreach ($folder in $requiredSkillFolders) {
                     $required = if ($folder -eq 'midden-shared') { 'sources.md' } else { 'SKILL.md' }
                     if ("skills/$folder/$required" -cnotin $names) { throw "Missing skill file: skills/$folder/$required" }
                 }
@@ -598,6 +611,20 @@ public static class MiddenEnvironmentNotification {
                     if ($parts.Count -lt 3 -or $parts[0] -cne 'skills' -or $parts[1] -cnotin $skillFolders) {
                         throw "Unsupported bundle file: $name"
                     }
+                    if ($parts[1] -cnotin $requiredSkillFolders) {
+                        if ("skills/$($parts[1])/SKILL.md" -cnotin $names -or 'skills/midden-shared/creation.md' -cnotin $names) {
+                            throw 'New outcome skills require their SKILL.md and shared creation guidance'
+                        }
+                    }
+                    if ($parts[1] -ceq 'midden-media' -and 'skills/midden-shared/media.md' -cnotin $names) {
+                        throw 'Media skills require their shared media contract'
+                    }
+                }
+            }
+            'proxy' {
+                foreach ($name in @('midden-proxy.exe', 'proxy/LICENSE')) { if ($name -cnotin $names) { throw "Missing proxy file: $name" } }
+                foreach ($name in $names) {
+                    if ($name -cnotin @('midden-proxy.exe', 'proxy/LICENSE', 'proxy/THIRD_PARTY_NOTICES.txt')) { throw "Unsupported proxy file: $name" }
                 }
             }
             'app' {
@@ -700,7 +727,7 @@ public static class MiddenEnvironmentNotification {
                     $meta.Add($fields[0], $fields[1])
                 }
                 'product' {
-                    if ($fields.Count -ne 2 -or $fields[1] -cnotin $products -or $owned.Products.Contains($fields[1])) {
+                    if ($fields.Count -ne 2 -or $fields[1] -cnotin $allProducts -or $owned.Products.Contains($fields[1])) {
                         throw 'Invalid receipt product'
                     }
                     $owned.Products.Add($fields[1])
@@ -776,7 +803,7 @@ public static class MiddenEnvironmentNotification {
         $lines.Add("format`t$receiptFormat")
         foreach ($key in @('version', 'commit', 'repository', 'target')) { $lines.Add("$key`t$($Record[$key])") }
         $lines.Add("root`t$(Assert-Field $installRoot 'The installation folder')")
-        foreach ($product in $products) { if ($Record.Products.Contains($product)) { $lines.Add("product`t$product") } }
+        foreach ($product in $allProducts) { if ($Record.Products.Contains($product)) { $lines.Add("product`t$product") } }
         if ($null -ne $Record.Pandoc) { $lines.Add("fetched`tpandoc`t$($Record.Pandoc.Url)`t$($Record.Pandoc.Hash)") }
         foreach ($place in $Record.Places) {
             $lines.Add("place`t$($place.Id)`t$($place.Kind)`t$($place.Harness)`t$($place.Scope)`t$($place.Version)`t$(Assert-Field $place.Dir 'A skills folder')")
@@ -1194,13 +1221,16 @@ public static class MiddenEnvironmentNotification {
             throw 'Upgrade, Verify and Uninstall are mutually exclusive'
         }
         $operation = if ($Options.Verify) { 'verify' } elseif ($Options.Uninstall) { 'uninstall' } elseif ($Options.Upgrade) { 'upgrade' } else { 'install' }
-        $harnesses = @($Options.Harness | ForEach-Object { "$_".Split(',') } | ForEach-Object { $_.Trim() } |
+        $harnesses = @($Options.Harness | ForEach-Object { "$_".Split(',') } | ForEach-Object {
+            $name = $_.Trim()
+            if ($name -ceq 'codex') { 'agents' } else { $name }
+        } |
             Where-Object { $_ } | Select-Object -Unique)
         foreach ($name in $harnesses) {
-            if ($name -cnotin @('copilot', 'claude', 'agents')) { throw "Unknown harness '$name'; use copilot, claude or agents" }
+            if ($name -cnotin @('copilot', 'claude', 'agents')) { throw "Unknown harness '$name'; use copilot, claude, codex or agents" }
         }
         if ($operation -in @('install', 'upgrade')) {
-            if ($Options.Mode -eq 'bundle' -and -not $harnesses.Count) { throw '-Mode bundle needs -Harness copilot, claude or agents' }
+            if ($Options.Mode -eq 'bundle' -and -not $harnesses.Count) { throw '-Mode bundle needs -Harness copilot, claude, codex or agents' }
             if ($harnesses.Count -and $Options.Mode -ne 'bundle') { throw '-Harness goes with -Mode bundle' }
         } elseif ($operation -eq 'verify' -and ($harnesses.Count -or $Options.Project)) {
             throw '-Verify checks the whole installation; leave out -Harness and -Project'
@@ -1225,8 +1255,8 @@ public static class MiddenEnvironmentNotification {
         if ($distribution -and -not [IO.Directory]::Exists($distribution)) { throw 'DistributionDir must be a local directory' }
         $protectedPaths = @($installRoot, (Join-Path $homePath '.midden'),
             (Join-Path $homePath 'AppData\Local\Midden'), (Join-Path $localAppData 'Midden'),
-            (Join-Path $homePath '.copilot'), (Join-Path $homePath '.claude'), (Join-Path $homePath '.local\share\opencode'))
-        foreach ($variable in @('MIDDEN_HOME', 'COMPA_HOME', 'MIDDEN_CLAUDE_ROOT', 'MIDDEN_COPILOT_ROOT', 'MIDDEN_OPENCODE_DB')) {
+            (Join-Path $homePath '.copilot'), (Join-Path $homePath '.claude'), (Join-Path $homePath '.codex'), (Join-Path $homePath '.local\share\opencode'))
+        foreach ($variable in @('MIDDEN_HOME', 'COMPA_HOME', 'MIDDEN_CLAUDE_ROOT', 'MIDDEN_COPILOT_ROOT', 'MIDDEN_CODEX_ROOT', 'MIDDEN_OPENCODE_DB')) {
             $value = [Environment]::GetEnvironmentVariable($variable)
             if ($value) { $protectedPaths += Get-SafePath $value }
         }
@@ -1354,8 +1384,14 @@ public static class MiddenEnvironmentNotification {
                 if ($target -eq 'windows/arm64' -and 'windows/amd64' -cin $release.Targets) { $target = 'windows/amd64' }
                 else { throw "The release has no build for $nativeTarget" }
             }
-            $requested = switch ($Options.Mode) { 'core' { @('core') } 'bundle' { @('core', 'bundle') } 'app' { $products } default { if ($operation -eq 'install') { $products } else { @() } } }
-            foreach ($product in $products) {
+            $requested = switch ($Options.Mode) {
+                'core' { @('core') }
+                'bundle' { @('core', 'bundle') }
+                'proxy' { @('core', 'proxy') }
+                'app' { $products }
+                default { if ($operation -eq 'install') { $products } else { @() } }
+            }
+            foreach ($product in $allProducts) {
                 if (($owned -and $owned.Products.Contains($product)) -or $product -cin $requested) { $final.Add($product) }
             }
             $selected = New-Map
@@ -1373,6 +1409,9 @@ public static class MiddenEnvironmentNotification {
             }
             if ($final.Contains('app') -and (Get-Digest $selected['app']['midden-ui.exe']) -cne (Assert-Hash $release.App[$target])) {
                 throw 'App binary checksum differs from build metadata'
+            }
+            if ($final.Contains('proxy') -and (Get-Digest $selected['proxy']['midden-proxy.exe']) -cne (Assert-Hash $release.Proxy[$target])) {
+                throw 'Proxy binary checksum differs from build metadata'
             }
             $desired = New-Map
             foreach ($product in $final) {

@@ -1,0 +1,90 @@
+{
+  "schema": "midden.harness-profile/v1",
+  "tool": "codex",
+  "display_name": "Codex CLI",
+  "driver": "jsonl-tree",
+  "tested_versions": ["0.147.0", "0.162.1"],
+  "discovery": {
+    "default_root": "~/.codex",
+    "env_var": "MIDDEN_CODEX_ROOT",
+    "sessions_subdir": "sessions",
+    "file_ext": ".jsonl",
+    "id_from_filename_regex": "^rollout-.+-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\\.jsonl$",
+    "session_id_regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "transcript_glob": "*/*/*/rollout-*-{{id}}.jsonl"
+  },
+  "resume": {
+    "command": "codex resume {{id}}",
+    "command_with_instruction": "codex resume {{id}} {{instruction}}"
+  },
+  "records": {
+    "peek_lines": 200,
+    "type_path": "type",
+    "subtype_path": "payload.type",
+    "timestamp_path": "timestamp",
+    "meta_type": "session_meta",
+    "meta_first_only": true,
+    "meta_timestamp_path": "payload.timestamp",
+    "cwd_path": "payload.cwd",
+    "version_paths": ["payload.cli_version"],
+    "subagent_path": "payload.source.subagent",
+    "role_path": "payload.role",
+    "text_paths": ["payload.content"],
+    "text_block_types": ["input_text", "output_text", "text"],
+    "turn_types": ["response_item.message"],
+    "turn_roles": ["user", "assistant"],
+    "injected_roles": ["developer", "system"],
+    "injected_user_prefixes": ["# AGENTS.md instructions for "],
+    "injected_user_regexes": ["^<[a-z]+(?:[_ ][a-z]+)+(?:\\s[^>]*)?>"],
+    "injected_kind": "codex.instructions",
+    "tool_output_kinds": [
+      "response_item.function_call_output",
+      "response_item.custom_tool_call_output"
+    ],
+    "count_full_turns": false
+  },
+  "usage": {
+    "mode": "cumulative",
+    "model_record_type": "turn_context",
+    "model_path": "payload.model",
+    "direct_event_type": "token_usage_record",
+    "event_id_path": "payload.response_id",
+    "direct_usage_path": "payload.usage",
+    "cumulative_type": "event_msg.token_count",
+    "cumulative_path": "payload.info.total_token_usage",
+    "duration_type": "event_msg.task_complete",
+    "duration_path": "payload.duration_ms",
+    "input_tokens": "input_tokens",
+    "output_tokens": "output_tokens",
+    "cache_read_tokens": "cached_input_tokens",
+    "cache_write_tokens": "cache_write_input_tokens",
+    "reasoning_tokens": "reasoning_output_tokens",
+    "total_tokens": "total_tokens",
+    "subtract_cached_from_input": true
+  },
+  "assets": {
+    "record_type_filter": "response_item",
+    "content_array_path": "payload.content",
+    "content_block_types": ["input_image"],
+    "block_ref_key": "image_url"
+  },
+  "assay_kinds": {
+    "response_item.message": "signal",
+    "codex.instructions": "bookkeeping",
+    "response_item.reasoning": "bookkeeping",
+    "response_item.compaction": "bookkeeping",
+    "response_item.function_call": "exhaust",
+    "response_item.function_call_output": "exhaust",
+    "response_item.custom_tool_call": "exhaust",
+    "response_item.custom_tool_call_output": "exhaust",
+    "response_item.local_shell_call": "exhaust",
+    "response_item.web_search_call": "exhaust",
+    "response_item.agent_message": "exhaust",
+    "session_meta": "bookkeeping",
+    "turn_context": "bookkeeping",
+    "compacted": "bookkeeping",
+    "world_state": "bookkeeping",
+    "token_usage_record": "bookkeeping",
+    "inter_agent_communication_metadata": "bookkeeping"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schema": "midden.harness-profile/v1",
+  "tool": "copilot",
+  "display_name": "Copilot CLI",
+  "driver": "sqlite-store",
+  "tested_versions": ["1.0.63", "1.0.96"],
+  "discovery": {
+    "default_root": "~/.copilot",
+    "env_var": "MIDDEN_COPILOT_ROOT",
+    "db_file": "session-store.db",
+    "transcript_rel_template": "session-state/{{id}}/events.jsonl"
+  },
+  "resume": {
+    "command": "copilot --resume {{id}}",
+    "command_with_instruction": "copilot --resume {{id}} --prompt {{instruction}}"
+  },
+  "records": {
+    "peek_lines": 60,
+    "type_path": "type",
+    "timestamp_path": "timestamp",
+    "version_paths": ["version", "data.copilotVersion"]
+  },
+  "assets": {
+    "binary_record_type": "session.binary_asset",
+    "binary_object_path": "data",
+    "attachment_paths": ["", "data"]
+  },
+  "assay_kinds": {
+    "user.message": "signal",
+    "assistant.message": "signal",
+    "skill.invoked": "signal",
+    "subagent.completed": "signal",
+    "session.plan_changed": "signal",
+    "session.task_complete": "signal",
+    "session.error": "signal",
+    "tool.execution_start": "exhaust",
+    "tool.execution_complete": "exhaust",
+    "session.binary_asset": "artifact",
+    "session.workspace_file_changed": "artifact",
+    "assistant.turn_start": "bookkeeping",
+    "assistant.turn_end": "bookkeeping",
+    "system.message": "bookkeeping",
+    "system.notification": "bookkeeping",
+    "system.info": "bookkeeping",
+    "session.info": "bookkeeping",
+    "session.warning": "bookkeeping",
+    "session.start": "bookkeeping",
+    "session.resume": "bookkeeping",
+    "session.shutdown": "bookkeeping",
+    "session.mode_changed": "bookkeeping",
+    "session.model_change": "bookkeeping",
+    "session.context_changed": "bookkeeping",
+    "session.permissions_changed": "bookkeeping",
+    "session.usage_checkpoint": "bookkeeping",
+    "session.compaction_start": "bookkeeping",
+    "session.compaction_complete": "bookkeeping",
+    "subagent.started": "bookkeeping",
+    "subagent.selected": "bookkeeping",
+    "permission.requested": "bookkeeping",
+    "permission.completed": "bookkeeping",
+    "abort": "bookkeeping"
+  }
+}

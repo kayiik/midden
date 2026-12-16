@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import urllib.request
 
+from release_contract import SKILL_FOLDERS
+
 
 def invoke(command, env, success=True):
     # Run inside the disposable profile. Under a profile with no AppData\Local, Windows
@@ -45,6 +47,7 @@ def local_distribution(release, destination, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--distribution-dir",type=Path,help="already-prefetched offline distribution including pinned Pandoc")
     args = parser.parse_args()
     release = args.directory.resolve()
     version = json.loads((release / "build-manifest.json").read_text(encoding="utf-8"))["version"]
@@ -57,8 +60,9 @@ def main():
         raise SystemExit("No supported installer shell is available")
     extension = ".exe" if windows else ""
     with tempfile.TemporaryDirectory(prefix="midden-install-smoke-dist-") as cache:
-        distribution = Path(cache).resolve() / "release"
-        local_distribution(release, distribution, native_target())
+        distribution = args.distribution_dir.resolve() if args.distribution_dir else Path(cache).resolve() / "release"
+        if not args.distribution_dir:
+            local_distribution(release, distribution, native_target())
         for shell in shells:
             for mode in ("app", "core", "bundle"):
                 with tempfile.TemporaryDirectory(prefix="midden-install-smoke-") as temporary:
@@ -107,6 +111,14 @@ def main():
                         invoke(base + [flag("Mode"), "bundle", flag("Harness"), "copilot", flag("Project"), str(project)], env)
                         if not (project / ".github" / "skills" / "midden-article" / "SKILL.md").is_file():
                             raise RuntimeError("Project skills were not installed")
+                        for harness,user_path,project_path in (("claude",".claude/skills",".claude/skills"),("copilot",".copilot/skills",".github/skills"),
+                                                               ("codex",".agents/skills",".agents/skills"),("agents",".agents/skills",".agents/skills")):
+                            for scope_path,extra in ((home/user_path,[]),(project/project_path,[flag("Project"),str(project)])):
+                                invoke(base+[flag("Mode"),"bundle",flag("Harness"),harness,*extra],env)
+                                for folder in SKILL_FOLDERS.values():
+                                    required="sources.md" if folder=="midden-shared" else "SKILL.md"
+                                    if not (scope_path/folder/required).is_file():
+                                        raise RuntimeError("An independent host/scope installation lacks a required skill")
                     unowned = install / "unowned.txt"
                     unowned.write_text("Synthetic unowned file.\n", encoding="utf-8")
                     invoke(base + [flag("Upgrade")], env)
@@ -122,6 +134,10 @@ def main():
                             or (project / ".github" / "skills" / "midden-article").exists()
                             or marker.read_text(encoding="utf-8") != "Synthetic user-owned data; preserve it.\n"):
                         raise RuntimeError("Uninstall did not keep to Midden's own files")
+                    if mode=="bundle":
+                        for parent in (home/".claude/skills",home/".copilot/skills",home/".agents/skills",project/".claude/skills",project/".github/skills",project/".agents/skills"):
+                            if any((parent/folder).exists() for folder in SKILL_FOLDERS.values()):
+                                raise RuntimeError("An installed host/scope skill survived owned-file removal")
                     print(f"PASS: {Path(shell).name} {mode} plan/install/verify/upgrade/refusal/uninstall")
 
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -141,7 +142,7 @@ func (a *App) syncInstanceCatalog(ctx context.Context, instance *providerInstanc
 	defer cancel()
 	models, err := listInstanceModels(ctx, a.paths.Kernel, instance, secret)
 	if err != nil {
-		return nil, modelFailure(http.StatusBadGateway, "%s", clip(redact("the model list could not be read: "+err.Error(), secret), 500))
+		return nil, modelFailure(http.StatusBadGateway, "%s", clip(a.withoutSecrets(redact("the model list could not be read: "+listFailure(err), secret)), 500))
 	}
 	if len(models) == 0 {
 		return nil, modelFailure(http.StatusBadGateway, "the provider listed no models; check the endpoint and key")
@@ -371,11 +372,16 @@ func (a *App) checkModel(ctx context.Context, id, model string) (modelCheck, err
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 		defer cancel()
-		err = a.probeInstance(ctx, instance, secret, model)
+		err = a.probeInstance(ctx, cfg, instance, secret, model)
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("%w", context.DeadlineExceeded)
+		}
 	}
-	result := modelCheck{Status: "tested", Message: "The model returned the required tool call. No workspace files were read or changed."}
+	result := modelCheck{Status: "tested", Message: "The model returned the required tool call, to a request shaped as the assistant's are. No workspace files were read or changed."}
 	if err != nil {
-		result = modelCheck{Status: "failed", Message: clip(redact(err.Error(), secret), 500)}
+		keyless := strings.TrimSpace(instance.AuthConnectionRef) == "" &&
+			(instance.extensionProvider() == "" || extensionCredentialKind(instance) == "none")
+		result = modelCheck{Status: "failed", Message: clip(a.withoutSecrets(redact(probeFailure(err, checkTimeout.String(), keyless), secret)), 500)}
 	}
 	result.At = time.Now().UTC().Format(time.RFC3339)
 	checks := a.loadModelChecks()
@@ -389,7 +395,13 @@ func (a *App) checkModel(ctx context.Context, id, model string) (modelCheck, err
 	return result, nil
 }
 
-func (a *App) probeInstance(ctx context.Context, instance *providerInstance, secret, model string) error {
+// probeInstance asks one model of instance for the check's tool call, in a
+// request shaped as the kernel's are.
+func (a *App) probeInstance(ctx context.Context, cfg *kernelConfig, instance *providerInstance, secret, model string) error {
+	shape, err := kernelRequestShape(cfg, instance, model)
+	if err != nil {
+		return err
+	}
 	provider, err := newCoreProvider(a.paths.Kernel, instance)
 	if err != nil {
 		return err
@@ -398,5 +410,5 @@ func (a *App) probeInstance(ctx context.Context, instance *providerInstance, sec
 	if err != nil {
 		return err
 	}
-	return probeToolCall(ctx, provider, credential, model)
+	return probeToolCall(ctx, provider, credential, model, shape)
 }

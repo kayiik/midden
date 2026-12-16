@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 )
 
 // Opencode reads opencode sessions.
@@ -21,6 +22,9 @@ type Opencode struct {
 }
 
 func NewOpencode() *Opencode {
+	if p := harness.Get(core.ToolOpencode); p != nil {
+		return &Opencode{DB: p.ResolveDefaultRoot()}
+	}
 	return &Opencode{DB: homeJoin(".local", "share", "opencode", "opencode.db")}
 }
 
@@ -65,14 +69,15 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 
 	// parent_id IS NULL drops sub-agent/child sessions, which outnumber real
 	// top-level work roughly 30:1 and are not independently resumable.
-	const q = `
+	q := `
 		SELECT s.id,
 		       COALESCE(s.directory, ''),
 		       COALESCE(s.title, ''),
 		       s.time_created,
 		       s.time_updated,
 		       COALESCE(s.time_archived, 0),
-		       (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) AS msgs
+		       (SELECT COUNT(*) FROM message m WHERE m.session_id = s.id) AS msgs,
+		       ` + optionalSessionVersion(db) + `
 		FROM session s
 		WHERE s.parent_id IS NULL
 		  AND s.directory IS NOT NULL AND TRIM(s.directory) != ''
@@ -92,12 +97,12 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 	var out []core.Session
 	for rows.Next() {
 		var (
-			id, dir, title       string
-			createdMS, updatedMS int64
-			archivedMS           int64
-			msgs                 int
+			id, dir, title, version string
+			createdMS, updatedMS    int64
+			archivedMS              int64
+			msgs                    int
 		)
-		if err := rows.Scan(&id, &dir, &title, &createdMS, &updatedMS, &archivedMS, &msgs); err != nil {
+		if err := rows.Scan(&id, &dir, &title, &createdMS, &updatedMS, &archivedMS, &msgs, &version); err != nil {
 			return nil, err
 		}
 		if !sc.WantsID(id) {
@@ -117,6 +122,7 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 			Created: fromUnixMS(createdMS),
 			Updated: fromUnixMS(updatedMS),
 			Turns:   msgs,
+			Version: version,
 		}
 		s.Noise = core.IsNoise(title, s.Dir, msgs)
 		if sizes != nil {
@@ -144,12 +150,19 @@ func (o *Opencode) Sessions(sc core.Scope) ([]core.Session, error) {
 		return out, fmt.Errorf("opencode completeness: %w", err)
 	}
 	if skipped > 0 {
-		return out, fmt.Errorf("opencode: skipped %d top-level session(s) without a directory; result is partial", skipped)
+		return out, fmt.Errorf("opencode: skipped %d top-level session(s) without a directory; %w", skipped, ErrPartialRead)
 	}
 	return out, nil
 }
 
 func (o *Opencode) ResumeCmd(s core.Session, instruction string) string {
+	if p := harness.Get(core.ToolOpencode); p != nil {
+		quoted := ""
+		if instruction != "" {
+			quoted = shellQuote(instruction)
+		}
+		return p.FormatResume(s.ID, quoted)
+	}
 	if instruction != "" {
 		// `run` delivers a message to an existing session non-interactively.
 		return fmt.Sprintf("opencode run --session %s %s", s.ID, shellQuote(instruction))

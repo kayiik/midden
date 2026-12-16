@@ -57,7 +57,7 @@ func TestReorderArgs(t *testing.T) {
 		{
 			name: "double dash ends flag parsing",
 			in:   []string{"--json", "--", "--not-a-flag"},
-			want: []string{"--json", "--not-a-flag"},
+			want: []string{"--json", "--", "--not-a-flag"},
 		},
 		{
 			name: "single-dash form",

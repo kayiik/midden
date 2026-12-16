@@ -38,20 +38,23 @@ examples safely where appropriate and distinguish observed output from
 untested instructions. Keep vocabulary, cross-references, audience assumptions,
 and level of detail consistent with neighboring chapters.
 
-When evidence changes, revise affected passages and notes, and state which other
-chapters need reconciliation. Save this increment before expanding scope.
+On a later visit, look for newer session evidence as well as the existing
+manuscript. When evidence changes, explain what changed and revise only the
+requested passages and notes; state which other chapters need reconciliation.
+The prior manuscript is not independent proof of its own claims.
 
 ## Assemble and inspect the reading copy
 
 Keep title and language metadata with the manuscript. Supply chapter paths in
-the intended order, never by an unchecked wildcard. From the content directory,
+the intended order, never by an unchecked wildcard. Use one Pandoc command
+with workspace-relative paths, not a command chain. For a book in `book`,
 replace `HTML_DEFAULTS` or `EPUB_DEFAULTS` with the quoted absolute path to
 [templates/html.yaml](templates/html.yaml) or
 [templates/epub.yaml](templates/epub.yaml):
 
 ```text
-pandoc --defaults HTML_DEFAULTS 01-introduction.md 02-method.md --output book.html
-pandoc --defaults EPUB_DEFAULTS 01-introduction.md 02-method.md --output book.epub
+pandoc --defaults HTML_DEFAULTS --resource-path=book book/01-introduction.md book/02-method.md --output book/book.html
+pandoc --defaults EPUB_DEFAULTS --resource-path=book book/01-introduction.md book/02-method.md --output book/book.epub
 ```
 
 Run the requested conversion, inspect the result, and open the actual artifact.
@@ -71,3 +74,7 @@ mode, then open its images; structural checks alone do not fill this slot.
 
 Revise and rerender the same target. Return workspace paths, changes, and remaining
 gaps. Session temp is scratch, not the sole final home. Keep publication separate.
+
+Follow the shared [creation workflow](../midden-shared/creation.md): load the
+active style and team guidance, keep related outputs on the shared collection,
+add source notes and revision receipts, and run `midden share-safe` last.

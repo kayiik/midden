@@ -33,13 +33,13 @@ jobs:
     outputs:
       version: ${{ steps.identity.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: apps/midden-ui/go.mod
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Resolve release identity
@@ -54,14 +54,14 @@ jobs:
           fi
           export VERSION
           python -B -c 'import os,sys; sys.path.insert(0,"scripts"); from release_contract import release_version; v=release_version(os.environ["VERSION"]); open(os.environ["GITHUB_OUTPUT"],"a").write("version="+v+"\n")'
-      - name: Build all three release products
+      - name: Build all four release products
         env:
           VERSION: ${{ steps.identity.outputs.version }}
         run: |
           python -B scripts/build-release.py --out "$RUNNER_TEMP/release" --version "$VERSION"
           python -B scripts/verify-release.py --directory "$RUNNER_TEMP/release" \
             --tag "v$VERSION" --commit "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-assets
           path: ${{ runner.temp }}/release/*
@@ -76,15 +76,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # verify-release reads the modules compiled into compa-kernel with go version -m.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: apps/midden-ui/go.mod
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets
           path: ${{ runner.temp }}/release
@@ -103,10 +103,10 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets
           path: ${{ runner.temp }}/release
@@ -121,8 +121,12 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           flags=(--latest)
           if [[ "$VERSION" == *-* ]]; then flags=(--prerelease); fi
+          notes_flags=(--generate-notes)
+          if [ -f "docs/releases/$TAG.md" ]; then
+            notes_flags=(--notes-file "docs/releases/$TAG.md")
+          fi
           gh release create "$TAG" "$ASSETS"/* --verify-tag "${flags[@]}" \
-            --title "Midden $TAG" --generate-notes
+            --title "Midden $TAG" "${notes_flags[@]}"
           if [[ "$VERSION" != *-* ]] && [ "${{ github.event.repository.private }}" = false ]; then
             gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
           fi

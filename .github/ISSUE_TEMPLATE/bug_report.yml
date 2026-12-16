@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a problem in Midden Core, the skills, the App, or the installers.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please redact API keys, tokens, private paths, and sensitive session text before submitting.
+        For security vulnerabilities, use [private vulnerability reporting](https://github.com/kayiik/midden/security/advisories/new) instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Core (midden CLI)
+        - Skills bundle
+        - App (midden-ui)
+        - Installers (install.sh / install.ps1)
+        - Docs / website
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Midden version and OS
+      placeholder: "e.g., v0.0.4 on macOS 15 arm64"
+    validations:
+      required: true
+
+  - type: input
+    id: harness
+    attributes:
+      label: Coding agent and version (if relevant)
+      placeholder: "e.g., Claude Code 2.1.272, Copilot CLI 1.0.96, OpenCode 1.19.0"
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands run or steps taken in the App.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+      description: What you expected to happen and what happened instead (include redacted error output).
+    validations:
+      required: true

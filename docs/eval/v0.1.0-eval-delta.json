@@ -1,0 +1,26 @@
+{
+  "schema": "midden.eval-delta/v1",
+  "features": [
+    {
+      "feature": "context-packs",
+      "metric": "prompt_tokens",
+      "baseline": 115,
+      "candidate": 34,
+      "delta": 81,
+      "improvement_pct": 70.43478260869566,
+      "measurable": true,
+      "notes": "Budgeted privacy-filtered pack reduces tokens while keeping verified records and excluding redacted secrets."
+    },
+    {
+      "feature": "midden-proxy",
+      "metric": "observed_requests_and_citations_pct",
+      "baseline": 0,
+      "candidate": 100,
+      "delta": 100,
+      "improvement_pct": 100,
+      "measurable": true,
+      "notes": "Measured live via httptest upstream (3 requests baseline direct vs 3 requests through loopback midden-proxy --pack --log): 100% verified pack citation injection and sanitized telemetry with zero secret leakage."
+    }
+  ],
+  "valid": true
+}

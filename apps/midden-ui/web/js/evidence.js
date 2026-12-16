@@ -1,7 +1,7 @@
 import { el, button, toolBadge, toolNames, emptyState, errorBox, loading, copyButton, shortId, recordRow, pager, dialog, field, formatDate } from "/js/components.js";
 
-let root, ctx;
-const view = { id: "", page: null, error: "", request: 0, contexts: new Map(), assets: null, message: "" };
+let root, ctx, traySlot;
+const view = { id: "", record: "", page: null, error: "", request: 0, contexts: new Map(), assets: null, message: "" };
 // Selection survives view changes (search, context, paging) and lives per workspace.
 const selection = new Map();
 
@@ -16,10 +16,25 @@ function loadSelection() {
 function saveSelection() {
   try { sessionStorage.setItem(storageKey(), JSON.stringify([...selection.values()])); } catch { /* memory only */ }
 }
+function syncSelectionDOM() {
+  if (!root) return;
+  for (const row of root.querySelectorAll(".rec[data-record]")) {
+    const isSelected = selection.has(row.dataset.record);
+    row.classList.toggle("selected", isSelected);
+    const box = row.querySelector('input[type="checkbox"]');
+    if (box && box.checked !== isSelected) box.checked = isSelected;
+  }
+  for (const box of root.querySelectorAll('.ctx input[type="checkbox"][data-record]')) {
+    const isSelected = selection.has(box.dataset.record);
+    if (box.checked !== isSelected) box.checked = isSelected;
+  }
+  if (traySlot) traySlot.replaceChildren(tray());
+}
 function toggle(record, viewId, title, selected) {
   if (selected) selection.set(record.id, { record: { id: record.id, text: String(record.text || "").slice(0, 400), role: record.role, kind: record.kind, reference: record.reference }, viewId, title });
   else selection.delete(record.id);
-  saveSelection(); render();
+  saveSelection();
+  syncSelectionDOM();
 }
 
 function slug(text) {
@@ -32,7 +47,7 @@ function header(page) {
     el("div", { class: "crumb" }, el("a", { text: "Sessions", attrs: { href: `#/sessions/${encodeURIComponent(tool)}/${encodeURIComponent(page.source?.session_id)}` } }), ` › ${page.title || page.source?.session_id || ""}`),
     el("div", { class: "view-heading" }, el("h1", { text: "Evidence" })),
     el("p", { class: "row sub" }, toolBadge(tool), `View `, el("span", { class: "mono", text: shortId(page.view_id, 6) }), copyButton(page.view_id),
-      ` · ${page.selection} · pinned at ${page.boundary?.records ?? "?"} records`,
+      ` · ${view.record ? "exact record" : page.selection} · pinned at ${page.boundary?.records ?? "?"} records`,
       page.first_time ? ` · ${formatDate(page.first_time)} – ${formatDate(page.last_time)}` : ""),
     el("p", { class: "row sub" }, "Newer activity needs a fresh view.", button("Refresh view", { small: true, onClick: () => refreshView(page) }),
       page.selection !== "representative" ? button("Back to sample", { small: true, link: true, onClick: () => refreshView(page) }) : null));
@@ -63,7 +78,7 @@ function records(page) {
     else if (expanded?.error) list.append(errorBox(expanded.error));
     else if (expanded?.records) for (const neighbour of expanded.records.filter(item => item.id !== record.id)) {
       list.append(el("div", { class: "ctx" },
-        el("label", { class: "check" }, (() => { const box = el("input", { attrs: { type: "checkbox", "aria-label": `Select record ${neighbour.reference?.record_index}` } }); box.checked = selection.has(neighbour.id); box.addEventListener("change", () => toggle(neighbour, expanded.viewId, page.title, box.checked)); return box; })(),
+        el("label", { class: "check" }, (() => { const box = el("input", { dataset: { record: neighbour.id }, attrs: { type: "checkbox", "aria-label": `Select record ${neighbour.reference?.record_index}` } }); box.checked = selection.has(neighbour.id); box.addEventListener("change", () => toggle(neighbour, expanded.viewId, page.title, box.checked)); return box; })(),
           ` #${neighbour.reference?.record_index ?? "?"} ${neighbour.role || neighbour.kind || ""}`), el("span", { text: ` ${String(neighbour.text || "").slice(0, 400)}` })));
     }
   }
@@ -77,11 +92,11 @@ function tray() {
   else {
     box.append(el("ul", { class: "list" }, ...items.map(item => el("li", {},
       el("span", { class: "grow", text: `#${item.record.reference?.record_index ?? "?"} ${item.record.role || item.record.kind || ""} · ${String(item.record.text || "").slice(0, 60)}` }),
-      button("Remove", { small: true, link: true, onClick: () => { selection.delete(item.record.id); saveSelection(); render(); } })))));
+      button("Remove", { small: true, link: true, onClick: () => { selection.delete(item.record.id); saveSelection(); syncSelectionDOM(); } })))));
     box.append(el("div", { class: "row" },
       button("Collect into workspace…", { primary: true, onClick: () => collectDialog(items) }),
       button("Use in chat", { onClick: () => useInChat(items) }),
-      button("Clear", { small: true, link: true, onClick: () => { selection.clear(); saveSelection(); render(); } })));
+      button("Clear", { small: true, link: true, onClick: () => { selection.clear(); saveSelection(); syncSelectionDOM(); } })));
   }
   if (view.message) box.append(el("p", { class: "quiet", text: view.message, attrs: { role: "status" } }));
   return box;
@@ -100,31 +115,31 @@ function assetsCard(page) {
 }
 
 function useInChat(items) {
-  const byView = new Map();
-  for (const item of items) { if (!byView.has(item.viewId)) byView.set(item.viewId, []); byView.get(item.viewId).push(item); }
-  for (const [viewId, group] of byView) {
-    const title = group[0].title || "a recorded session";
-    ctx.assistant.addContext({ kind: "records", label: `${group.length} record${group.length === 1 ? "" : "s"} from “${title}”`,
-      text: `Records from “${title}” (view ${viewId}): ${group.map(item => item.record.id).join(", ")}. Read them with: midden read --view ${viewId} --record <id>.` });
-  }
-  ctx.assistant.open();
+  if (ctx.assistant.addContext(items.map(item => ({
+    kind: "record", label: `Record ${item.record.reference?.record_index ?? item.record.id} from “${item.title || "a recorded session"}”`,
+    view: item.viewId, record: item.record.id,
+  })))) ctx.assistant.open();
 }
 
 function collectDialog(items) {
   const views = [...new Set(items.map(item => item.viewId))];
   const destination = el("input", { class: "mono", attrs: { value: `sources/${slug(items[0]?.title)}`, spellcheck: "false" } });
   const assets = el("input", { attrs: { type: "checkbox" } });
+  const omitWorkspace = el("input", { attrs: { type: "checkbox" } });
   const status = el("p", { class: "quiet", attrs: { role: "status" } });
   const modal = dialog(`Collect ${items.length} record${items.length === 1 ? "" : "s"}`);
   modal.body.append(field("New folder in the workspace", destination, "Always creates a new folder; an existing one is never overwritten."),
     el("label", { class: "check" }, assets, " Copy available images and files"),
+    el("label", { class: "check" }, omitWorkspace, " Omit workspace paths from the manifest"),
+    el("small", { class: "quiet", text: "Check the records and attachments separately before sharing." }),
     el("p", { class: "sub", text: `${items.length} record${items.length === 1 ? "" : "s"} from ${views.length} view${views.length === 1 ? "" : "s"}.` }), status);
   const collect = button("Collect", { primary: true, onClick: async () => {
     const out = destination.value.trim().replace(/\\/g, "/");
     if (!out) { status.textContent = "Choose a folder name."; return; }
     collect.disabled = true; status.textContent = "Collecting...";
     try {
-      const result = await ctx.api("/api/core/collect", "POST", { views, records: items.map(item => item.record.id), assets: assets.checked, out });
+      const result = await ctx.api("/api/core/collect", "POST", { views, records: items.map(item => item.record.id),
+        assets: assets.checked, omitWorkspace: omitWorkspace.checked, out });
       modal.close();
       view.message = `Collected ${result.record_count} records into ${out}.`;
       selection.clear(); saveSelection();
@@ -176,8 +191,11 @@ async function load(id, offset = 0) {
   const request = ++view.request;
   if (offset === 0) { view.page = null; view.error = ""; view.contexts.clear(); view.assets = null; render(); }
   try {
-    const page = await ctx.api(`/api/core/views/${encodeURIComponent(id)}?offset=${offset}&limit=24`);
+    const record = view.record;
+    const page = record ? await ctx.api(`/api/core/views/${encodeURIComponent(id)}/context`, "POST", { records: [record], exact: true }) :
+      await ctx.api(`/api/core/views/${encodeURIComponent(id)}?offset=${offset}&limit=24`);
     if (request !== view.request) return;
+    if (record && !page.records?.some(item => item.id === record)) throw new Error("The exact referenced record is no longer available.");
     view.page = page; view.error = "";
   } catch (reason) {
     if (request !== view.request) return;
@@ -192,11 +210,12 @@ function render() {
   if (view.error) { root.replaceChildren(errorBox(view.error), el("p", {}, el("a", { text: "Back to Sessions", attrs: { href: "#/sessions" } }))); return; }
   const page = view.page;
   if (!page) { root.replaceChildren(loading("Reading the pinned view...")); return; }
+  traySlot = el("div", {}, tray());
   root.replaceChildren(el("div", { class: "grid2" },
     el("div", {}, header(page), searchForm(page), records(page),
-      pager({ offset: page.offset, shown: page.records.length, total: page.matched_records, nextOffset: page.next_offset, label: "Records",
+      pager({ offset: page.offset, shown: page.records.length, total: view.record ? 1 : page.matched_records, nextOffset: page.next_offset, label: "Records",
         onNext: () => load(page.view_id, page.next_offset), onPrevious: () => load(page.view_id, Math.max(0, page.offset - 24)) })),
-    el("aside", { class: "stack tray" }, tray(), assetsCard(page),
+    el("aside", { class: "stack tray" }, traySlot, assetsCard(page),
       el("p", { class: "quiet", text: `${toolNames[page.source?.tool] || ""} session ${page.source?.session_id || ""}` }))));
 }
 
@@ -209,7 +228,8 @@ export default {
   show(params) {
     if (!selection.size) loadSelection();
     const id = params[0] || "";
-    if (id !== view.id || !view.page) { view.id = id; if (id) load(id); else render(); }
+    const record = params[1] || "";
+    if (id !== view.id || record !== view.record || !view.page) { view.id = id; view.record = record; if (id) load(id); else render(); }
     else render();
   },
   hide() { view.message = ""; },

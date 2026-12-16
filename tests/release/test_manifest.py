@@ -28,9 +28,10 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertEqual(parsed["version"], "0.3.0")
         self.assertEqual(parsed["files"][("core", "windows/amd64")]["midden.exe"], "a" * 64)
 
-    def test_products_are_core_bundle_and_app_on_every_target(self):
+    def test_products_are_core_bundle_app_and_proxy_on_every_target(self):
         self.assertEqual(contract.archive_name("app", "0.0.1", "windows/arm64"), "midden-app_0.0.1_windows_arm64.zip")
         self.assertEqual(contract.archive_name("core", "0.0.1", "linux/arm64"), "midden-core_0.0.1_linux_arm64.tar.gz")
+        self.assertEqual(contract.archive_name("proxy", "0.0.1", "linux/amd64"), "midden-proxy_0.0.1_linux_amd64.tar.gz")
         self.assertEqual(contract.archive_name("bundle", "0.0.1", "universal"), "midden-bundle_0.0.1.zip")
         for product, target in (("ui", "linux/amd64"), ("cli", "linux/amd64"), ("bundle", "linux/amd64"),
                                 ("core", "windows/386")):

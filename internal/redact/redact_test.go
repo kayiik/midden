@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -122,6 +123,31 @@ func TestRedactionIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestAssignedSecretPlaceholders(t *testing.T) {
+	for _, in := range []string{
+		"token: <token>", "export API_KEY=<key>", "password: <Pass>", "Try token: <token>.",
+		"Set `API_KEY=<YOUR_API_KEY>` in .env", "`token: <TOKEN>`", "**password: <PASSWORD>**.",
+		"[token=<TOKEN>]", "{token=<TOKEN>}",
+		"token: <API_KEY — ask operator>", "token=<SECRET - ask operator>",
+	} {
+		if got := Text(in); got.Text != in || got.Redacted || len(got.Findings) != 0 {
+			t.Errorf("changed placeholder %q: %+v", in, got)
+		}
+		if found := Locations(in); len(found) != 0 {
+			t.Errorf("reported placeholder %q: %+v", in, found)
+		}
+	}
+	for _, in := range []string{"token=<abc>def12345", "token=<ABC>def12345", "token=<ABC>`def12345", "password=password"} {
+		key, _, _ := strings.Cut(in, "=")
+		if got := Text(in); !got.Redacted || got.Text != key+"=<SECRET — ask operator>" {
+			t.Errorf("assignment not fully filtered: %+v", got)
+		}
+		if found := Locations(in); len(found) != 1 || found[0].Start != len(key)+1 || found[0].End != len(in) {
+			t.Errorf("wrong assignment span: %+v", found)
+		}
+	}
+}
+
 func TestSummaryNeverEchoesTheSecret(t *testing.T) {
 	secret := "ghp_" + strings.Repeat("w", 36)
 	got := Text("key " + secret)
@@ -143,5 +169,104 @@ func TestScanDoesNotModify(t *testing.T) {
 	}
 	if in != "AKIAIOSFODNN7EXAMPLE" {
 		t.Error("scan must not mutate its input")
+	}
+}
+
+func TestNestedJSONKeysAndJSONLLinesAreRedacted(t *testing.T) {
+	raw := `{"provider":{"nested":{"api_key":"nested-secret-value"}},"password":"top-secret-value","safe":"visible"}`
+	got := Text(raw)
+	if !got.Redacted {
+		t.Fatal("nested JSON secret was not detected")
+	}
+	if strings.Contains(got.Text, "nested-secret-value") || strings.Contains(got.Text, "top-secret-value") {
+		t.Fatalf("nested JSON secret survived: %s", got.Text)
+	}
+	if !strings.Contains(got.Text, "visible") {
+		t.Fatal("nested JSON redaction removed safe context")
+	}
+
+	jsonl := JSONL([]byte("{\"token\":\"line-one-secret\"}\n{\"safe\":\"line-two\"}\n"))
+	if !jsonl.Redacted || strings.Contains(jsonl.Text, "line-one-secret") {
+		t.Fatalf("JSONL redaction failed: %+v", jsonl)
+	}
+}
+
+func TestNestedMetadataIsNotACredential(t *testing.T) {
+	raw := `{ "usage": {"input_tokens":5,"output_tokens":3,"max_tokens":100,"token_count":8,"input_tokens_details":{"cached_tokens":2}}, "author":"Jane", "authority":"local", "oauth_provider":"test", "auth_method":"device", "tokenizer":"example", "secretary":"Sam", "tokens":{"input":4,"output":2}, "max_token":32, "auth_required":false, "secret_name":"DEPLOY_LABEL" }`
+	if got := Text(raw); got.Redacted || len(got.Findings) != 0 || got.Text != raw {
+		t.Errorf("ordinary metadata was changed: %+v", got)
+	}
+	for _, key := range []string{
+		"auth", "authorization", "accessToken", "refresh_token", "client-secret", "X-API-Key", "privateKey",
+		"dbPassword", "password2", "credentials", "tokens", "passwords", "private_keys", "API_KEYS", "apiKeys",
+		"TS_AUTHKEY", "TAILSCALE_AUTHKEY", "authkey", "authcode", "SECRETKEY", "secretaccesskey", "JWT_SECRETKEY", "passwordhash",
+		"BASICAUTH", "PROXYAUTH", "AUTHHEADER", "TOKENVALUE",
+	} {
+		raw := `[{"` + key + `":"sensitive","author":"Jane"}]`
+		got := Text(raw)
+		if !got.Redacted || strings.Contains(got.Text, "sensitive") || !strings.Contains(got.Text, "Jane") {
+			t.Errorf("%s: expected only the credential to be filtered: %+v", key, got)
+		}
+	}
+	if got := Text(`{"author":"ghp_` + strings.Repeat("Z", 36) + `"}`); !got.Redacted || strings.Contains(got.Text, "ghp_") {
+		t.Error("ordinary keys must still have their values filtered")
+	}
+	for _, raw := range []string{`{"tokens":{"prod":"sensitive"}}`, `{"auth_required":"sensitive"}`, `{"max_token":"sensitive"}`} {
+		if got := Text(raw); !got.Redacted || strings.Contains(got.Text, "sensitive") {
+			t.Errorf("unexpected value must not be treated as metadata: %+v", got)
+		}
+	}
+}
+
+func TestStructuralRedactionPreservesEvidenceAndFiltersKeysOnce(t *testing.T) {
+	key := "ghp_" + strings.Repeat("Q", 36)
+	const untouched = `"cmd": "a && <b>", "id":9007199254740993, "note":"one", "note":"two"`
+	raw := " \n{ " + untouched + `, "` + key + `":1, "auth":[{"x":"sensitive"}], "details":{"message":"` + key + `"}} ` + "\n"
+	got := Text(raw)
+	if !json.Valid([]byte(got.Text)) || !strings.HasPrefix(got.Text, " \n{ "+untouched) || !strings.HasSuffix(got.Text, "}} \n") ||
+		strings.Contains(got.Text, key) || strings.Contains(got.Text, "sensitive") || !strings.Contains(got.Text, `"<SECRET - ask operator>"`) {
+		t.Errorf("filtered JSON lost evidence or leaked a value: %s", got.Text)
+	}
+	if !got.Redacted || len(got.Findings) != 2 || got.Findings[0] != (Finding{"github_token", 2}) || got.Findings[1] != (Finding{"nested_secret", 1}) {
+		t.Errorf("expected each match exactly once: %+v", got.Findings)
+	}
+	if again := Text(got.Text); again.Redacted || again.Text != got.Text || len(again.Findings) != 0 {
+		t.Errorf("repeated filtering changed a cleaned record: %+v", again)
+	}
+}
+
+func TestStructuralRedactionHandlesEscapesAndRepeatedFields(t *testing.T) {
+	raw := `[{"pa\u0073sword":"first", "password":"second", "value":"\u0067hp_` + strings.Repeat("x", 25) + `"}, {"password":"\u003cSECRET - ask operator\u003e"}]`
+	got := Text(raw)
+	if !json.Valid([]byte(got.Text)) || strings.Contains(got.Text, "first") || strings.Contains(got.Text, "second") || strings.Contains(got.Text, "xxxx") ||
+		strings.Count(got.Text, "<SECRET - ask operator>") != 2 || !strings.Contains(got.Text, `"\u003cSECRET - ask operator\u003e"`) {
+		t.Fatalf("escaped or duplicate JSON fields were mishandled: %s", got.Text)
+	}
+}
+
+func TestStructuralRedactionPreservesOuterWhitespaceAndCountsInlineMatchesOnce(t *testing.T) {
+	raw := "\u00a0" + `{"password":"sensitive","body":"token: ghp_` + strings.Repeat("a", 32) + `"}` + "\u00a0"
+	got := Text(raw)
+	if strings.Contains(got.Text, "sensitive") || !strings.HasPrefix(got.Text, "\u00a0{") || !strings.HasSuffix(got.Text, "}\u00a0") ||
+		len(got.Findings) != 2 || got.Findings[0] != (Finding{"github_token", 1}) || got.Findings[1] != (Finding{"nested_secret", 1}) {
+		t.Fatalf("expected one mask per value and unchanged outer whitespace: %+v", got)
+	}
+	if twice := Text(got.Text); twice.Redacted || twice.Text != got.Text {
+		t.Fatalf("repeated redaction changed the cleaned record: %+v", twice)
+	}
+}
+
+func TestImageDataURIAndImageMagicAreRedacted(t *testing.T) {
+	got := Text("preview=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE")
+	if !got.Redacted || strings.Contains(got.Text, "iVBOR") {
+		t.Fatalf("image data URI survived: %s", got.Text)
+	}
+	raw := []byte("\x89PNG\r\n\x1a\nsynthetic-image-data")
+	redacted, finding, changed := RedactImageBytes(raw)
+	if !changed || finding.Rule != "image_magic" {
+		t.Fatal("image magic was not detected")
+	}
+	if string(redacted) == string(raw) || !strings.Contains(string(redacted), "IMAGE_BINARY") {
+		t.Fatalf("image bytes were not structurally replaced: %q", redacted)
 	}
 }

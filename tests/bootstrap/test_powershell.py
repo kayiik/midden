@@ -31,7 +31,8 @@ PANDOC_URL = "https://github.com/jgm/pandoc/releases/download/3.12/" + PANDOC_AS
 PANDOC_TAKE = {"pandoc-3.12/pandoc.exe": "app/tools/pandoc.exe", "pandoc-3.12/COPYING.rtf": "app/tools/COPYING.rtf",
                "pandoc-3.12/COPYRIGHT.txt": "app/tools/COPYRIGHT.txt"}
 START = Path("Microsoft") / "Windows" / "Start Menu" / "Programs" / "Midden.lnk"
-SKILLS = ("midden-investigation", "midden-article", "midden-presentation", "midden-long-form")
+SKILLS = ("midden-investigation", "midden-article", "midden-presentation", "midden-long-form",
+          "midden-short-form", "midden-report", "midden-lessons", "midden-teaching", "midden-media")
 
 
 def digest(data):
@@ -271,6 +272,8 @@ class PowerShellInstallerTests(unittest.TestCase):
             ).encode()
         bundle.update({
             "skills/midden-shared/sources.md": b"Synthetic source guidance.\n",
+            "skills/midden-shared/creation.md": b"Synthetic style, receipts and share-safe workflow.\n",
+            "skills/midden-shared/media.md": b"Synthetic local media contract.\n",
             "skills/midden-shared/dependencies.md": b"Synthetic dependency guidance.\n",
             "skills/midden-shared/inspect_html.py": b"# Synthetic nonexecuted helper.\n",
             "skills/midden-shared/html-inspection.md": b"Synthetic inspection guidance.\n",
@@ -525,6 +528,55 @@ class PowerShellInstallerTests(unittest.TestCase):
                 self.assertEqual(list((home / ".agents" / "skills").iterdir()), [])
                 self.assertEqual(list((project / ".github" / "skills").iterdir()), [])
                 self.assertFalse(install.exists())
+
+    def test_codex_alias_normalizes_one_installation(self):
+        # Fast feature check; the complete two-shell lifecycle remains below.
+        for shell in FIRST:
+            _, install, _, env = self.context(shell)
+            self.run_installer(shell, install, env, "-Mode", "bundle", "-Harness", "codex,agents")
+            home = Path(env["USERPROFILE"])
+            self.assertTrue((home / ".agents" / "skills" / "midden-article" / "SKILL.md").is_file())
+            places = [row for row in receipt_records(install) if row[0] == "place" and row[2] == "skills"]
+            self.assertEqual([(row[3], row[4]) for row in places], [("agents", "user")])
+            self.assertFalse((home / ".codex").exists())
+
+    def test_codex_alias_uses_one_agents_receipt_for_install_upgrade_and_removal(self):
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                _, install, project, env = self.context(shell)
+                home = Path(env["USERPROFILE"])
+                self.run_installer(shell, install, env, "-Mode", "bundle", "-Harness", "codex,agents")
+                user = home / ".agents" / "skills"
+                self.assertTrue((user / "midden-article" / "SKILL.md").is_file())
+                places = [r for r in receipt_records(install) if r[0] == "place" and r[2] == "skills"]
+                self.assertEqual([(r[3], r[4]) for r in places], [("agents", "user")])
+                self.assertFalse((home / ".codex").exists())
+                self.run_installer(shell, install, env, "-Mode", "bundle", "-Harness", "agents,codex", "-Project", project)
+                places = [r for r in receipt_records(install) if r[0] == "place" and r[2] == "skills"]
+                self.assertEqual(len(places), 2)
+                self.assertTrue((project / ".agents" / "skills" / "midden-article" / "SKILL.md").is_file())
+                self.run_installer(shell, install, env, "-Upgrade")
+                self.run_installer(shell, install, env, "-Verify", local=False)
+                self.run_installer(shell, install, env, "-Uninstall", "-Harness", "codex", local=False)
+                self.assertFalse((user / "midden-article").exists())
+                self.assertTrue((project / ".agents" / "skills" / "midden-article").exists())
+                self.run_installer(shell, install, env, "-Uninstall", local=False)
+
+    def test_new_outcome_skills_and_legacy_bundle_inventory_both_install(self):
+        for shell in FIRST:
+            _, install, _, env = self.context(shell)
+            self.run_installer(shell, install, env, "-Mode", "bundle", "-Harness", "codex")
+            home = Path(env["USERPROFILE"])
+            self.assertTrue((home / ".agents" / "skills" / "midden-lessons" / "SKILL.md").is_file())
+            self.assertTrue((home / ".agents" / "skills" / "midden-shared" / "creation.md").is_file())
+            self.run_installer(shell, install, env, "-Uninstall", local=False)
+            for name in list(self.products["bundle"]):
+                if any(name.startswith("skills/" + skill + "/") for skill in SKILLS[4:]):
+                    del self.products["bundle"][name]
+            self.write_release()
+            self.run_installer(shell, install, env, "-Mode", "bundle", "-Harness", "claude")
+            self.assertTrue((home / ".claude" / "skills" / "midden-article" / "SKILL.md").is_file())
+            self.run_installer(shell, install, env, "-Uninstall", local=False)
 
     def next_release(self, version="0.0.2"):
         self.version = version

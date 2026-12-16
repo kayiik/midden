@@ -53,16 +53,14 @@ func cmdScan(args []string) error {
 	scannedAt := time.Now()
 	reportErrs(collected.Errors)
 
-	if err := db.PutSessionsWithGeneration(sessions, generation, scannedAt); err != nil {
+	tools := index.AuthoritativeTools(*sc, collected.Complete)
+	indexedIDs, err := db.PutScanSessions(sessions, tools, generation, scannedAt)
+	if err != nil {
 		return fmt.Errorf("index sessions: %w", err)
 	}
 
-	// PutSessions is deliberately an upsert so narrowed commands never erase
-	// unrelated cache rows. A full, error-free scan is different: it is the
-	// one moment absence from an adapter is proof that an indexed session is
-	// gone. Reconcile there, not on every read.
+	// Only complete source inventories establish that an old path is gone.
 	reconciled := index.NewReconcileReport()
-	tools := index.AuthoritativeTools(*sc, collected.Complete)
 	if len(tools) > 0 {
 		authoritative := index.SessionsForTools(sessions, tools)
 		allTools := collected.IsAllSourcesComplete(*sc)
@@ -90,6 +88,10 @@ func cmdScan(args []string) error {
 		start := time.Now()
 
 		for i, s := range sessions {
+			indexedID := indexedIDs[i]
+			if indexedID == "" {
+				continue
+			}
 			// File-backed tools may have an indexed session with no
 			// transcript on disk: the AI CLI recorded metadata but the event log
 			// was never written or has been cleaned up. That is normal, not a
@@ -106,7 +108,7 @@ func cmdScan(args []string) error {
 			}
 
 			srcBytes, srcMtime := index.SourceStamp(s)
-			if !*force && db.ManifestFresh(string(s.Tool), s.ID, srcBytes, srcMtime) {
+			if !*force && db.ManifestFresh(string(s.Tool), indexedID, srcBytes, srcMtime) {
 				res.Skipped++
 				continue
 			}
@@ -125,9 +127,25 @@ func cmdScan(args []string) error {
 				res.Failed++
 				continue
 			}
+			m.SessionID = indexedID
 			if err := db.PutManifest(m, srcBytes, srcMtime); err != nil {
 				res.Failed++
 				continue
+			}
+			if reader, ok := a.(adapter.EvidenceReader); ok {
+				evidence, evidenceErr := reader.ReadEvidence(s, assay.Selection{
+					MaxRecords:   10000,
+					MaxChars:     64 << 10,
+					IncludeTools: false,
+				})
+				if evidenceErr != nil {
+					res.Failed++
+				} else {
+					s.ID = indexedID
+					if err := db.ReplaceSessionRecords(s, index.AssayRecords(s.Tool, indexedID, evidence)); err != nil {
+						res.Failed++
+					}
+				}
 			}
 			res.Assayed++
 			res.Bytes += m.TotalBytes

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ var (
 	testCoreErr  error
 )
 
-// testCore builds the repository's core binary once per test run.
+// testCore shares the runner's hash-bound build, or builds once for plain go test.
 func testCore(t *testing.T) string {
 	t.Helper()
 	testCoreOnce.Do(func() { testCorePath, testCoreErr = buildTestCore() })
@@ -42,6 +43,17 @@ func testCore(t *testing.T) string {
 }
 
 func buildTestCore() (string, error) {
+	if binary, expected := os.Getenv("MIDDEN_TEST_CORE"), os.Getenv("MIDDEN_TEST_CORE_SHA256"); binary != "" || expected != "" {
+		info, err := os.Lstat(binary)
+		if err != nil || !filepath.IsAbs(binary) || !info.Mode().IsRegular() || info.Size() > 256<<20 || len(expected) != 64 {
+			return "", fmt.Errorf("invalid shared test Core binding")
+		}
+		raw, err := os.ReadFile(binary)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != expected {
+			return "", fmt.Errorf("shared test Core bytes do not match their SHA-256 binding")
+		}
+		return binary, nil
+	}
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		return "", err
@@ -74,13 +86,340 @@ func buildTestCore() (string, error) {
 		name += ".exe"
 	}
 	binary := filepath.Join(dir, name)
-	cmd := exec.Command(goTool, "build", "-o", binary, "./cmd/midden")
+	cmd := exec.Command(goTool, "build", "-mod=readonly", "-trimpath", "-o", binary, "./cmd/midden")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build core: %v\n%s", err, output)
 	}
 	return binary, nil
+}
+
+func TestSharedCoreBindingRefusesChangedOrIncompleteBytes(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "fixture-core")
+	writeTestFile(t, binary, "synthetic build")
+	t.Setenv("MIDDEN_TEST_CORE", binary)
+	t.Setenv("MIDDEN_TEST_CORE_SHA256", fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic build"))))
+	if got, err := buildTestCore(); err != nil || got != binary {
+		t.Fatalf("bound Core = %q, %v", got, err)
+	}
+	writeTestFile(t, binary, "changed bytes")
+	if _, err := buildTestCore(); err == nil {
+		t.Fatal("changed shared Core was accepted")
+	}
+	t.Setenv("MIDDEN_TEST_CORE_SHA256", "")
+	if _, err := buildTestCore(); err == nil {
+		t.Fatal("incomplete shared Core binding was accepted")
+	}
+}
+
+func TestCustomHarnessProfilesAreValidatedAndForwardedSafely(t *testing.T) {
+	dir := t.TempDir()
+	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	invalid := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"SQLite Custom","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_ROOT"}}`
+	if err := os.WriteFile(filepath.Join(dir, "sqlite.json"), []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	builtinOverride := `{"schema":"midden.harness-profile/v1","tool":"claude","display_name":"Claude Custom","driver":"sqlite-store","tested_versions":["2.1.233","2.1.272"],"discovery":{"default_root":"~/.claude","env_var":"MIDDEN_CLAUDE_DB","sessions_subdir":"projects","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "claude.json"), []byte(builtinOverride), 0600); err != nil {
+		t.Fatal(err)
+	}
+	secretNamed := `{"schema":"midden.harness-profile/v1","tool":"secret-custom","display_name":"Secret Named","driver":"jsonl-tree","discovery":{"env_var":"MIDDEN_API_KEY_FILE","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "secret.json"), []byte(secretNamed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", dir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", filepath.Join(t.TempDir(), "gemini"))
+	t.Setenv("MIDDEN_SQLITE_ROOT", filepath.Join(t.TempDir(), "sqlite"))
+	t.Setenv("MIDDEN_CLAUDE_DB", filepath.Join(t.TempDir(), "claude.db"))
+	t.Setenv("MIDDEN_API_KEY_FILE", "synthetic-secret")
+
+	opts := testOptions(t)
+	opts.Core = testCore(t)
+	app, err := NewApp(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	profiles := app.harnessProfiles
+	if !allowedSourceTool("gemini", profiles) {
+		t.Fatal("jsonl-tree custom profile was not allowed")
+	}
+	if allowedSourceTool("sqlite-custom", profiles) {
+		t.Fatal("sqlite custom profile was allowed")
+	}
+	if !allowedSourceTool("claude", profiles) {
+		t.Fatal("built-in sqlite profile override was rejected")
+	}
+	if allowedSourceTool("unknown-custom", profiles) {
+		t.Fatal("unknown custom profile was allowed")
+	}
+	setup := app.kernelSetup(os.Args[0])
+	if setup.CoreEnv["MIDDEN_HARNESS_DIR"] != dir {
+		t.Fatalf("harness directory not forwarded: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] == "" {
+		t.Fatalf("jsonl-tree custom env not forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_SQLITE_ROOT"]; ok {
+		t.Fatalf("sqlite custom env was forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_CLAUDE_DB"]; ok {
+		t.Fatalf("built-in override env was forwarded as a custom binding: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_API_KEY_FILE"]; ok {
+		t.Fatalf("credential-shaped custom env was forwarded: %+v", setup.CoreEnv)
+	}
+	if _, ok := setup.CoreEnv["MIDDEN_HOME"]; !ok {
+		t.Fatalf("Core state missing: %+v", setup.CoreEnv)
+	}
+}
+
+func TestRealCoreStartupAndGeminiViewPreserveAmbientCustomBinding(t *testing.T) {
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "harnesses")
+	geminiStore := filepath.Join(dir, "sources", "gemini")
+	claudeStore := filepath.Join(dir, "sources", "claude")
+	codexStore := filepath.Join(dir, "sources", "codex")
+	for _, path := range []string{profileDir, geminiStore, claudeStore, codexStore} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl","id_prefix":"gem_"},"records":{"peek_lines":50,"type_path":"event","timestamp_path":"at","cwd_path":"dir","version_paths":["gemini_version"],"role_path":"role","text_paths":["parts"],"text_block_types":["text"],"turn_types":["turn"],"turn_roles":["user","assistant"],"count_full_turns":true}}`
+	if err := os.WriteFile(filepath.Join(profileDir, "gemini.json"), []byte(profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	transcriptDir := filepath.Join(geminiStore, "chats", "proj")
+	if err := os.MkdirAll(transcriptDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	transcript := strings.Join([]string{
+		`{"event":"turn","at":"2026-10-01T12:00:00Z","dir":"/synthetic/gemini","gemini_version":"1.2.0","role":"user","parts":[{"type":"text","text":"Gemini startup parity fixture."}]}`,
+		`{"event":"turn","at":"2026-10-01T12:01:00Z","dir":"/synthetic/gemini","gemini_version":"1.2.0","role":"assistant","parts":[{"type":"text","text":"Gemini startup parity result."}]}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(transcriptDir, "gem_battle_01.jsonl"), []byte(transcript), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", profileDir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", geminiStore)
+	t.Setenv("MIDDEN_CLAUDE_ROOT", claudeStore)
+	t.Setenv("MIDDEN_CODEX_ROOT", codexStore)
+	t.Setenv("MIDDEN_COPILOT_ROOT", "")
+	t.Setenv("MIDDEN_OPENCODE_DB", "")
+
+	app, err := NewApp(Options{
+		Data: filepath.Join(dir, "app-data"),
+		Core: testCore(t),
+		SourceEnv: map[string]string{
+			"MIDDEN_CLAUDE_ROOT":  claudeStore,
+			"MIDDEN_COPILOT_ROOT": "",
+			"MIDDEN_CODEX_ROOT":   codexStore,
+			"MIDDEN_OPENCODE_DB":  "",
+		},
+		CoreEnv: map[string]string{"MIDDEN_HOME": filepath.Join(dir, "core-state")},
+	})
+	if err != nil {
+		t.Fatalf("App startup with ambient Gemini binding failed: %v", err)
+	}
+	t.Cleanup(app.Close)
+	setup := app.kernelSetup(os.Args[0])
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] != geminiStore {
+		t.Fatalf("kernel snapshot dropped Gemini binding: %+v", setup.CoreEnv)
+	}
+	opened := expectCore(t, app, "POST", "/api/core/views",
+		map[string]any{"tool": "gemini", "session": "gem_battle_01", "limit": 10, "chars": 400}, 200)
+	if opened["schema"] != "midden.source-view/v1" {
+		t.Fatalf("Gemini view: %v", opened)
+	}
+	records := list(t, opened, "records")
+	if len(records) != 2 {
+		t.Fatalf("Gemini view records: %+v", records)
+	}
+}
+
+func TestRealCoreClaudeOnlyExcludesCustomDefault(t *testing.T) {
+	dir := t.TempDir()
+	geminiStore := filepath.Join(dir, "sources", "gemini")
+	profileDir := filepath.Join(dir, "harnesses")
+	if err := os.MkdirAll(profileDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","discovery":{"default_root":"../sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(profileDir, "gemini.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", profileDir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", "")
+	claudeStore := filepath.Join(dir, "sources", "claude")
+	app, err := NewApp(Options{
+		Data: filepath.Join(geminiStore, "app-data"),
+		Core: testCore(t),
+		SourceEnv: map[string]string{
+			"MIDDEN_CLAUDE_ROOT":  claudeStore,
+			"MIDDEN_COPILOT_ROOT": "",
+			"MIDDEN_CODEX_ROOT":   "",
+			"MIDDEN_OPENCODE_DB":  "",
+			"MIDDEN_GEMINI_ROOT":  "",
+		},
+		CoreEnv: map[string]string{"MIDDEN_HOME": filepath.Join(dir, "core-state")},
+	})
+	if err != nil {
+		t.Fatalf("Claude-only scope should exclude Gemini default: %v", err)
+	}
+	t.Cleanup(app.Close)
+	setup := app.kernelSetup(os.Args[0])
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] != "" {
+		t.Fatalf("Claude-only kernel inherited Gemini default: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_SOURCES_ONLY"] != "1" {
+		t.Fatalf("Claude-only kernel missed strict scope marker: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_CLAUDE_ROOT"] != claudeStore {
+		t.Fatalf("Claude-only kernel lost Claude root: %+v", setup.CoreEnv)
+	}
+}
+
+func TestRealCoreCustomDefaultOverlapRefusedBeforeDataWrite(t *testing.T) {
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "harnesses")
+	if err := os.MkdirAll(profileDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	geminiStore := filepath.Join(dir, "sources", "gemini")
+	raw := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","discovery":{"default_root":"../sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(profileDir, "gemini.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", profileDir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", "")
+	t.Setenv("MIDDEN_CLAUDE_ROOT", "")
+	t.Setenv("MIDDEN_COPILOT_ROOT", "")
+	t.Setenv("MIDDEN_CODEX_ROOT", "")
+	t.Setenv("MIDDEN_OPENCODE_DB", "")
+	data := filepath.Join(geminiStore, "app-data")
+	app, err := NewApp(Options{
+		Data:    data,
+		Core:    testCore(t),
+		CoreEnv: map[string]string{"MIDDEN_HOME": filepath.Join(dir, "core-state")},
+	})
+	if err == nil {
+		if app != nil {
+			app.Close()
+		}
+		t.Fatal("custom Gemini default overlap was accepted")
+	}
+	if _, statErr := os.Lstat(data); !os.IsNotExist(statErr) {
+		t.Fatalf("overlap refusal wrote App data: %v", statErr)
+	}
+}
+
+func TestRealCoreStrictEmptyDoesNotUsePersonalFallback(t *testing.T) {
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "harnesses")
+	if err := os.MkdirAll(profileDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","discovery":{"default_root":"../sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(profileDir, "gemini.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", profileDir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", "")
+	personalClaude := filepath.Join(dir, "personal", "claude")
+	t.Setenv("MIDDEN_CLAUDE_ROOT", personalClaude)
+	app, err := NewApp(Options{
+		Data: filepath.Join(personalClaude, "app-data"),
+		Core: testCore(t),
+		CoreEnv: map[string]string{
+			"MIDDEN_HOME":         filepath.Join(dir, "core-state"),
+			"MIDDEN_SOURCES_ONLY": "1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("strict-empty scope failed outside selected sources: %v", err)
+	}
+	t.Cleanup(app.Close)
+	setup := app.kernelSetup(os.Args[0])
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] != "" {
+		t.Fatalf("strict-empty scope inherited Gemini default: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_SOURCES_ONLY"] != "1" {
+		t.Fatalf("strict-empty scope marker missing: %+v", setup.CoreEnv)
+	}
+}
+
+func TestKernelSetupUsesCachedHarnessSnapshotWithoutRereadingFiles(t *testing.T) {
+	dir := t.TempDir()
+	core := testCore(t)
+	for key := range fixedSourceEnvironmentNames {
+		t.Setenv(key, "")
+	}
+	t.Setenv(sourcesOnlyEnvironmentName, "")
+	if err := os.Unsetenv(sourcesOnlyEnvironmentName); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"./sources/gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	profilePath := filepath.Join(dir, "gemini.json")
+	if err := os.WriteFile(profilePath, []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", dir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", "")
+
+	app, err := NewApp(Options{
+		Data:      filepath.Join(t.TempDir(), "app-data"),
+		Core:      core,
+		SourceEnv: map[string]string{},
+		CoreEnv:   map[string]string{"MIDDEN_HOME": filepath.Join(t.TempDir(), "core-state")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	if err := os.WriteFile(profilePath, []byte(`{"schema":"invalid","tool":"broken"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	setup := app.kernelSetup(os.Args[0])
+	expectedRoot := filepath.Join(dir, "sources", "gemini")
+	if setup.CoreEnv["MIDDEN_GEMINI_ROOT"] != expectedRoot {
+		t.Fatalf("kernel setup discarded cached custom binding: %+v", setup.CoreEnv)
+	}
+	if setup.CoreEnv["MIDDEN_HARNESS_DIR"] != dir {
+		t.Fatalf("kernel setup did not retain validated harness directory: %+v", setup.CoreEnv)
+	}
+}
+
+func TestStatusReportsDiscoveredHarnessNames(t *testing.T) {
+	dir := t.TempDir()
+	valid := `{"schema":"midden.harness-profile/v1","tool":"gemini","display_name":"Gemini CLI","driver":"jsonl-tree","tested_versions":["1.0.0","1.5.0"],"discovery":{"default_root":"~/.gemini","env_var":"MIDDEN_GEMINI_ROOT","sessions_subdir":"chats","file_ext":".jsonl"}}`
+	if err := os.WriteFile(filepath.Join(dir, "gemini.json"), []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unsupported := `{"schema":"midden.harness-profile/v1","tool":"sqlite-custom","display_name":"SQLite Custom","driver":"sqlite-store","discovery":{"env_var":"MIDDEN_SQLITE_ROOT"}}`
+	if err := os.WriteFile(filepath.Join(dir, "sqlite.json"), []byte(unsupported), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIDDEN_HARNESS_DIR", dir)
+	t.Setenv("MIDDEN_GEMINI_ROOT", filepath.Join(t.TempDir(), "gemini"))
+
+	app := coreApp(t)
+	status := app.Status()
+	harnesses, ok := status["harnesses"].(map[string]string)
+	if !ok {
+		t.Fatalf("status harnesses missing: %T %v", status["harnesses"], status)
+	}
+	if harnesses["gemini"] != "Gemini CLI" {
+		t.Fatalf("status harness names: %+v", harnesses)
+	}
+	if _, exists := harnesses["sqlite-custom"]; exists {
+		t.Fatalf("unsupported sqlite custom profile entered the status dropdown: %+v", harnesses)
+	}
 }
 
 // coreApp is an app bound to the real core and a synthetic Claude store only.
@@ -279,6 +618,13 @@ func TestPersonDoorCollectsListsAndVerifiesSources(t *testing.T) {
 	plan, correction := fmt.Sprint(records[1]["id"]), fmt.Sprint(records[3]["id"])
 
 	selected := expectCore(t, app, "POST", "/api/core/collect", map[string]any{"views": []string{view}, "records": []string{plan, correction}, "out": "sources/selected"}, 200)
+	portable := expectCore(t, app, "POST", "/api/core/collect", map[string]any{
+		"views": []string{view}, "records": []string{plan, correction}, "out": "sources/portable", "omitWorkspace": true,
+	}, 200)
+	if portable["records_digest"] != selected["records_digest"] ||
+		strings.Contains(readTestFile(t, filepath.Join(app.paths.Files, "sources", "portable", "manifest.json")), `"workspace":`) {
+		t.Fatal("portable handoff must omit workspace paths without changing records")
+	}
 	if selected["record_count"] != float64(2) {
 		t.Fatalf("collect: %v", selected)
 	}
@@ -318,7 +664,7 @@ func TestPersonDoorCollectsListsAndVerifiesSources(t *testing.T) {
 		paths = append(paths, fmt.Sprint(info["path"]))
 	}
 	// The kernel's own history sits outside the person's files, so a folder of theirs may be named sessions.
-	if want := []string{"deep/b/c/d/e", "sessions/copy", "sources/all", "sources/selected"}; !slices.Equal(paths, want) {
+	if want := []string{"deep/b/c/d/e", "sessions/copy", "sources/all", "sources/portable", "sources/selected"}; !slices.Equal(paths, want) {
 		t.Fatalf("collections %v, want %v", paths, want)
 	}
 

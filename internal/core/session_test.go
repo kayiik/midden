@@ -109,6 +109,17 @@ func TestScopeMatch(t *testing.T) {
 	}
 }
 
+func TestSessionKeyIsPathSalted(t *testing.T) {
+	a := NewSessionKey(ToolClaude, "fixture", `/work/a`)
+	b := NewSessionKey(ToolClaude, "fixture", `/work/b`)
+	if a.Fingerprint() == b.Fingerprint() {
+		t.Fatal("same session id on different source paths had the same key")
+	}
+	if a.Fingerprint() == "" || b.Fingerprint() == "" {
+		t.Fatal("session key fingerprint was empty")
+	}
+}
+
 func TestNoiseIsHiddenButNotLost(t *testing.T) {
 	noisy := Session{Tool: ToolCopilot, Noise: true, Updated: time.Now()}
 

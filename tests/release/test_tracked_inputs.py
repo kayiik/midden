@@ -44,6 +44,9 @@ class TrackedInputTests(unittest.TestCase):
                 "skills/midden-shared/LICENSE", "skills/midden-shared/sources.md",
                 "skills/midden-investigation/SKILL.md", "skills/midden-article/SKILL.md",
                 "skills/midden-presentation/SKILL.md", "skills/midden-long-form/SKILL.md",
+                "skills/midden-short-form/SKILL.md", "skills/midden-report/SKILL.md",
+                "skills/midden-lessons/SKILL.md", "skills/midden-teaching/SKILL.md", "skills/midden-media/SKILL.md",
+                "skills/midden-skill-builder/SKILL.md", "skills/midden-flow-builder/SKILL.md", "skills/midden-corpus-builder/SKILL.md",
             })
 
     def test_ignored_local_settings_never_become_release_inputs(self):
@@ -64,6 +67,26 @@ class TrackedInputTests(unittest.TestCase):
                 commit_fixture(root, {"LICENSE": "synthetic license\n", **SKILLS, extra: "synthetic\n"})
                 with self.assertRaises(RuntimeError):
                     BUILD.bundle_inputs(root, "HEAD")
+
+    @staticmethod
+    def tracked_bytecode_files(root):
+        raw = subprocess.check_output(["git", "-C", str(root), "ls-files"], text=True)
+        return [
+            line for line in raw.splitlines()
+            if line.endswith((".pyc", ".pyo")) or "/__pycache__/" in f"/{line}/"
+        ]
+
+    def test_repository_tracks_no_python_bytecode(self):
+        self.assertEqual(self.tracked_bytecode_files(ROOT), [])
+
+    def test_tracked_bytecode_check_flags_committed_pyc(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commit_fixture(root, {"scripts/__pycache__/sample.cpython-312.pyc": "fake bytecode\n"})
+            self.assertEqual(
+                self.tracked_bytecode_files(root),
+                ["scripts/__pycache__/sample.cpython-312.pyc"],
+            )
 
 
 if __name__ == "__main__":

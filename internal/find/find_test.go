@@ -88,9 +88,8 @@ func TestBoundedScanReportsWhatItSkipped(t *testing.T) {
 	if len(res.Hits) != 2 {
 		t.Fatalf("got %d hits, want the 2 requested", len(res.Hits))
 	}
-	if res.Skipped == 0 {
-		t.Error("a bounded scan reported no skipped sessions; the result reads " +
-			"as complete when three sessions were never opened")
+	if res.Scanned != 5 || res.Skipped != 0 || res.Matched != 5 || res.Omitted != 3 {
+		t.Errorf("ranking must scan all candidates and report omitted hits accurately: %+v", res)
 	}
 }
 
@@ -196,5 +195,22 @@ func TestExcerptNeverSplitsRunes(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "…") || !strings.HasSuffix(got, "…") {
 		t.Errorf("clipped excerpt should be marked on both sides: %q", got)
+	}
+}
+
+func TestFindExtractsReadableTextFromJSONLTranscript(t *testing.T) {
+	dir := t.TempDir()
+	s := transcript(t, dir, "s.jsonl",
+		`{"type":"assistant","usage":{"input_tokens":100,"output_tokens":510},"message":{"role":"assistant","content":"Correction: wiring core.SessionKey prevents collisions."}}`,
+	)
+	res := Sessions([]core.Session{s}, "SessionKey", Options{})
+	if len(res.Hits) != 1 {
+		t.Fatalf("expected 1 hit, got %d", len(res.Hits))
+	}
+	if strings.Contains(res.Hits[0].Excerpt, `"output_tokens"`) || strings.Contains(res.Hits[0].Excerpt, `"content":`) {
+		t.Fatalf("excerpt leaked raw JSON metadata: %q", res.Hits[0].Excerpt)
+	}
+	if !strings.Contains(res.Hits[0].Excerpt, "wiring core.SessionKey prevents collisions.") {
+		t.Fatalf("excerpt missing readable text: %q", res.Hits[0].Excerpt)
 	}
 }

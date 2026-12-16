@@ -6,6 +6,7 @@
 package adapter
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,13 @@ import (
 	"strings"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
+	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
+
+// ErrPartialRead marks a readable store with omissions. It is still an
+// incomplete scan for index reconciliation, even if no rows match a filter.
+var ErrPartialRead = errors.New("result is partial")
 
 // Roots names the source-store locations explicitly, so a caller can supply
 // them instead of having them resolved from the user profile.
@@ -22,12 +29,17 @@ import (
 // human-facing CLI has always done. Each field is independent: supplying one
 // root does not change how the others resolve.
 type Roots struct {
-	// Copilot and Claude are store ROOT DIRECTORIES (~/.copilot, ~/.claude).
+	// Copilot, Claude and Codex are store ROOT DIRECTORIES (~/.copilot,
+	// ~/.claude, ~/.codex).
 	Copilot string
 	Claude  string
+	Codex   string
 	// Opencode is the DATABASE FILE, not a directory, because that is what
 	// the adapter opens.
 	Opencode string
+	// Extra supplies explicit roots for any user-configured harness profiles
+	// keyed by tool name (e.g. "gemini").
+	Extra map[string]string
 	// Strict disables ambient fallback to user-profile resolution, restricting
 	// adapters only to the explicitly supplied roots.
 	Strict bool
@@ -36,38 +48,44 @@ type Roots struct {
 // AllWithRoots returns every adapter, using explicit roots where supplied and
 // falling back to user-profile resolution where not.
 func AllWithRoots(r Roots) []core.Adapter {
-	if r.Strict {
-		var out []core.Adapter
-		if r.Copilot != "" {
-			c := NewCopilot()
-			c.Root = r.Copilot
-			out = append(out, c)
+	copilot, _ := ResolveExplicitRoot(r.Copilot)
+	claude, _ := ResolveExplicitRoot(r.Claude)
+	opencode, _ := ResolveExplicitRoot(r.Opencode)
+	codex, _ := ResolveExplicitRoot(r.Codex)
+	config := map[string]string{
+		"copilot":  copilot,
+		"claude":   claude,
+		"opencode": opencode,
+		"codex":    codex,
+		"strict":   fmt.Sprintf("%t", r.Strict),
+	}
+	for k, v := range r.Extra {
+		tool := core.Tool(k)
+		if harness.IsBuiltinTool(tool) || k == "strict" {
+			continue
 		}
-		if r.Claude != "" {
-			c := NewClaude()
-			c.Root = r.Claude
-			out = append(out, c)
+		if p := harness.Get(tool); p != nil && (p.Driver != harness.DriverJSONLTree || !harness.IsSafeDiscoveryEnvName(p.Discovery.EnvVar)) {
+			continue
 		}
-		if r.Opencode != "" {
-			o := NewOpencode()
-			o.DB = r.Opencode
-			out = append(out, o)
+		if path, err := ResolveExplicitRoot(v); err == nil && path != "" {
+			config[k] = path
 		}
-		return out
 	}
-	copilot := NewCopilot()
-	if r.Copilot != "" {
-		copilot.Root = r.Copilot
+	var out []core.Adapter
+	for _, source := range middenplugin.All() {
+		tool := source.Tool()
+		if r.Strict && (harness.IsBuiltinTool(tool) || harness.Get(tool) != nil) &&
+			(tool == "strict" || config[string(tool)] == "") {
+			continue
+		}
+		if source.Provider() == nil {
+			continue
+		}
+		if a := source.Provider().New(config); a != nil {
+			out = append(out, a)
+		}
 	}
-	claude := NewClaude()
-	if r.Claude != "" {
-		claude.Root = r.Claude
-	}
-	opencode := NewOpencode()
-	if r.Opencode != "" {
-		opencode.DB = r.Opencode
-	}
-	return []core.Adapter{copilot, claude, opencode}
+	return out
 }
 
 // FindWithRoots resolves one adapter using explicit roots.
@@ -135,7 +153,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			return nil, []error{fmt.Errorf("invalid exact session key %q", key)}
 		}
 		tool := core.Tool(parts[0])
-		if tool != core.ToolCopilot && tool != core.ToolClaude && tool != core.ToolOpencode {
+		if !core.KnownTool(tool) {
 			return nil, []error{fmt.Errorf("unknown session tool %q", parts[0])}
 		}
 		if wanted[tool] == nil {
@@ -193,6 +211,7 @@ func collectExactFrom(keys []string, adapters []core.Adapter) ([]core.Session, [
 			}
 		}
 	}
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out, errs
 }
@@ -292,6 +311,7 @@ func collectFrom(sc core.Scope, adapters []core.Adapter) ([]core.Session, Collec
 	}
 	reportProgress("")
 
+	out = core.ResolveSessionKeys(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 
 	if sc.Limit > 0 && len(out) > sc.Limit {
@@ -416,14 +436,8 @@ func toolsForIDs(sc core.Scope, adapters []core.Adapter) map[core.Tool]bool {
 	return out
 }
 
-// toolFromID reports which tool an id belongs to when its shape says so.
-//
-// Only opencode prefixes its identifiers. Claude and Copilot use bare UUIDs
-// that carry no origin, so they are not narrowable and the caller falls back to
-// scanning -- correctness first, speed only where the id is self-describing.
+// toolFromID reports which tool an id belongs to when its shape says so,
+// driven by the id_prefix fields declared in active harness profiles.
 func toolFromID(id string) (core.Tool, bool) {
-	if strings.HasPrefix(id, "ses_") {
-		return core.ToolOpencode, true
-	}
-	return "", false
+	return harness.ToolForIDPrefix(id)
 }

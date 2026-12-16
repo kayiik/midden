@@ -132,6 +132,7 @@ func TestFullScopeAndAuthoritativeTools(t *testing.T) {
 		"workspace": {Workspace: "project"},
 		"repo":      {Repo: "repo"},
 		"id":        {IDPrefix: "abc"},
+		"exact":     {IDs: []string{"abc"}},
 		"limit":     {Limit: 10},
 	} {
 		if FullScope(scope) {
@@ -180,6 +181,21 @@ func TestOlderScanCannotDeleteNewerSession(t *testing.T) {
 	}
 	if err := db.PutSessionsWithGeneration([]core.Session{session}, newer, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+	if err := db.ReplaceSessionRecords(session, []FTSRecord{{Body: "newer evidence"}}); err != nil {
+		t.Fatal(err)
+	}
+	// An older observation of a different path must neither invalidate the
+	// newer evidence nor return an ID for the caller to write an assay under.
+	stale := session
+	stale.Dir = t.TempDir()
+	ids, err := db.PutScanSessions([]core.Session{stale}, []core.Tool{session.Tool}, old, time.Now())
+	if err != nil || len(ids) != 1 || ids[0] != "" {
+		t.Fatalf("stale scan received a writable ID: %v, %v", ids, err)
+	}
+	hits, err := db.SearchFTS("newer", core.Scope{}, 1)
+	if err != nil || len(hits) != 1 || hits[0].Body != "newer evidence" {
+		t.Fatalf("stale scan invalidated newer evidence: %v, %v", hits, err)
 	}
 
 	// This models a slower scan that started before the session existed. Its

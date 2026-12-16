@@ -12,6 +12,7 @@
 *.so
 *.dylib
 *.test
+!Dockerfile.test
 *.out
 go.work
 go.work.sum
@@ -38,12 +39,21 @@ node_modules/
 # Generated quality and UAT evidence
 /.quality-run/
 
+# Standalone battle-test runner local config and run artifacts
+/battle/config.local.yaml
+/battle/runs/
+
 # Editor / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
 
 # Env
 .env

@@ -152,10 +152,8 @@ func (d *DB) reconcile(sessions []core.Session, tools []core.Tool, generation in
 				string(tool), id, generation, time.Now().Unix()); err != nil {
 				return report, fmt.Errorf("tombstone ghost %s/%s: %w", tool, id, err)
 			}
-			// Remove the manifest first. SQLite foreign keys are intentionally
-			// not assumed here because older index files predate them.
-			if _, err := tx.Exec(`DELETE FROM manifests WHERE tool = ? AND id = ?`, string(tool), id); err != nil {
-				return report, fmt.Errorf("delete manifest %s/%s: %w", tool, id, err)
+			if err := deleteSessionEvidence(tx, tool, id); err != nil {
+				return report, err
 			}
 			if _, err := tx.Exec(`DELETE FROM sessions WHERE tool = ? AND id = ?`, string(tool), id); err != nil {
 				return report, fmt.Errorf("delete ghost %s/%s: %w", tool, id, err)
@@ -255,6 +253,16 @@ func (d *DB) reconcile(sessions []core.Session, tools []core.Tool, generation in
 	return report, nil
 }
 
+func deleteSessionEvidence(tx *sql.Tx, tool core.Tool, id string) error {
+	if _, err := tx.Exec(`DELETE FROM manifests WHERE tool=? AND id=?`, tool, id); err != nil {
+		return fmt.Errorf("delete manifest %s/%s: %w", tool, id, err)
+	}
+	if _, err := tx.Exec(`DELETE FROM records_fts WHERE tool=? AND session_id=?`, tool, id); err != nil {
+		return fmt.Errorf("delete search index %s/%s: %w", tool, id, err)
+	}
+	return nil
+}
+
 func duplicateArtifactUIDs(tx *sql.Tx) ([]string, error) {
 	rows, err := tx.Query(`
 		SELECT a.uid
@@ -301,6 +309,7 @@ func FullScope(sc core.Scope) bool {
 		sc.Workspace == "" &&
 		sc.Repo == "" &&
 		sc.IDPrefix == "" &&
+		len(sc.IDs) == 0 &&
 		sc.Limit == 0
 }
 

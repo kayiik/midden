@@ -1,0 +1,25 @@
+id: s5_models_assistant_mcp_and_turns
+title: "Real compa-kernel + midden-core MCP turns: Connect model, tool probe, Question & Approval cards, Stop & Delete"
+resource_key: s5_synthetic
+store_mode: synthetic
+require_write_approval: true
+steps:
+  - id: open_app
+    verb: open_app
+
+  - id: collect_evidence_for_live_assistant
+    verb: filter_sessions
+    select_tool: "claude"
+    open_session_containing: "Fix the CSV importer rollback"
+
+  - id: save_collection
+    verb: collect_evidence
+    records: 2
+    out: "sources/importer-battle"
+
+  - id: full_live_kernel_assistant_and_mcp_workflow
+    verb: exercise_live_kernel_assistant
+    collection: "sources/importer-battle"
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

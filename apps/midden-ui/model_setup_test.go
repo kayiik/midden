@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +114,7 @@ func TestModelCheckRequiresAToolCapableResponse(t *testing.T) {
 		t.Fatalf("create: %d %s", reply.code, reply.raw)
 	}
 	reply := callModels(t, app, "POST", "/api/models/instances/custom_openai/check", map[string]string{"model": "text-only"})
-	if reply.code != 200 || reply.Status != "failed" || !strings.Contains(reply.Message, "required tool call") {
+	if reply.code != 200 || reply.Status != "failed" || !strings.Contains(reply.Message, "answered without calling the tool") {
 		t.Fatalf("text-only model passed the check: %d %s", reply.code, reply.raw)
 	}
 	state := callModels(t, app, "GET", "/api/models/state", nil)
@@ -167,6 +166,40 @@ func TestProviderErrorsNeverRepeatTheKey(t *testing.T) {
 	}
 	if len(callModels(t, app, "GET", "/api/models/state", nil).State.Instances) != 1 {
 		t.Fatal("a refused connection was saved")
+	}
+}
+
+// A model change holds Compa's provider instance lock for the whole change,
+// so a compa-kernel model command on the same kernel folder takes turns with
+// it.
+func TestModelChangesTakeTurnsWithCompasInstanceCommands(t *testing.T) {
+	service := fakeModelService(t, "", true, "alpha", "beta")
+	app := newTestApp(t)
+	if reply := callModels(t, app, "POST", "/api/models/instances", map[string]string{"providerKind": "custom_openai", "endpoint": service.URL + "/v1"}); reply.code != 200 {
+		t.Fatalf("create: %d %s", reply.code, reply.raw)
+	}
+	if _, err := os.Stat(filepath.Join(app.paths.Kernel, "provider-instances.flock")); err != nil {
+		t.Fatalf("the change did not take Compa's instance lock: %v", err)
+	}
+	held, release := make(chan struct{}), make(chan struct{})
+	go withFileLock(filepath.Join(app.paths.Kernel, "provider-instances"), func() error {
+		close(held)
+		<-release
+		return nil
+	})
+	<-held
+	done := make(chan modelReply, 1)
+	go func() {
+		done <- callModels(t, app, "PUT", "/api/models/default", map[string]string{"selection": "custom_openai/beta"})
+	}()
+	select {
+	case reply := <-done:
+		t.Fatalf("the change ran while Compa held the instance lock: %d %s", reply.code, reply.raw)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if reply := <-done; reply.code != 200 || reply.State.DefaultModel != "custom_openai/beta" {
+		t.Fatalf("the change after the lock: %d %s", reply.code, reply.raw)
 	}
 }
 
@@ -311,6 +344,18 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	if state.DefaultModel != keyless[0].ID+"/free-chat" || !state.Configured || strings.Join(state.ActiveModels, ",") != keyless[0].ID+"/free-chat" {
 		t.Fatalf("free default: %+v", state)
 	}
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{keyless[0].ID: {"free-chat": modelCheck{Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw, _ := json.Marshal(app.Status()["model"])
+		var selected struct{ FreeCheck string }
+		if err := json.Unmarshal(raw, &selected); err != nil || selected.FreeCheck != status {
+			t.Errorf("chat cannot distinguish a text reply from a %s tool check: %s", status, raw)
+		}
+	}
 	freeRunner = func(context.Context, string, []string) ([]byte, error) {
 		return []byte("Probing the free providers that need no key...\nError: auto-connect free failed: synthetic refusal\n"), errors.New("exit status 1")
 	}
@@ -318,6 +363,88 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	if failed.code != http.StatusBadGateway || !strings.Contains(failed.Error, "synthetic refusal") {
 		t.Fatalf("a failed check: %d %s", failed.code, failed.raw)
 	}
+}
+
+func TestFreeModelCheckRestoresMiddenHookAndMCPEnvAfterCompaRedactsConfig(t *testing.T) {
+	app := newTestApp(t)
+	core := filepath.Join(t.TempDir(), "midden")
+	writeTestFile(t, core, "synthetic core marker")
+	app.opts.Core = core
+	app.opts.Kernel = "synthetic-kernel"
+	setup := app.kernelSetup("midden-ui")
+	setup.CoreEnv = map[string]string{"MIDDEN_HOME": app.opts.CoreEnv["MIDDEN_HOME"], "MIDDEN_COPILOT_ROOT": "/synthetic/copilot"}
+	k, err := newKernelProcess(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(k.Close)
+	app.kernel = k
+	if _, err := prepareKernelSettings(k.setup, k.relayURL(), k.relaySecret); err != nil {
+		t.Fatal(err)
+	}
+	previous := freeRunner
+	t.Cleanup(func() { freeRunner = previous })
+	freeRunner = func(_ context.Context, _ string, _ []string) ([]byte, error) {
+		// Simulate compa-kernel model auto-free overwriting env maps with "[NOT_HERE]".
+		corrupted := `{"provider_instances":[{"id":"kilo-code","provider_kind":"kilo_code","state":"enabled"}],"agents":{"defaults":{"model_name":"kilo-code/kilo-auto/free"}},"hooks":{"enabled":true,"processes":{"midden":{"enabled":true,"env":{"MIDDEN_KERNEL_RELAY":"[NOT_HERE]","MIDDEN_KERNEL_RELAY_SECRET":"[NOT_HERE]"}}}},"tools":{"mcp":{"enabled":true,"servers":{"midden-core":{"enabled":true,"env":{"MIDDEN_COPILOT_ROOT":"[NOT_HERE]"}}}}}}`
+		if err := os.WriteFile(kernelConfigPath(app.paths.Kernel), []byte(corrupted), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return []byte("- kilo-code: connected\n"), nil
+	}
+	reply := callModels(t, app, "POST", "/api/models/free", struct{}{})
+	if reply.code != 200 {
+		t.Fatalf("free check: %d %s", reply.code, reply.raw)
+	}
+	raw, err := os.ReadFile(kernelConfigPath(app.paths.Kernel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "[NOT_HERE]") {
+		t.Fatalf("config.json still contains [NOT_HERE] placeholders after auto-free: %s", text)
+	}
+	if !strings.Contains(text, k.relayURL()) || !strings.Contains(text, "/synthetic/copilot") {
+		t.Fatalf("hook relay or Core MCP env was not restored: %s", text)
+	}
+}
+
+func TestTurnAdmissionChecksTheVisibleModelAndFreeToolResult(t *testing.T) {
+	app := newTestApp(t)
+	var ids []string
+	for _, entry := range callModels(t, app, "GET", "/api/models/state", nil).State.Roster {
+		if entry.Keyless {
+			ids = append(ids, entry.ID)
+		}
+	}
+	app.opts.Kernel = "synthetic-kernel"
+	fakeFreeRun(t, ids...)
+	state := callModels(t, app, "POST", "/api/models/free", struct{}{}).State
+	session, _ := app.NewSession("private draft")
+	app.runtime = outcomeEngine{process: func(context.Context, string, string, string) (string, error) { return "Tested.", nil }}
+	url := "/api/sessions/" + session.ID + "/turn"
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{ids[0]: {"free-chat": {Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		visible := state.DefaultModel
+		if status == "tested" {
+			visible = "local/previous"
+		}
+		reply := callCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": visible})
+		if reply.status != 409 {
+			t.Errorf("%s: admitted an unchecked or stale target: %d", status, reply.status)
+			app.wg.Wait()
+		}
+	}
+	saved, _ := app.Session(session.ID)
+	if len(saved.Messages) != 0 || len(saved.Outcomes) != 0 {
+		t.Fatal("refusing a stale model must not append to the conversation")
+	}
+	expectCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": state.DefaultModel}, 202)
+	app.wg.Wait()
 }
 
 func TestFreeResultsReadCompasReport(t *testing.T) {
@@ -415,15 +542,15 @@ func TestModelCheckHoldsTurnsAndChangesUntilItsResultIsSaved(t *testing.T) {
 	probing, release := make(chan struct{}), make(chan struct{})
 	var started sync.Once
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
 		started.Do(func() { close(probing) })
 		select {
 		case <-release:
 		case <-r.Context().Done():
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}]},"finish_reason":"tool_calls"}]}`))
+		answerToolCall(w, body)
 	}))
 	defer service.Close()
 	app := newTestApp(t)

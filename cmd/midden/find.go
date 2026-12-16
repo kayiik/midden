@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -26,20 +27,30 @@ import (
 func cmdFind(args []string) error {
 	fs := flag.NewFlagSet("find", flag.ExitOnError)
 	limit := fs.Int("limit", 15, "maximum sessions to report")
+	offset := fs.Int("offset", 0, "ranked result offset")
 	scanMax := fs.Int("scan", 300, "maximum sessions to open")
 	days := fs.Int("days", 0, "only sessions updated in the last N days")
 	tool := fs.String("tool", "", "restrict to one tool")
+	workspace := fs.String("workspace", "", "workspace substring filter")
+	repo := fs.String("repo", "", "repository substring filter")
+	all := fs.Bool("all", false, "include automated sessions")
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	query := fs.Arg(0)
-	if query == "" {
+	if strings.TrimSpace(query) == "" || fs.NArg() != 1 || len(query) > 300 {
 		return fmt.Errorf("usage: midden find <text> [-days N] [-tool claude] [-limit N]")
 	}
 
-	sc := core.Scope{Days: *days}
+	if *limit < 1 || *limit > 100 || *scanMax < 1 || *scanMax > 10000 || *days < 0 || *days > 3650 || *offset < 0 || *offset > 10000 {
+		return fmt.Errorf("find requires limit 1..100, scan 1..10000 and non-negative days")
+	}
+	sc := core.Scope{Days: *days, Workspace: *workspace, Repo: *repo, IncludeNoise: *all}
 	if *tool != "" {
+		if !core.KnownTool(core.Tool(*tool)) {
+			return fmt.Errorf("unknown tool %q", *tool)
+		}
 		sc.Tools = []core.Tool{core.Tool(*tool)}
 	}
 
@@ -48,22 +59,55 @@ func cmdFind(args []string) error {
 		fmt.Fprintf(os.Stderr, "source store: %v\n", e)
 	}
 
+	// Even a fresh assay indexes sampled previews, not all searchable records.
 	res := find.Sessions(sessions, query, find.Options{
 		MaxSessions: *scanMax,
-		MaxHits:     *limit,
+		MaxHits:     *offset + *limit,
 	})
+	// JSON callers may not receive the source diagnostics on stderr.
+	res.Truncated = res.Truncated || len(errs) > 0
 	// Hits are a session list: the same filtered, bounded titles as ls.
 	for i := range res.Hits {
 		res.Hits[i].Session = material.ListSession(res.Hits[i].Session)
 	}
+	if *offset > len(res.Hits) {
+		return fmt.Errorf("offset exceeds ranked search results")
+	}
+	res.Hits = append([]find.Hit{}, res.Hits[*offset:]...)
+	res.Offset = *offset
+	page := func() {
+		end := *offset + len(res.Hits)
+		res.Omitted = max(0, res.Matched-end)
+		if end < res.Matched {
+			res.NextOffset = &end
+		} else {
+			res.NextOffset = nil
+		}
+	}
+	page()
 
 	if *asJSON {
-		return emitJSON(res)
+		for {
+			raw, _ := json.Marshal(res)
+			if len(raw) <= 16<<10 {
+				break
+			}
+			if len(res.Hits) <= 1 {
+				return fmt.Errorf("one search result exceeds the inline bound")
+			}
+			res.Hits = res.Hits[:len(res.Hits)-1]
+			page()
+		}
+		return emitMaterial(os.Stdout, true, res)
 	}
 
 	if len(res.Hits) == 0 {
-		fmt.Printf("\n  no session transcript contains %q\n", query)
-		fmt.Printf("  scanned %d of %d sessions\n\n", res.Scanned, len(sessions))
+		fmt.Printf("\n  no matches for %q on this page\n", query)
+		fmt.Printf("  scanned %d of %d sessions", res.Scanned, len(sessions))
+		if res.Truncated {
+			fmt.Print("; search was partial")
+		}
+		fmt.Print("\n\n")
 		return nil
 	}
 
@@ -71,8 +115,12 @@ func cmdFind(args []string) error {
 	fmt.Println("  " + render.Rule(60))
 	for _, h := range res.Hits {
 		s := h.Session
+		id := s.ID
+		if id == s.SessionKey().ID {
+			id = shortID(id)
+		}
 		fmt.Printf("\n  [%s] %s  %s  %d match(es)\n",
-			shortID(s.ID), s.Tool, render.Age(s.Age()), h.Matches)
+			id, s.Tool, render.Age(s.Age()), h.Matches)
 		// A title is DERIVED FROM THE FIRST PROMPT -- unbounded prose, not a
 		// label. Printed whole it buried three results under thousands of
 		// characters of instructions.
@@ -86,10 +134,16 @@ func cmdFind(args []string) error {
 	// only its hits reads as a complete answer.
 	fmt.Printf("\n  scanned %d session(s)", res.Scanned)
 	if res.Skipped > 0 {
-		fmt.Printf(", %d not opened (bound reached)", res.Skipped)
+		fmt.Printf(", %d not opened", res.Skipped)
+	}
+	if res.Omitted > 0 {
+		fmt.Printf(", %d additional matches omitted after ranking", res.Omitted)
+	}
+	if res.NextOffset != nil {
+		fmt.Printf("; next ranked page: --offset %d", *res.NextOffset)
 	}
 	if res.Truncated {
-		fmt.Printf("; at least one transcript was read in part")
+		fmt.Print("; search was partial")
 	}
 	fmt.Printf("\n  midden show <id>  |  midden brief <id>\n\n")
 	return nil

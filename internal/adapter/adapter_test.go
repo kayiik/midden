@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/kayiik/midden/internal/core"
+	middenplugin "github.com/kayiik/midden/internal/plugin"
 )
 
 func TestWalkAndResumeIncludesCd(t *testing.T) {
@@ -129,6 +130,52 @@ func sameTools(got, want []core.Tool) bool {
 	return true
 }
 
+type syntheticProvider struct {
+	tool core.Tool
+}
+
+func (p syntheticProvider) New(map[string]string) core.Adapter {
+	return fakeAdapter{tool: p.tool, sessions: []core.Session{{Tool: p.tool, ID: "synthetic-session"}}}
+}
+
+type syntheticPlugin struct {
+	tool core.Tool
+}
+
+func (p syntheticPlugin) Tool() core.Tool {
+	return p.tool
+}
+
+func (p syntheticPlugin) Capabilities() []middenplugin.Capability {
+	return []middenplugin.Capability{middenplugin.ReadSessions, middenplugin.ReadEvidence}
+}
+
+func (p syntheticPlugin) Provider() middenplugin.ProviderFactory {
+	return syntheticProvider{tool: p.tool}
+}
+
+func TestRegisteredSyntheticSourceAddsNoCoreSwitch(t *testing.T) {
+	tool := core.Tool("synthetic")
+	source := syntheticPlugin{tool: tool}
+	if err := middenplugin.Register(source); err != nil {
+		t.Fatal(err)
+	}
+	defer middenplugin.Unregister(tool)
+
+	found := false
+	for _, adapter := range AllWithRoots(Roots{}) {
+		if adapter.Tool() == tool {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("synthetic plugin source was not created by ProviderFactory")
+	}
+	if !core.KnownTool(tool) {
+		t.Fatal("synthetic plugin source was not registered as a known tool")
+	}
+}
+
 func TestShellQuoteEscapes(t *testing.T) {
 	got := shellQuote(`it's fine`)
 	if !strings.HasPrefix(got, "'") || !strings.HasSuffix(got, "'") {
@@ -193,8 +240,13 @@ func TestAdaptersDeclareDistinctTools(t *testing.T) {
 			t.Errorf("Find(%s) returned nil", a.Tool())
 		}
 	}
-	if len(seen) != 3 {
-		t.Errorf("expected 3 adapters, got %d", len(seen))
+	if len(seen) != len(core.Tools) {
+		t.Errorf("expected an adapter for each of the %d tools, got %d", len(core.Tools), len(seen))
+	}
+	for _, tool := range core.Tools {
+		if !seen[tool] {
+			t.Errorf("no adapter reads %s", tool)
+		}
 	}
 }
 

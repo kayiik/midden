@@ -267,7 +267,7 @@ func TestKernelSettingsAddOnlyTheWebChatTheHookAndTheMessageTarget(t *testing.T)
 	env, _ := midden["env"].(map[string]any)
 	if !saved.Hooks.Enabled || midden["enabled"] != true || fmt.Sprint(midden["command"]) != "[/install/midden-ui kernel-hook]" ||
 		env[envKernelRelay] != "http://127.0.0.1:5/relay" || env[envKernelRelaySecret] != "relay-secret" ||
-		fmt.Sprint(midden["intercept"]) != "[approve_tool]" || saved.Hooks.Processes["theirs"] == nil || saved.Hooks.Defaults == nil {
+		fmt.Sprint(midden["intercept"]) != "[approve_tool after_tool]" || saved.Hooks.Processes["theirs"] == nil || saved.Hooks.Defaults == nil {
 		t.Fatalf("hooks = %+v", saved.Hooks)
 	}
 	if saved.Tools["exec"] == nil || saved.Agents["defaults"] == nil {
@@ -308,8 +308,8 @@ func TestKernelVersionIsReadFromItsOutput(t *testing.T) {
 	}
 	if path := os.Getenv("MIDDEN_TEST_KERNEL"); path != "" {
 		version, err := probeKernelVersion(path, t.TempDir())
-		if err != nil || version != "0.0.1" {
-			t.Fatalf("version = %q %v", version, err)
+		if pinned := pinnedKernelVersion(t); err != nil || version != pinned {
+			t.Fatalf("version = %q %v, want the pinned %s", version, err, pinned)
 		}
 	}
 }

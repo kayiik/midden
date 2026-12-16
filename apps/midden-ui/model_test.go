@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -74,7 +75,22 @@ func fakeModelService(t *testing.T, key string, toolCalls bool, models ...string
 			}
 			json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
 		case r.Method == "POST" && r.URL.Path == "/v1/chat/completions":
-			io.Copy(io.Discard, r.Body)
+			var request struct {
+				Stream bool `json:"stream"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			if request.Stream {
+				// As the kernel's requests are answered: a stream of chunks.
+				w.Header().Set("Content-Type", "text/event-stream")
+				if toolCalls {
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":"}}]}}]}`+"\n\n")
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"true}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+				} else {
+					fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"I cannot use tools."},"finish_reason":"stop"}]}`+"\n\n")
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+				return
+			}
 			if toolCalls {
 				w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"check","type":"function","function":{"name":"midden_connection_check","arguments":"{\"ok\":true}"}}]},"finish_reason":"tool_calls"}]}`))
 			} else {
@@ -142,5 +158,19 @@ func TestConfiguredSourceStoreCannotHoldTheAppData(t *testing.T) {
 	opts.SourceEnv = map[string]string{"MIDDEN_CLAUDE_ROOT": opts.Data}
 	if _, err := NewApp(opts); err == nil {
 		t.Fatal("a session record store was accepted as the App's data folder")
+	}
+}
+
+func TestRunArgsRefusesDataInsideSourceStoreWithoutCreatingLock(t *testing.T) {
+	store := t.TempDir()
+	nested := filepath.Join(store, "nested-app-data")
+	t.Setenv("MIDDEN_CLAUDE_ROOT", store)
+	var out strings.Builder
+	err := runArgs([]string{"-data", nested, "-listen", "127.0.0.1:0", "-no-open"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "separate from session records") {
+		t.Fatalf("expected source-store refusal, got err=%v out=%q", err, out.String())
+	}
+	if _, statErr := os.Stat(nested); !os.IsNotExist(statErr) {
+		t.Fatalf("refused launch created directory/lock inside protected store: %v", statErr)
 	}
 }

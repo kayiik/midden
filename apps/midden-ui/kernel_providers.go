@@ -791,57 +791,6 @@ func adoptDefaultModel(cfg *kernelConfig, target string) bool {
 	return true
 }
 
-// probeToolCall asks model for an inert tool call; nothing is executed.
-func probeToolCall(ctx context.Context, provider core.Provider, credential *core.Credential, model string) error {
-	body, err := json.Marshal(map[string]any{
-		"model": model,
-		"messages": []any{map[string]any{"role": "user",
-			"content": "This is a connection check with no user files. Call midden_connection_check with ok=true. Do not answer with prose."}},
-		"tools": []any{map[string]any{"type": "function", "function": map[string]any{
-			"name": "midden_connection_check", "description": "An inert tool-capability probe. No command or file operation is executed.",
-			"parameters": map[string]any{"type": "object", "properties": map[string]any{"ok": map[string]any{"type": "boolean"}},
-				"required": []string{"ok"}, "additionalProperties": false}}}},
-	})
-	if err != nil {
-		return err
-	}
-	response, err := provider.Invoke(ctx, core.Request{Surface: core.ModelSurfaceChatCompletions, Model: model, Body: body,
-		ContentType: core.ContentTypeJSON, Credential: credential})
-	if err != nil {
-		return err
-	}
-	var answer struct {
-		Choices []struct {
-			Message struct {
-				ToolCalls []struct {
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(response.Body, &answer); err != nil {
-		return fmt.Errorf("the service answered with something other than a chat completion: %w", err)
-	}
-	for _, choice := range answer.Choices {
-		for _, call := range choice.Message.ToolCalls {
-			var arguments map[string]any
-			if call.Function.Name != "midden_connection_check" {
-				continue
-			}
-			if err := json.Unmarshal([]byte(call.Function.Arguments), &arguments); err != nil {
-				return fmt.Errorf("the model returned malformed probe arguments: %w", err)
-			}
-			if arguments["ok"] == true {
-				return nil
-			}
-		}
-	}
-	return errors.New("the service responded but did not return the required tool call; this model is not verified for tool use")
-}
-
 // redact replaces every nonempty secret in text.
 func redact(text string, secrets ...string) string {
 	for _, secret := range secrets {

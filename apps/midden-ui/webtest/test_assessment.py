@@ -262,6 +262,50 @@ class AssessmentTests(BrowserCase):
         expect(self.page.locator("#messages .turn-outcome")).to_contain_text("Earlier synthetic failure")
         expect(self.page.locator("#notice")).not_to_be_visible()
 
+    def test_restore_failed_request_includes_selection_without_resending_or_overwriting(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Check the earlier choice.",
+                                    context=[dict(kind="session", tool="copilot", id="recorded")])]
+        session["outcomes"] = [dict(turnId="failed", messageIndex=0, status="failed",
+                                    error="OpenAI-compatible returned HTTP 413 (code=PAYLOAD_TOO_LARGE)")]
+        self.open()
+        expect(self.page.locator("#turnStatus")).not_to_have_text("Ready")
+        note = self.page.locator(".turn-outcome")
+        expect(note).to_contain_text("too large")
+        self.screenshot("failed-turn-recovery.png")
+        restore = note.get_by_role("button", name="Restore draft")
+        self.editor().fill("A different unsent draft.")
+        restore.click()
+        expect(self.editor()).to_have_value("A different unsent draft.")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.editor().fill("")
+        restore.click()
+        expect(self.editor()).to_have_value("Check the earlier choice.")
+        expect(self.page.locator("#contextTray")).to_contain_text("recorded")
+        note.get_by_role("link", name="Change model").click()
+        expect(self.page.locator("#view-models")).to_be_visible()
+        self.nav("Assistant").click()
+        self.page.reload()
+        expect(self.editor()).to_have_value("Check the earlier choice.")
+        expect(self.page.locator("#contextTray")).to_contain_text("recorded")
+        self.assert_no_api_calls("POST", "/api/sessions/s1/turn")
+
+    def test_restore_does_not_overwrite_a_newer_draft_in_another_tab(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Original request.")]
+        session["outcomes"] = [dict(turnId="request", messageIndex=0, status="failed", error="HTTP 429")]
+        self.open()
+        other = self.page.context.new_page()
+        try:
+            other.goto(self.page.url)
+            other.locator("#message").fill("New idea in the other tab.")
+            self.page.get_by_role("button", name="Restore draft").click()
+            expect(self.editor()).to_have_value("")
+            other.reload()
+            expect(other.locator("#message")).to_have_value("New idea in the other tab.")
+        finally:
+            other.close()
+
     def test_pending_permission_is_expanded_after_reload_and_switching(self):
         self.host.active = dict(turnId="pending", sessionId="s1")
         self.host.replay = [dict(type="permission", sessionId="s1", turnId="pending",

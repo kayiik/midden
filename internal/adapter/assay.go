@@ -25,9 +25,7 @@ type EvidenceReader interface {
 type assayHeader struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
-	Message   struct {
-		Role string `json:"role"`
-	} `json:"message"`
+	AgentID   string `json:"agentId"`
 }
 
 // Assay streams a Copilot events.jsonl.
@@ -55,41 +53,15 @@ func (c *Copilot) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manife
 			sc.Observe("unparsed", "", line, time.Time{})
 			return true
 		}
-		sc.Observe(h.Type, roleFromKind(h.Type), line, parseISO(h.Timestamp))
+		role := roleFromKind(h.Type)
+		if h.AgentID != "" && role != "" {
+			role = "subagent:" + role
+		}
+		sc.Observe(h.Type, role, line, parseISO(h.Timestamp))
 		return true
 	})
 	if err != nil {
 		return nil, fmt.Errorf("assay copilot: %w", err)
-	}
-
-	m.Title = s.Title
-	m.Elapsed = time.Since(start)
-	return m, nil
-}
-
-// Assay streams a Claude transcript.
-func (c *Claude) Assay(s core.Session, maxCandidates int) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewScanner(s.ID, string(core.ToolClaude), maxCandidates))
-}
-
-func (c *Claude) ReadEvidence(s core.Session, selection assay.Selection) (*assay.Manifest, error) {
-	return c.scanEvidence(s, assay.NewEvidenceScanner(s.ID, string(core.ToolClaude), selection))
-}
-
-func (c *Claude) scanEvidence(s core.Session, sc *assay.Scanner) (*assay.Manifest, error) {
-	start := time.Now()
-
-	m, err := readFileView(s.TranscriptPath, sc, func(line []byte) bool {
-		var h assayHeader
-		if json.Unmarshal(line, &h) != nil {
-			sc.Observe("unparsed", "", line, time.Time{})
-			return true
-		}
-		sc.Observe(h.Type, h.Message.Role, line, parseISO(h.Timestamp))
-		return true
-	})
-	if err != nil {
-		return nil, fmt.Errorf("assay claude: %w", err)
 	}
 
 	m.Title = s.Title
@@ -173,7 +145,7 @@ func roleFromKind(kind string) string {
 	switch kind {
 	case "user.message":
 		return "user"
-	case "assistant.message":
+	case "assistant.message", "session.task_complete":
 		return "assistant"
 	}
 	return ""

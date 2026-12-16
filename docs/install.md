@@ -62,6 +62,11 @@ curl -fsSL https://kayiik.github.io/midden/install.sh | sh -s -- --mode bundle -
 | `claude` (Claude Code) | `~/.claude/skills` | `DIR/.claude/skills` |
 | `copilot` (GitHub Copilot CLI) | `~/.copilot/skills` | `DIR/.github/skills` |
 | `agents` (agents that read `~/.agents/skills`) | `~/.agents/skills` | `DIR/.agents/skills` |
+| `codex` (Codex CLI; alias of `agents`) | `~/.agents/skills` | `DIR/.agents/skills` |
+
+`codex` and `agents` select the same installation. Naming both writes one
+copy and one `agents` receipt entry; either name can remove that copy.
+Codex's deprecated `~/.codex/skills` fallback is not needed.
 
 - Name several harnesses with `-Harness claude,copilot`, or repeat
   `--harness`.
@@ -94,7 +99,7 @@ lists the options on macOS and Linux.
 | Windows | macOS and Linux | What it does |
 |---|---|---|
 | `-Mode app\|core\|bundle` | `--mode app\|core\|bundle` | What to install; `app` by default. Parts are only ever added; an upgrade without a mode keeps what is installed. |
-| `-Harness NAMES` | `--harness NAME` | `claude`, `copilot` or `agents`. Required for bundle mode; with `-Uninstall`, removes only those copies of the skills. |
+| `-Harness NAMES` | `--harness NAME` | `claude`, `copilot`, `codex` or `agents`. Required for bundle mode; with `-Uninstall`, removes only those copies of the skills. |
 | `-Project DIR` | `--project DIR` | Put the skills in this existing project instead of your own folders. |
 | `-Version X.Y.Z` | `--version X.Y.Z` | Install this release instead of the latest. |
 | `-InstallDir DIR` | `--install-dir DIR` | Use another programs folder. Give it again on every later run. |

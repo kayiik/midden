@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,6 +155,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   bytes          INTEGER,
   noise          INTEGER DEFAULT 0,
   transcript     TEXT,
+  agent_version  TEXT NOT NULL DEFAULT '',
+  session_key    TEXT NOT NULL DEFAULT '',
   seen_at        INTEGER NOT NULL,
   scan_gen       INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tool, id)
@@ -220,6 +223,14 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(
+  tool UNINDEXED,
+  session_id UNINDEXED,
+  record_id UNINDEXED,
+  body,
+  tokenize='trigram'
+);
 `
 
 func (d *DB) migrate() error {
@@ -228,6 +239,14 @@ func (d *DB) migrate() error {
 	}
 	if err := d.ensureSessionGeneration(); err != nil {
 		return err
+	}
+	if _, err := d.sql.Exec(`ALTER TABLE sessions ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("add sessions.agent_version: %w", err)
+	}
+	if _, err := d.sql.Exec(`ALTER TABLE sessions ADD COLUMN session_key TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("add sessions.session_key: %w", err)
 	}
 	return nil
 }
@@ -387,9 +406,17 @@ func (d *DB) NextScanGeneration() (int64, error) {
 // source list, then scan B discovers a new session and writes first, A must
 // not overwrite B's metadata or delete B's row during reconciliation.
 func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64, seenAt time.Time) error {
+	_, err := d.PutScanSessions(core.ResolveSessionKeys(sessions), nil, generation, seenAt)
+	return err
+}
+
+// PutScanSessions writes the resolved adapter snapshot. The returned IDs are
+// aligned with the input so a narrow scan can assay a native source under its
+// distinct cache ID. A fenced-out observation has no ID to write evidence to.
+func (d *DB) PutScanSessions(sessions []core.Session, authoritative []core.Tool, generation int64, seenAt time.Time) ([]string, error) {
 	tx, err := d.sql.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 
@@ -397,13 +424,21 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		DELETE FROM session_tombstones
 		WHERE tool = ? AND id = ? AND scan_gen <= ?`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer clearTombstone.Close()
 
+	lookup, err := tx.Prepare(`
+		SELECT id, session_key, COALESCE(NULLIF(transcript,''),dir)
+		FROM sessions WHERE tool=? AND id IN (?,?)`)
+	if err != nil {
+		return nil, err
+	}
+	defer lookup.Close()
+
 	stmt, err := tx.Prepare(`
-		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen)
-		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?
+		INSERT INTO sessions (tool,id,dir,title,repo,created,updated,turns,bytes,noise,transcript,seen_at,scan_gen,agent_version,session_key)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
 		WHERE NOT EXISTS (
 		  SELECT 1 FROM session_tombstones
 		  WHERE tool = ? AND id = ? AND scan_gen > ?
@@ -412,20 +447,22 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		  dir=excluded.dir, title=excluded.title, repo=excluded.repo,
 		  created=excluded.created, updated=excluded.updated, turns=excluded.turns,
 		  bytes=excluded.bytes, noise=excluded.noise, transcript=excluded.transcript,
-		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen
+		  seen_at=excluded.seen_at, scan_gen=excluded.scan_gen,
+		  agent_version=excluded.agent_version, session_key=excluded.session_key
 		WHERE excluded.scan_gen >= sessions.scan_gen`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer stmt.Close()
 
 	now := seenAt.Unix()
+	ids := make([]string, len(sessions))
 	completed := map[core.Tool]int64{}
-	for _, s := range sessions {
+	for i, s := range sessions {
 		if _, known := completed[s.Tool]; !known {
 			n, err := completedGeneration(tx, s.Tool)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			completed[s.Tool] = n
 		}
@@ -435,21 +472,78 @@ func (d *DB) PutSessionsWithGeneration(sessions []core.Session, generation int64
 		if generation < completed[s.Tool] {
 			continue
 		}
+		if s.Key == "" {
+			s.Key = s.SessionKey().Fingerprint()
+		}
+		id, replaced, err := scanSessionID(lookup, s, slices.Contains(authoritative, s.Tool))
+		if err != nil {
+			return nil, err
+		}
 		noise := 0
 		if s.Noise {
 			noise = 1
 		}
-		if _, err := clearTombstone.Exec(string(s.Tool), s.ID, generation); err != nil {
-			return err
+		if _, err := clearTombstone.Exec(string(s.Tool), id, generation); err != nil {
+			return nil, err
 		}
-		if _, err := stmt.Exec(string(s.Tool), s.ID, s.Dir, s.Title, s.Repo,
+		result, err := stmt.Exec(string(s.Tool), id, s.Dir, s.Title, s.Repo,
 			unixSeconds(s.Created), unixSeconds(s.Updated), s.Turns, s.Bytes, noise,
-			s.TranscriptPath, now, generation,
-			string(s.Tool), s.ID, generation); err != nil {
-			return err
+			s.TranscriptPath, now, generation, s.Version, s.Key,
+			string(s.Tool), id, generation)
+		if err != nil {
+			return nil, err
 		}
+		if n, err := result.RowsAffected(); err != nil {
+			return nil, err
+		} else if n == 0 {
+			continue
+		}
+		if replaced {
+			// A new path can have the same size and timestamp as the old one.
+			if err := deleteSessionEvidence(tx, s.Tool, id); err != nil {
+				return nil, err
+			}
+		}
+		ids[i] = id
 	}
-	return tx.Commit()
+	return ids, tx.Commit()
+}
+
+func scanSessionID(lookup *sql.Stmt, s core.Session, complete bool) (string, bool, error) {
+	key := s.SessionKey()
+	// Complete inventories already disambiguate live copies. A partial scan
+	// must look for the same source under either of its possible cache IDs.
+	native, qualified := s.ID, s.ID
+	if !complete {
+		native, qualified = key.ID, key.QualifiedID()
+	}
+	rows, err := lookup.Query(s.Tool, native, qualified)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	used := map[string]bool{}
+	for rows.Next() {
+		var id, fingerprint, sourcePath string
+		if err := rows.Scan(&id, &fingerprint, &sourcePath); err != nil {
+			return "", false, err
+		}
+		// Pre-SessionKey rows still identify the source by transcript or workspace.
+		if fingerprint == s.Key || (fingerprint == "" && sourcePath == key.SourcePath) {
+			return id, false, nil
+		}
+		used[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, err
+	}
+	if complete || !used[s.ID] {
+		return s.ID, used[s.ID], nil
+	}
+	if used[qualified] {
+		return "", false, fmt.Errorf("ambiguous indexed session %s:%s", s.Tool, s.ID)
+	}
+	return qualified, false, nil
 }
 
 // PutManifest stores an assay result along with the source fingerprint that

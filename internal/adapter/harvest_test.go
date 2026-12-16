@@ -7,8 +7,46 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kayiik/midden/internal/assay"
 	"github.com/kayiik/midden/internal/core"
 )
+
+func TestCopilotBriefAndEvidenceKeepTheOperatorsActualExchange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	lines := []string{
+		`{"type":"user.message","data":{"content":"Which draft did we choose?"}}`,
+		`{"type":"assistant.message","data":{"content":"Checking the decision."}}`,
+		`{"type":"user.message","agentId":"worker","data":{"content":"Compare both drafts."}}`,
+		`{"type":"assistant.message","agentId":"worker","data":{"content":"The first one is shorter."}}`,
+		`{"type":"assistant.message","data":{"content":"","toolRequests":[{"name":"task_complete"}]}}`,
+		`{"type":"session.task_complete","data":{"summary":"We kept the second draft.","success":true}}`,
+		`{"type":"session.task_complete","agentId":"worker","data":{"summary":"Comparison finished."}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	session := core.Session{ID: "example", Tool: core.ToolCopilot, TranscriptPath: path}
+	reader := &Copilot{}
+	brief, err := reader.Harvest(session, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if brief.UserTurns != 1 || len(brief.Recent) != 3 || brief.LastAssistant == nil || brief.LastAssistant.Text != "We kept the second draft." {
+		t.Errorf("brief mixed up operator and worker turns or lost the answer: %+v", brief)
+	}
+	m, err := reader.ReadEvidence(session, assay.Selection{MaxRecords: 10, MaxChars: 400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range m.Candidates {
+		got = append(got, fmt.Sprintf("%d:%s:%s", r.Index, r.Role, r.Preview))
+	}
+	want := "0:user:Which draft did we choose?|1:assistant:Checking the decision.|2:subagent:user:Compare both drafts.|3:subagent:assistant:The first one is shorter.|5:assistant:We kept the second draft.|6:subagent:assistant:Comparison finished."
+	if strings.Join(got, "|") != want {
+		t.Errorf("evidence attribution: %v", got)
+	}
+}
 
 func TestCollectorIsMemoryBounded(t *testing.T) {
 	// A 774 MiB transcript must not cost 774 MiB of RAM. The collector keeps

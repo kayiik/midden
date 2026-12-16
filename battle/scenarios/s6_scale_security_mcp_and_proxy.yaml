@@ -1,0 +1,62 @@
+id: s6_scale_security_mcp_and_proxy
+title: 70+ session pagination scale, missing-workspace doctor, midden mcp stdio, midden-proxy & security boundaries
+resource_key: s6_synthetic
+store_mode: synthetic
+include_security_profiles: true
+scale_sessions: 65
+include_missing_workspace: true
+steps:
+  - id: cli_doctor_missing_workspace
+    verb: run_cli
+    args: ["doctor"]
+    expect_exit: 0
+    expect_stdout_contains:
+      - "missing"
+
+  - id: exercise_real_mcp_stdio_server
+    verb: exercise_mcp_stdio
+
+  - id: open_app
+    verb: open_app
+
+  - id: verify_sessions_pagination_under_scale
+    verb: test_automated_and_pagination
+    expect_pagination: true
+
+  - id: open_session_with_synthetic_secrets
+    verb: filter_sessions
+    select_tool: "claude"
+    open_session_containing: "Fix the CSV importer rollback"
+
+  - id: collect_evidence_for_proxy_and_boundaries
+    verb: collect_evidence
+    records: 2
+    out: "sources/boundary-pack"
+
+  - id: build_verified_context_pack
+    verb: run_studio_action
+    navigate: true
+    outcome: "context-pack"
+    collection: "sources/boundary-pack"
+    output: "context-pack.json"
+    expect_report_contains: "Context pack selected"
+
+  - id: build_replay_for_non_overwrite_test
+    verb: run_studio_action
+    navigate: true
+    outcome: "replay"
+    collection: "sources/boundary-pack"
+    output: "battle-replay.cast"
+    expect_report_contains: "Saved"
+
+  - id: exercise_midden_proxy_injection_and_telemetry
+    verb: exercise_proxy
+    pack: "context-pack.json"
+
+  - id: probe_safety_and_security_boundaries
+    verb: test_boundaries
+    collection: "sources/boundary-pack"
+    existing_file: "battle-replay.cast"
+
+  - id: verify_read_only_and_clean_browser
+    verb: assert_clean_stores_and_no_errors

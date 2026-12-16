@@ -167,15 +167,16 @@ mb_manifest() {
             for(i=1;i<=n;i++) if(a[i]=="" || a[i]=="." || a[i]=="..") return 0
             return 1
         }
-        function product(p) {return (p=="core" || p=="app" || p=="bundle")}
+        function product(p) {return (p=="core" || p=="app" || p=="bundle" || p=="proxy")}
         function target(p,t) {
             if(p=="bundle") return (t=="universal")
             return (t ~ /^(linux|darwin|windows)\/(amd64|arm64)$/)
         }
         function layout(p,s) {
             if(p=="core") return (s=="midden" || s=="midden.exe" || s=="LICENSE" || s=="THIRD_PARTY_NOTICES.txt")
+            if(p=="proxy") return (s=="midden-proxy" || s=="midden-proxy.exe" || s=="proxy/LICENSE" || s=="proxy/THIRD_PARTY_NOTICES.txt")
             if(p=="app") return (s=="midden-ui" || s=="midden-ui.exe" || (s ~ /^app\// && s !~ /^app\/tools\//))
-            return (s ~ /^skills\/midden-(investigation|article|presentation|long-form|shared)\/./)
+            return (s ~ /^skills\/midden-(investigation|article|presentation|long-form|short-form|report|lessons|teaching|media|skill-builder|flow-builder|corpus-builder|shared)\/./)
         }
         NR==1 {if($0!="format\tmidden-release-v2") reject()}
         $1=="format" {if(NF!=2 || $2!="midden-release-v2" || format++) reject(); next}
@@ -236,6 +237,7 @@ mb_manifest() {
                 extension=""
                 if(targets[key] ~ /^windows\//) extension=".exe"
                 if(p=="core" && (!files[key SUBSEP "midden" extension] || !files[key SUBSEP "LICENSE"])) exit 1
+                if(p=="proxy" && (!files[key SUBSEP "midden-proxy" extension] || !files[key SUBSEP "proxy/LICENSE"])) exit 1
                 if(p=="app" && (!files[key SUBSEP "midden-ui" extension] || !files[key SUBSEP "app/compa-kernel" extension] ||
                     !files[key SUBSEP "app/LICENSE"] || !files[key SUBSEP "app/NOTICE"])) exit 1
                 if(p=="bundle" && (!files[key SUBSEP "skills/midden-investigation/SKILL.md"] ||
@@ -247,6 +249,11 @@ mb_manifest() {
             for(full in files) {
                 key=fileKeys[full]; name=fileNames[full]
                 if(!(key in archives)) exit 1
+                if(products[key]=="bundle" && name ~ /^skills\/midden-(short-form|report|lessons|teaching|media|skill-builder|flow-builder|corpus-builder)\//) {
+                    split(name, pieces, "/")
+                    if(!files[key SUBSEP "skills/" pieces[2] "/SKILL.md"] || !files[key SUBSEP "skills/midden-shared/creation.md"]) exit 1
+                }
+                if(products[key]=="bundle" && name ~ /^skills\/midden-media\// && !files[key SUBSEP "skills/midden-shared/media.md"]) exit 1
                 while(sub(/\/[^\/]+$/,"",name)) if(seen[key SUBSEP tolower(name)]) exit 1
             }
         }
@@ -459,7 +466,7 @@ mb_read_receipt() {
             if(NF!=2 || ($1 in meta)) bad()
             meta[$1]=$2; next
         }
-        $1=="product" {if(NF!=2 || $2 !~ /^(core|bundle|app)$/ || products[$2]++) bad(); next}
+        $1=="product" {if(NF!=2 || $2 !~ /^(core|bundle|app|proxy)$/ || products[$2]++) bad(); next}
         $1=="fetched" {
             if(NF!=4 || $2!="pandoc" || fetched++ ||
                 substr($3,1,48)!="https://github.com/jgm/pandoc/releases/download/" ||
@@ -481,7 +488,7 @@ mb_read_receipt() {
         }
         $1=="link" {
             name=$2; sub(/^.*\//,"",name)
-            if(NF!=3 || $2 !~ /^\// || (name!="midden" && name!="midden-ui") || links[$2]++ || $3!=root "/" name) bad()
+            if(NF!=3 || $2 !~ /^\// || (name!="midden" && name!="midden-ui" && name!="midden-proxy") || links[$2]++ || $3!=root "/" name) bad()
             next
         }
         {bad()}
@@ -771,7 +778,7 @@ mb_note() {
 }
 
 mb_mode_of() {
-    case "$1" in midden|midden-ui|app/compa-kernel|app/tools/pandoc|Midden.app/Contents/MacOS/Midden) printf '755\n' ;; *) printf '644\n' ;; esac
+    case "$1" in midden|midden-ui|midden-proxy|app/compa-kernel|app/tools/pandoc|Midden.app/Contents/MacOS/Midden) printf '755\n' ;; *) printf '644\n' ;; esac
 }
 
 # Plan removals for one owned place; edited files are kept and noted.
@@ -817,7 +824,7 @@ mb_write_receipt() {
     {
         printf 'format\tmidden-install-v1\nversion\t%s\ncommit\t%s\nrepository\t%s\ntarget\t%s\nroot\t%s\n' \
             "$mb_version" "$mb_commit" "$mb_repository" "$mb_target" "$mb_root"
-        for mb_wr_product in core bundle app; do
+        for mb_wr_product in core bundle app proxy; do
             if mb_has_line "$mb_work/new.products" "$mb_wr_product"; then printf 'product\t%s\n' "$mb_wr_product"; fi
         done
         awk -F '\t' '{print "fetched\tpandoc\t" $1 "\t" $2}' "$mb_work/new.fetched"
@@ -870,7 +877,7 @@ midden_install_main() (
                     'Usage: sh install.sh [--mode app|core|bundle] [--harness NAME] [--project DIR] [--version latest|VERSION]' \
                     '  --mode app (default)    Core, the skills and the App, with a Start entry and its own Pandoc' \
                     '  --mode core             Core only' \
-                    '  --mode bundle           Core, and the skills in each --harness copilot|claude|agents folder' \
+                    '  --mode bundle           Core, and skills for --harness copilot|claude|codex|agents (codex aliases agents)' \
                     '  --project DIR           Put the skills in this project instead of the person'\''s folders' \
                     '  --install-dir DIR       Default: $HOME/.local/lib/midden' \
                     '  --distribution-dir DIR  Use a local verified release; never download' \
@@ -884,17 +891,17 @@ midden_install_main() (
             *) mb_fail "Unknown option: $1" ;;
         esac
     done
-    case "$mb_mode" in ''|app|core|bundle) ;; *) mb_fail "Unsupported mode: $mb_mode (use app, core or bundle)" ;; esac
+    case "$mb_mode" in ''|app|core|bundle|proxy) ;; *) mb_fail "Unsupported mode: $mb_mode (use app, core, bundle or proxy)" ;; esac
     mb_harnesses=$(printf '%s\n' "$mb_harness_args" | awk -F ',' '{
-        for (i = 1; i <= NF; i++) { gsub(/^ +| +$/, "", $i); if ($i != "" && !seen[$i]++) out = out (out == "" ? "" : " ") $i }
+        for (i = 1; i <= NF; i++) { gsub(/^ +| +$/, "", $i); if ($i == "codex") $i = "agents"; if ($i != "" && !seen[$i]++) out = out (out == "" ? "" : " ") $i }
         print out
     }')
     for mb_name in $mb_harnesses; do
-        case "$mb_name" in copilot|claude|agents) ;; *) mb_fail "Unknown harness '$mb_name'; use copilot, claude or agents" ;; esac
+        case "$mb_name" in copilot|claude|agents) ;; *) mb_fail "Unknown harness '$mb_name'; use copilot, claude, codex or agents" ;; esac
     done
     case "$mb_operation" in
         install|upgrade)
-            [ "$mb_mode" != bundle ] || [ -n "$mb_harnesses" ] || mb_fail "--mode bundle needs --harness copilot, claude or agents"
+            [ "$mb_mode" != bundle ] || [ -n "$mb_harnesses" ] || mb_fail "--mode bundle needs --harness copilot, claude, codex or agents"
             [ -z "$mb_harnesses" ] || [ "$mb_mode" = bundle ] || mb_fail "--harness goes with --mode bundle" ;;
         verify)
             [ -z "$mb_harnesses" ] && [ -z "$mb_project" ] ||
@@ -1084,10 +1091,11 @@ midden_install_main() (
         case "$mb_mode" in
             core) mb_requested="core" ;;
             bundle) mb_requested="core bundle" ;;
+            proxy) mb_requested="core proxy" ;;
             app) mb_requested="core bundle app" ;;
             *) if [ "$mb_operation" = install ]; then mb_requested="core bundle app"; else mb_requested=; fi ;;
         esac
-        for mb_product in core bundle app; do
+        for mb_product in core bundle app proxy; do
             if mb_has_line "$mb_work/owned.products" "$mb_product" ||
                 case " $mb_requested " in *" $mb_product "*) true ;; *) false ;; esac; then
                 printf '%s\n' "$mb_product" >> "$mb_work/new.products"
@@ -1235,8 +1243,9 @@ midden_install_main() (
         fi
         cp "$mb_work/owned.links" "$mb_work/new.links"
         if [ "$mb_path_links" = yes ]; then
-            for mb_name in midden midden-ui; do
-                [ "$mb_name" = midden ] || mb_has_line "$mb_work/new.products" app || continue
+            for mb_name in midden midden-ui midden-proxy; do
+                if [ "$mb_name" = midden-ui ]; then mb_has_line "$mb_work/new.products" app || continue; fi
+                if [ "$mb_name" = midden-proxy ]; then mb_has_line "$mb_work/new.products" proxy || continue; fi
                 ! awk -F '\t' -v p="$mb_bin/$mb_name" '$1==p {found=1} END {exit (!found)}' "$mb_work/owned.links" || continue
                 [ ! -e "$mb_bin/$mb_name" ] && [ ! -L "$mb_bin/$mb_name" ] ||
                     mb_fail "Refusing unowned PATH entry: $mb_bin/$mb_name (use --no-path)"

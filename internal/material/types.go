@@ -66,6 +66,7 @@ type ReadOptions struct {
 	Before, After        int
 	Offset, Limit, Chars int
 	IncludeTools         bool
+	Exact                bool
 }
 type Service struct {
 	State string
@@ -80,6 +81,7 @@ type CollectOptions struct {
 	Records       []string
 	Out           string
 	IncludeAssets bool
+	OmitWorkspace bool
 }
 type CollectionSource struct {
 	Source    Source           `json:"source"`
@@ -87,6 +89,8 @@ type CollectionSource struct {
 	Boundary  assay.SourceView `json:"boundary"`
 	FirstTime time.Time        `json:"first_time,omitzero"`
 	LastTime  time.Time        `json:"last_time,omitzero"`
+	Workspace string           `json:"workspace,omitempty"`
+	Repo      string           `json:"repo,omitempty"`
 }
 type CollectionManifest struct {
 	Schema         string             `json:"schema"`
@@ -107,6 +111,14 @@ type CollectionResult struct {
 	CopiedCount   int    `json:"copied_count"`
 	CopiedBytes   int64  `json:"copied_bytes"`
 	OmissionCount int    `json:"omission_count"`
+}
+type MigrationResult struct {
+	SourceSchema string `json:"source_schema"`
+	TargetSchema string `json:"target_schema"`
+	Action       string `json:"action"`
+	Path         string `json:"path"`
+	RecordCount  int    `json:"record_count"`
+	Digest       string `json:"records_digest"`
 }
 type Verification struct {
 	Valid              bool     `json:"valid"`

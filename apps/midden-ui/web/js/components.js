@@ -1,7 +1,28 @@
 // Shared, CSP-safe DOM builders. Text always goes through textContent.
 
-export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode" };
-const toolShort = { copilot: "CP", claude: "CC", opencode: "OC" };
+export const toolNames = { copilot: "Copilot CLI", claude: "Claude Code", opencode: "OpenCode", codex: "Codex CLI" };
+const toolShort = { copilot: "CP", claude: "CC", opencode: "OC", codex: "CX" };
+
+export function toolLabel(tool, ctx) {
+  return ctx?.status?.()?.harnesses?.[tool] || toolNames[tool] || tool;
+}
+
+export function compactDir(dir) {
+  const text = String(dir || "").trim();
+  const parts = text.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : text;
+}
+
+export function breakablePath(path) {
+  const fragment = document.createDocumentFragment();
+  const chunks = String(path || "").split(/([\\/])/);
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    fragment.append(document.createTextNode(chunk));
+    if (chunk === "/" || chunk === "\\") fragment.append(document.createElement("wbr"));
+  }
+  return fragment;
+}
 
 export function el(tag, options = {}, ...children) {
   const element = document.createElement(tag);
@@ -27,8 +48,10 @@ export function button(label, { primary = false, small = false, link = false, on
   return element;
 }
 
-export function toolBadge(tool) {
-  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: toolShort[tool] || "?", attrs: { title: toolNames[tool] || tool, "aria-label": toolNames[tool] || tool } });
+export function toolBadge(tool, label = "") {
+  const short = toolShort[tool] || String(tool || "").slice(0, 2).toUpperCase() || "?";
+  const text = label || toolNames[tool] || tool;
+  return el("span", { class: `tool-badge ${toolShort[tool]?.toLowerCase() || "unknown"}`, text: short, attrs: { title: text, "aria-label": text } });
 }
 
 export function chip(text, kind = "") {
@@ -80,8 +103,14 @@ export function loading(text = "Loading...") {
   return el("p", { class: "quiet loading", text, attrs: { role: "status" } });
 }
 
+let fieldHint = 0;
 export function field(label, input, hint = "") {
-  return el("label", { class: "field" }, el("span", { text: label }), input, hint ? el("small", { class: "quiet", text: hint }) : null);
+  // An explicit control name excludes option text and inline help from an
+  // implicit wrapping label's accessible name.
+  if (!input.hasAttribute("aria-label") && !input.hasAttribute("aria-labelledby")) input.setAttribute("aria-label", label);
+  const help = hint ? el("small", { class: "quiet", text: hint, attrs: { id: `field-hint-${++fieldHint}` } }) : null;
+  if (help) input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), help.id].filter(Boolean).join(" "));
+  return el("label", { class: "field" }, el("span", { text: label }), input, help);
 }
 
 export function copyButton(text, label = "Copy") {
@@ -122,7 +151,8 @@ export function recordRow(record, { selected = false, onToggle, onContext, conte
   const body = el("div", { class: "rec-body" }, meta, el("p", { class: "rec-text", text: record.text || "" }), el("div", { class: "rid mono", text: record.id }));
   const checkbox = onToggle ? el("input", { attrs: { type: "checkbox", "aria-label": `Select record ${Number.isFinite(index) ? index : record.id}` } }) : null;
   if (checkbox) { checkbox.checked = selected; checkbox.addEventListener("change", () => onToggle(checkbox.checked)); }
-  const row = el("div", { class: `rec${selected ? " selected" : ""}`, dataset: { record: record.id } }, checkbox || el("span"), body);
+  const checkboxTarget = checkbox ? el("label", { class: "record-checkbox" }, checkbox) : el("span");
+  const row = el("div", { class: `rec${selected ? " selected" : ""}`, dataset: { record: record.id } }, checkboxTarget, body);
   if (onContext) row.append(button(contextLabel, { small: true, onClick: onContext }));
   else row.append(el("span"));
   return row;

@@ -31,14 +31,21 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import threading
+import time
 import unittest
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect
+
+from browser_fixture import session as browser_session
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+# The Compa release the App ships, as the release contract pins it.
+COMPA_VERSION = re.search(r'^COMPA_VERSION = "([^"]+)"$', (Path(__file__).resolve().parents[3] / "scripts" / "release_contract.py")
+                          .read_text(encoding="utf-8"), re.M).group(1)
 PREVIEW_CSP = (
     "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
@@ -85,7 +92,8 @@ class MockHost:
         self.csrf = "synthetic-csrf"
         self.tokens = {self.csrf}
         self.replay = []
-        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion="0.0.1")
+        self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion=COMPA_VERSION)
+        self.harnesses = dict(copilot="Copilot CLI", claude="Claude Code", opencode="OpenCode", codex="Codex CLI")
         self.model = dict(configured=True, defaultModel="synthetic/synthetic-model",
                           summary="synthetic/synthetic-model", setupError="")
         self.roster = [dict(id=kind, label=label, defaultEndpoint=f"https://{kind}.invalid/v1",
@@ -112,6 +120,7 @@ class MockHost:
         self.contents = {"draft & notes.txt": "<img src=x onerror=alert(1)>\nSynthetic notes.",
                          "sample.html": PREVIEW_HTML}
         self.active = None
+        self.extension = dict(url="", connected=False)
         self.calls, self.clients, self.failures = [], [], {}
         self.gates = {}
         self.seq, self.turns = 0, 0
@@ -120,7 +129,7 @@ class MockHost:
 
     def model_state(self):
         return dict(roster=self.roster, instances=self.instances, routes=[], activeModels=[],
-                    defaultModel=self.model.get("defaultModel", ""), extension=dict(url="", connected=False),
+                    defaultModel=self.model.get("defaultModel", ""), extension=dict(self.extension),
                     configured=self.model.get("configured", False), setupError=self.model.get("setupError", ""))
 
     def connect_instance(self, _handler, body):
@@ -160,6 +169,11 @@ class MockHost:
         host = self
 
         class Handler(BaseHTTPRequestHandler):
+            # Reuse connections for modules and API calls instead of exhausting
+            # Windows loopback ports across repeated browser loads.
+            protocol_version = "HTTP/1.1"
+            disable_nagle_algorithm = True
+
             def log_message(self, *_):
                 pass
 
@@ -167,7 +181,8 @@ class MockHost:
                 gate = host.gates.get((self.command, path))
                 if gate is not None:
                     gate.arrived.set()
-                    gate.release.wait()
+                    if not gate.release.wait(timeout=10):
+                        raise TimeoutError("Synthetic API gate was not released within 10 seconds")
 
             def reply(self, data, status=200, mime="application/json"):
                 body = json.dumps(data).encode() if mime == "application/json" else data
@@ -177,7 +192,12 @@ class MockHost:
                 if urlsplit(self.path).path == "/preview":
                     self.send_header("Content-Security-Policy", PREVIEW_CSP)
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    # The browser may close an idle SSE/GET while a test context
+                    # is shutting down; this is transport cleanup, not a failed assertion.
+                    pass
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -193,6 +213,7 @@ class MockHost:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     try:
                         self.wfile.write(b": connected\n\n")
@@ -224,6 +245,7 @@ class MockHost:
                     host.tokens.add(host.csrf)
                     return self.reply(dict(workspace=host.workspace_name, workspaceId=host.workspace_id, **host.versions,
                         model=host.model, activeTurn=host.active,
+                        harnesses=host.harnesses,
                         notice="The assistant runs commands with your account; this is not an OS sandbox.",
                         csrfToken=host.csrf, skills=[
                             dict(name="Investigation", description="Understand source material and its limits."),
@@ -261,14 +283,21 @@ class MockHost:
                     return self.reply(host.routes[self.command, path](self, body))
                 if path == "/api/sessions":
                     sid = f"s{len(host.sessions) + 1}"
-                    host.sessions[sid] = dict(id=sid, title="New conversation", messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
-                    return self.reply(dict(id=sid, title="New conversation"))
+                    title = body.get("title") or "New conversation"
+                    host.sessions[sid] = dict(id=sid, title=title, messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
+                    return self.reply(dict(id=sid, title=title))
                 if path.endswith("/turn"):
                     sid = path.split("/")[3]
+                    if sid == "new":
+                        sid = f"s{len(host.sessions) + 1}"
+                        host.sessions[sid] = dict(id=sid, title=body["message"][:80], messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
                     host.turns += 1
                     host.active = dict(turnId=f"t{host.turns}", sessionId=sid)
                     index = len(host.sessions[sid]["messages"])
-                    host.sessions[sid]["messages"].append(dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z"))
+                    message = dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z")
+                    if isinstance(body.get("context"), list) and body["context"]:
+                        message["context"] = body["context"]
+                    host.sessions[sid]["messages"].append(message)
                     tid = host.active["turnId"]
                     host.sessions[sid].setdefault("outcomes", []).append(dict(
                         turnId=tid, status="running", messageIndex=index, at="2026-01-01T12:00:00Z"))
@@ -277,7 +306,7 @@ class MockHost:
                         host.emit("turn_done", sessionId=sid, turnId=tid)
                         host.fast_finish.arrived.set()
                         host.fast_finish.release.wait()
-                    return self.reply({"turnId": tid}, 202)
+                    return self.reply({"turnId": tid, "sessionId": sid}, 202)
                 if path == "/api/cancel" or path.startswith("/api/permissions/"):
                     return self.reply({})
                 if path == "/api/quit":
@@ -287,6 +316,7 @@ class MockHost:
             do_PUT = do_POST
 
             def do_DELETE(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 path = unquote(urlsplit(self.path).path)
                 token = self.headers.get("X-Midden-CSRF")
                 self.wait_for_gate(path)
@@ -314,22 +344,19 @@ class MockHTTPServer(ThreadingHTTPServer):
 class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.playwright.stop()
+        engine = os.environ.get("MIDDEN_TEST_BROWSER_ENGINE", "chromium")
+        cls.playwright, cls.browser = browser_session.get(engine)
 
     def setUp(self):
         self.host = MockHost()
         self.original_files = dict(self.host.contents)
         self.server = MockHTTPServer(("127.0.0.1", 0), self.host.handler())
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": 0.01}, daemon=True)
         self.thread.start()
         self.context = self.browser.new_context(viewport={"width": 1440, "height": 960})
         self.waiting_gate = None
+        self.test_started = time.monotonic()
 
         async def gate_ready():
             return await asyncio.to_thread(self.waiting_gate.arrived.wait, 5)
@@ -351,6 +378,8 @@ class BrowserCase(unittest.TestCase):
         self.external_requests = []
         self.context.route("https://preview-network.invalid/**", self.external_probe)
         self.page = self.context.new_page()
+        self.page.set_default_timeout(5000)
+        self.page.set_default_navigation_timeout(10000)
         self.browser_requests = []
         self.page.on("request", lambda request: self.browser_requests.append(
             (request.method, unquote(urlsplit(request.url).path))))
@@ -359,6 +388,7 @@ class BrowserCase(unittest.TestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("console", lambda message: self.console.append(message.text))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.addCleanup(self.check_test_budget)
         self.addCleanup(self.cleanup)
 
     def external_probe(self, route):
@@ -366,6 +396,8 @@ class BrowserCase(unittest.TestCase):
         route.fulfill(status=200, body="Synthetic network response; should not be reached")
 
     def cleanup(self):
+        for gate in self.host.gates.values():
+            gate.release.set()
         self.host.running = False
         for client in self.host.clients.copy():
             client.put(None)
@@ -383,8 +415,16 @@ class BrowserCase(unittest.TestCase):
             if method != "GET":
                 self.assertIn(token, self.host.tokens)
 
+    def check_test_budget(self):
+        elapsed = time.monotonic() - self.test_started
+        limit = float(os.environ.get("MIDDEN_TEST_MAX_SECONDS", "15"))
+        if elapsed > limit:
+            raise AssertionError(
+                f"browser scenario exceeded {limit:.1f}s: {elapsed:.3f}s"
+            )
+
     def open(self, route="#/assistant"):
-        self.page.goto(self.url + "/" + route)
+        self.page.goto(self.url + "/" + route, wait_until="domcontentloaded")
         expect(self.page.locator("#connection")).to_have_text("Live updates connected")
         expect(self.page.locator("#sessionList button")).to_have_count(len(self.host.sessions))
 
@@ -439,10 +479,14 @@ class BrowserCase(unittest.TestCase):
         return self.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     def screenshot(self, name):
-        if directory := os.environ.get("MIDDEN_UI_SCREENSHOTS"):
+        directory = os.environ.get("MIDDEN_UI_SCREENSHOTS")
+        if not directory and os.environ.get("MIDDEN_CHECK_ARTIFACTS"):
+            directory = str(Path(os.environ["MIDDEN_CHECK_ARTIFACTS"]) / "screenshots")
+        if directory:
             target = Path(directory)
             target.mkdir(parents=True, exist_ok=True)
-            self.page.screenshot(path=str(target / name), full_page=True)
+            self.page.evaluate("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }")
+            self.page.screenshot(path=str(target / name), full_page=True, animations="disabled", caret="hide", timeout=15000)
 
     def start_turn(self):
         self.page.get_by_label("Message", exact=True).fill("Help me turn these notes into a short explanation.")
@@ -469,7 +513,7 @@ class FrontendTests(BrowserCase):
     def test_boot_history_new_conversation_and_draft_preservation(self):
         self.open()
         expect(self.page.locator("#workspace")).to_have_text("Synthetic workspace")
-        expect(self.page.locator("#versions")).to_contain_text("Compa 0.0.1")
+        expect(self.page.locator("#versions")).to_contain_text(f"Compa {COMPA_VERSION}")
         expect(self.page.locator("#appNotice")).to_be_visible()
         expect(self.page.locator("#appNotice")).to_contain_text("this is not an OS sandbox")
         expect(self.page.locator("#skills")).to_contain_text("Understand source material")
@@ -490,6 +534,29 @@ class FrontendTests(BrowserCase):
         self.page.locator("#newSession").click()
         expect(self.page.locator("#sessionTitle")).to_have_text("New conversation")
         expect(self.page.get_by_label("Message", exact=True)).to_have_value("")
+
+    def test_workspace_label_is_compact_but_full_path_stays_in_title(self):
+        self.host.workspace_name = "C:/data/workspace/files"
+        self.open()
+        workspace = self.page.locator("#workspace")
+        expect(workspace).to_have_text("…/data/workspace/files")
+        expect(workspace).to_have_attribute("title", "C:/data/workspace/files")
+        configure = self.page.get_by_text("Configure", exact=True)
+        expect(configure).to_be_visible()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        expect(configure).to_be_hidden()
+
+    def test_files_instant_filter_preserves_text_across_refresh(self):
+        self.open("#/files")
+        filtered = self.page.get_by_label("Filter files", exact=True)
+        filtered.fill("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        expect(self.page.locator("#fileList button")).to_contain_text("draft & notes.txt")
+        self.page.get_by_role("button", name="Refresh files", exact=True).click()
+        expect(filtered).to_have_value("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        filtered.fill("")
+        expect(self.page.locator("#fileList button")).to_have_count(2)
 
     def test_pending_conversation_creation_blocks_composer(self):
         self.open()
@@ -671,6 +738,26 @@ class FrontendTests(BrowserCase):
         expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
         expect(self.page.locator("#messages .user")).to_have_count(1)
 
+    def test_replayed_answer_does_not_reappear_under_a_later_cancelled_turn(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Give me an exercise."),
+                               dict(role="assistant", turnId="first", content="The completed exercise."),
+                               dict(role="user", content="Start a longer one.")]
+        session["outcomes"] = [dict(turnId="first", messageIndex=0, status="completed"),
+                               dict(turnId="second", messageIndex=2, status="cancelled")]
+        # Reconnect can replay the first turn before the saved transcript arrives.
+        self.host.replay = [dict(type="message", sessionId="s1", turnId="first", text="The completed exercise."),
+                            dict(type="turn_done", sessionId="s1", turnId="first"),
+                            dict(type="error", sessionId="s1", turnId="second", error="Cancelled")]
+        with self.hold_api("GET", "/api/sessions/s1") as gate:
+            self.open()
+            self.wait_for_gate(gate)
+            expect(self.page.locator("#liveMessage")).to_contain_text("The completed exercise.")
+            gate.release.set()
+        expect(self.page.locator(".turn-outcome")).to_contain_text("Turn status: Cancelled")
+        expect(self.page.locator("#messages .assistant")).to_have_count(1)
+        expect(self.page.locator("#messages > .user + .turn-outcome")).to_have_count(1)
+
     def test_second_turn_does_not_display_the_previous_reply_as_new_output(self):
         self.open()
         self.start_turn()
@@ -747,7 +834,10 @@ class FrontendTests(BrowserCase):
         self.host.emit("error", error="Synthetic kernel failure")
         expect(self.page.locator("#messages .turn-outcome")).to_contain_text("Synthetic kernel failure")
         expect(self.page.locator(".permission")).to_contain_text("No longer pending")
-        expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
+        expect(self.page.locator("#turnStatus")).to_have_text("Last turn failed")
+        self.page.get_by_role("button", name="Restore draft").click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Help me turn these notes into a short explanation.")
+        expect(self.page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
 
     def test_host_and_closed_event_stream_failures_offer_a_working_retry(self):
         self.host.failures["GET", "/api/status"] = "Midden not ready"
@@ -780,7 +870,7 @@ class FrontendTests(BrowserCase):
         self.assertEqual(self.page.locator("#chatScroll").evaluate("element => element.scrollTop"), 0)
         self.screenshot("mobile-chat.png")
         nav = self.page.get_by_role("navigation", name="Main")
-        expect(nav.get_by_role("link")).to_have_text(["Sessions", "Sources", "Files", "Assistant", "Models"])
+        expect(nav.get_by_role("link")).to_have_text(["Assistant", "Sessions", "Sources", "Files", "Project", "Create", "Usage", "Scheduled jobs", "Capabilities", "Models"])
         bar, main = nav.bounding_box(), self.page.locator("main").bounding_box()
         self.assertLessEqual(bar["y"] + bar["height"], main["y"] + 1, "Navigation is a bar above the view")
         self.assertLess(bar["height"], 60, "Navigation links share one row")
@@ -802,6 +892,7 @@ class FrontendTests(BrowserCase):
         self.page.keyboard.press("Enter")
         connect = self.page.locator(".prov-card").filter(has_text="OpenAI").get_by_role("button", name="Connect", exact=True)
         connect.focus()
+        expect(connect).to_be_focused()
         self.page.keyboard.press("Enter")
         expect(self.page.get_by_role("dialog", name="Connect OpenAI").get_by_label("API key")).to_be_focused()
         self.page.keyboard.press("Escape")
@@ -809,9 +900,12 @@ class FrontendTests(BrowserCase):
         self.assertTrue(self.fits_width())
         self.nav("Assistant").focus()
         self.page.keyboard.press("Enter")
-        self.page.get_by_label("Message", exact=True).fill("First line")
-        self.page.get_by_label("Message", exact=True).press("Enter")
-        expect(self.page.get_by_label("Message", exact=True)).to_have_value("First line\n")
+        expect(self.nav("Assistant")).to_have_attribute("aria-current", "page")
+        message = self.page.get_by_label("Message", exact=True)
+        expect(message).to_be_visible()
+        message.fill("First line")
+        message.press("Enter")
+        expect(message).to_have_value("First line\n")
         for width in (320, 768, 960, 1024):
             self.page.set_viewport_size({"width": width, "height": 844})
             self.assertTrue(self.fits_width(), width)
@@ -1004,9 +1098,12 @@ class FrontendTests(BrowserCase):
         expect(section.get_by_label("Secret")).to_have_value("synthetic-key-only")
         self.assertNotIn("synthetic-key-only", self.page.content())
         del self.host.failures["PUT", "/api/models/extension"]
-        self.host.routes["PUT", "/api/models/extension"] = lambda *_: dict(
-            providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
-            state=self.host.model_state())
+
+        def connected(*_):
+            self.host.extension = dict(url="http://127.0.0.1:18889", connected=True)
+            return dict(providers=[dict(instanceId="ext-a", provider="a", name="Synthetic chat", credential="none", ready=True, signInMethods=[])],
+                        state=self.host.model_state())
+        self.host.routes["PUT", "/api/models/extension"] = connected
         with self.api_response("PUT", "/api/models/extension"):
             section.get_by_role("button", name="Connect", exact=True).click()
         expect(section.locator(".status-message")).to_have_text("Connected. 1 provider Midden can use.")

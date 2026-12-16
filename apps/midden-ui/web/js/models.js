@@ -1,8 +1,8 @@
 import { el, button, chip, emptyState, errorBox, loading, dialog, field } from "/js/components.js";
 
 let root, ctx;
-const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionTyped: null, flows: new Map(), route: null };
-const FREE_STATUS = { answers_text: ["Answers text", "ok"], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
+const view = { state: null, error: "", busy: "", where: "", message: "", failed: false, free: null, local: null, extension: null, extensionLoading: false, extensionTyped: null, flows: new Map(), route: null, providerQuery: "", providerFilter: "all" };
+const FREE_STATUS = { answers_text: ["Answers text", ""], connected: ["Lists models, didn't answer", ""], busy: ["Busy (rate limited), try later", "warn"], failed: ["Failed", "warn"] };
 const SOURCE = { free: "free", key: "API key", local: "local", extension: "extension" };
 // Messages from Midden never get to show back a secret the person just typed.
 const redact = (text, secret) => secret ? String(text).split(secret).join("[redacted]") : String(text);
@@ -44,17 +44,64 @@ async function reload(draw = true) {
   if (draw) render();
 }
 
+// loadExtension asks Midden for the connected service's providers, as the
+// service declares them now, so they and their sign-in controls show
+// whenever the service is connected, not only right after connecting.
+async function loadExtension() {
+  if (!view.state?.extension?.connected) { view.extension = null; render(); return; }
+  view.extensionLoading = true; render();
+  try { view.extension = await ctx.api("/api/models/extension"); }
+  catch (reason) { view.extension = { providers: [], error: reason.message }; }
+  finally { view.extensionLoading = false; render(); }
+}
+
+function freeTarget(state, target) {
+  const instance = state.instances.find(i => i.source === "free" && i.state === "enabled" && target.startsWith(`${i.id}/`));
+  if (!instance) return null;
+  const model = target.slice(instance.id.length + 1);
+  return { instance, model, check: instance.checks?.[model] };
+}
+
+async function testTools(instance, model) {
+  const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model }, undefined, 65000);
+  view.message = `${instance.id}/${model}: ${result.message}`;
+  view.failed = result.status !== "tested";
+}
+
 function defaultSection(state) {
   const choices = [...state.routes.map(route => ({ value: route.name, label: `Route “${route.name}” · ${route.targets.length} model${route.targets.length === 1 ? "" : "s"}` })),
     ...targets(state).map(target => ({ value: target, label: target }))];
   const select = el("select", { attrs: { "aria-label": "Default model" } },
     el("option", { text: choices.length ? "Choose the model the assistant uses" : "Connect a model first", attrs: { value: "" } }),
-    ...choices.map(choice => el("option", { text: choice.label, attrs: { value: choice.value } })));
+    ...choices.map(choice => {
+      const option = el("option", { text: choice.label, attrs: { value: choice.value } });
+      option.disabled = freeTarget(state, choice.value)?.check?.status === "failed";
+      return option;
+    }));
   select.value = state.defaultModel || "";
-  const save = button("Use as default", { primary: true, disabled: !choices.length || !!view.busy, onClick: () => act("default", () => ctx.api("/api/models/default", "PUT", { selection: select.value })) });
+  const free = freeTarget(state, state.defaultModel || "");
+  const save = button("Use as default", { primary: !free, onClick: () => act("default", () => ctx.api("/api/models/default", "PUT", { selection: select.value })) });
+  const updateSave = () => { save.disabled = !choices.length || !!view.busy || !!select.selectedOptions[0]?.disabled || (!!free && select.value === state.defaultModel); };
+  select.addEventListener("change", updateSave);
+  updateSave();
+  let guidance;
+  if (free && !state.setupError && !view.busy) {
+    if (free.check?.status === "tested") {
+      guidance = el("div", { class: "row" }, chip("Tool check passed", "ok"),
+        el("a", { class: "button-link primary", text: "Return to chat", attrs: { href: "#/assistant" } }));
+    } else {
+      const failed = free.check?.status === "failed";
+      guidance = el("div", {}, el("p", { class: "sub", text: failed ?
+        "This model failed its tool check. Check again later or test another model under Connected." :
+        "Check that the selected model can use Midden's tools before sending a question." }),
+        button(failed ? "Check again" : "Check model for chat", { primary: true,
+          onClick: () => act("default", () => testTools(free.instance, free.model)) }));
+    }
+  }
   return el("div", { class: "card" }, el("h2", { text: "Default model" }),
-    el("p", { class: "sub", text: state.configured ? `The assistant uses ${state.defaultModel}.` : "No working default yet. Deterministic work (Sessions, Sources, Files) doesn't need one." }),
+    el("p", { class: "sub", text: state.configured ? `${free ? "Selected:" : "The assistant uses"} ${state.defaultModel}.` : "No working default yet. Sessions, Sources and Files work offline." }),
     state.setupError ? errorBox(state.setupError) : null,
+    guidance,
     el("div", { class: "filters" }, el("label", { class: "field grow" }, el("span", { text: "Default" }), select), save), status("default"));
 }
 
@@ -70,12 +117,10 @@ function instanceCard(instance, state) {
     ...instance.models.slice(0, 200).map(model => {
       const target = `${instance.id}/${model.id}`;
       return el("div", { class: "model-row" }, el("span", { class: "mono grow", text: model.displayName ? `${model.displayName} (${model.id})` : model.id }), checkChip(instance, model),
-        button("Test tool calling", { small: true, link: true, onClick: () => act(where, async () => {
-          const result = await ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/check`, "POST", { model: model.id });
-          view.message = `${target}: ${result.message}`;
-          return null;
-        }) }),
-        state.defaultModel === target ? chip("default", "ok") : button("Use as default", { small: true, link: true, onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
+        button("Test tool calling", { small: true, link: true, disabled: !!view.busy, onClick: () => act(where, () => testTools(instance, model.id)) }),
+        state.defaultModel === target ? chip("default") : button("Use as default", { small: true, link: true,
+          disabled: !!view.busy || (instance.source === "free" && instance.checks?.[model.id]?.status === "failed"),
+          onClick: () => act(where, () => ctx.api("/api/models/default", "PUT", { selection: target })) }));
     }));
   return el("div", { class: "card instance" },
     el("div", { class: "row" }, el("h2", { text: instance.label || instance.id }), chip(SOURCE[instance.source] || instance.source),
@@ -83,32 +128,42 @@ function instanceCard(instance, state) {
     el("p", { class: "sub mono", text: `${instance.id} · ${instance.endpoint || "default endpoint"}` }),
     models,
     el("div", { class: "row" },
-      button("Refresh models", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/sync`, "POST", {})) }),
+      button("Refresh models", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}/sync`, "POST", {}, undefined, 65000)) }),
       instance.source === "extension" ? null : button("Remove", { small: true, onClick: () => act(where, () => ctx.api(`/api/models/instances/${encodeURIComponent(instance.id)}`, "DELETE")) })),
     status(where));
 }
 
-function freeSection() {
+function freeSection(state) {
   const outcomes = view.free?.outcomes || [];
   return el("section", { class: "section" }, el("h2", { text: "Free models, no key" }),
-    el("div", { class: "row" }, button("Try free models", { primary: true, disabled: !!view.busy, onClick: () => act("free", async () => {
-      const result = await ctx.api("/api/models/free", "POST", {});
-      view.free = result; return result;
-    }) }), el("span", { class: "sub", text: "Checks a few public services. Your prompts go to the service that answers." })),
+    el("div", { class: "row" }, button("Try free models", { primary: !state?.configured, disabled: !!view.busy, onClick: () => act("free", async () => {
+      view.free = null;
+      const result = await ctx.api("/api/models/free", "POST", {}, undefined, 130000);
+      view.free = result;
+      const next = result.state;
+      const selected = next && freeTarget(next, next.defaultModel || "");
+      if (!state.defaultModel && selected && result.outcomes?.some(o => o.instanceId === selected.instance.id && o.status === "answers_text")) {
+        view.state = next;
+        await testTools(selected.instance, selected.model);
+        return;
+      }
+      if (!next?.defaultModel) report("free", "No free model was selected. Try again later, choose another connection or browse Sessions offline.", true);
+      return result;
+    }) }), el("span", { class: "sub", text: "Checks public services and tests tools on the first new default. Checks send no draft or session text. When you chat, the selected service can receive your prompts and records the assistant reads." })),
     status("free"),
     outcomes.length ? el("ul", { class: "list" }, ...outcomes.map(outcome => {
       const [label, kind] = FREE_STATUS[outcome.status] || [outcome.status, ""];
       return el("li", {}, el("span", { class: "grow" }, el("strong", { text: outcome.label || outcome.instanceId }), ` · ${outcome.models ? `${outcome.models} model${outcome.models === 1 ? "" : "s"}` : "no models"}`,
-        outcome.error ? el("span", { class: "quiet", text: ` · ${outcome.error}` }) : null), chip(label, kind), chip("Tool calling: not tested"));
+        outcome.error ? el("span", { class: "quiet", text: ` · ${outcome.error}` }) : null), chip(label, kind));
     })) : null,
-    outcomes.length ? el("p", { class: "quiet", text: "“Answers text” means the service replied to a short check. Test tool calling before relying on a free model for outcomes." }) : null);
+    outcomes.length ? el("p", { class: "quiet", text: "“Answers text” is a short reply, not a tool check. See Default model above or test another model under Connected." }) : null);
 }
 
 function localSection() {
   const servers = view.local?.servers;
   return el("section", { class: "section" }, el("h2", { text: "On this computer" }),
     el("div", { class: "row" }, button("Find local model servers", { disabled: !!view.busy, onClick: () => act("local", async () => {
-      view.local = await ctx.api("/api/models/local", "POST", {}); return null;
+      view.local = await ctx.api("/api/models/local", "POST", {}, undefined, 65000); return null;
     }) }), el("span", { class: "sub", text: "Looks for Ollama, LM Studio, llama.cpp, vLLM, LocalAI and Jan on their usual local ports." })),
     status("local"),
     servers ? (servers.length ? el("ul", { class: "list" }, ...servers.map(server => el("li", {},
@@ -122,7 +177,22 @@ function connectDialog(entry) {
   const key = el("input", { attrs: { type: "password", autocomplete: "new-password", spellcheck: "false" } });
   const label = el("input", { attrs: { placeholder: entry.label } });
   const status = el("p", { class: "quiet", attrs: { role: "status" } });
-  const modal = dialog(`Connect ${entry.label}`, { onClose: () => { key.value = ""; } });
+  const modal = dialog(`Connect ${entry.label}`, { onClose: () => {
+    key.value = "";
+    // Closing restores focus natively when the Connect button still exists.
+    // Only hand focus back when the card was re-rendered, and never take it
+    // from a control the person has already moved to.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body &&
+          (!active.dataset?.connectProvider || active.dataset.connectProvider !== entry.id)) {
+        if (active.matches("input, textarea, select, button, a")) return;
+      }
+      [...root.querySelectorAll("[data-connect-provider]")]
+        .find(control => control.dataset.connectProvider === entry.id)
+        ?.focus({ preventScroll: true });
+    }));
+  } });
   modal.body.append(field(entry.requiresBaseUrl ? "Address" : "Address (optional)", endpoint),
     field(entry.requiresApiKey ? "API key" : "API key (optional)", key, "Saved in the App's data folder (kernel/auth.json) and never shown again."),
     field("Name (optional)", label), status);
@@ -146,13 +216,64 @@ function connectDialog(entry) {
 }
 
 function keySection(state) {
-  const entries = state.roster.filter(entry => !entry.keyless);
+  const priority = new Map([
+    ["anthropic", 0], ["openai", 1], ["gemini", 2], ["azure_openai", 3],
+    ["ollama", 4], ["lmstudio", 5], ["localai", 6], ["custom_openai", 7],
+    ["custom_anthropic", 8],
+  ]);
+  const entries = state.roster.filter(entry => !entry.keyless).sort((left, right) => {
+    const li = priority.get(left.id), ri = priority.get(right.id);
+    if (li !== undefined && ri !== undefined) return li - ri;
+    if (li !== undefined) return -1;
+    if (ri !== undefined) return 1;
+    return String(left.label || left.id).localeCompare(String(right.label || right.id));
+  });
+  const loopback = entry => {
+    try {
+      const url = new URL(entry.defaultEndpoint || "");
+      return ["localhost", "[::1]", "::1"].includes(url.hostname) ||
+        /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+    } catch {
+      return /^(?:https?:\/\/)?(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)(?:[:/?]|$)/i.test(entry.defaultEndpoint || "");
+    }
+  };
+  const cards = [];
+  for (const entry of entries) {
+    const connected = state.instances.some(instance => instance.providerKind === entry.id);
+    const connect = button("Connect", { small: true, onClick: () => connectDialog(entry) });
+    connect.dataset.connectProvider = entry.id;
+    cards.push(el("div", { class: "card prov-card", dataset: { provider: entry.id } },
+      el("span", { class: "provider-label", text: entry.label }),
+      connected ? chip("connected", "ok") : null, connect));
+  }
+  const search = el("input", { attrs: { type: "search", "aria-label": "Filter providers", placeholder: "Filter providers…" } });
+  search.value = view.providerQuery;
+  const filters = el("div", { class: "provider-filters" });
+  const applyFilter = () => {
+    const query = view.providerQuery.toLowerCase();
+    cards.forEach((card, index) => {
+      const entry = entries[index];
+      const matchesQuery = !query || `${entry.label || ""} ${entry.id || ""}`.toLowerCase().includes(query);
+      const matchesFilter = view.providerFilter === "all" ||
+        (view.providerFilter === "local" && loopback(entry)) ||
+        (view.providerFilter === "custom" && !!entry.requiresBaseUrl);
+      card.hidden = !(matchesQuery && matchesFilter);
+    });
+  };
+  search.addEventListener("input", () => { view.providerQuery = search.value; applyFilter(); });
+  for (const [value, label] of [["all", "All"], ["local", "Local"], ["custom", "Custom"]]) {
+    const chipButton = el("button", { class: "provider-filter", text: label, attrs: { type: "button", "aria-pressed": String(view.providerFilter === value) } });
+    chipButton.addEventListener("click", () => {
+      view.providerFilter = value;
+      for (const control of filters.querySelectorAll("button")) control.setAttribute("aria-pressed", String(control === chipButton));
+      applyFilter();
+    });
+    filters.append(chipButton);
+  }
+  applyFilter();
   return el("section", { class: "section" }, el("h2", { text: "With an API key or address" }),
-    el("div", { class: "prov" }, ...entries.map(entry => {
-      const connected = state.instances.some(instance => instance.providerKind === entry.id);
-      return el("div", { class: "card prov-card" }, el("span", { text: entry.label }),
-        connected ? chip("connected", "ok") : null, button("Connect", { small: true, onClick: () => connectDialog(entry) }));
-    })), status("keys"));
+    el("div", { class: "provider-controls" }, el("label", { class: "field grow" }, el("span", { text: "Search providers" }), search), filters),
+    el("div", { class: "prov" }, ...cards), status("keys"));
 }
 
 function extensionSection(state) {
@@ -164,7 +285,7 @@ function extensionSection(state) {
   secret.value = typed?.secret ?? "";
   const keep = () => { view.extensionTyped = { url: url.value, secret: secret.value }; };
   url.addEventListener("input", keep); secret.addEventListener("input", keep);
-  const providers = view.extension?.providers || [];
+  const listing = view.extension, providers = listing?.providers || [];
   const connect = button(state.extension.connected ? "Reconnect" : "Connect", { disabled: !!view.busy, onClick: () => act("extension", async () => {
     const body = { url: url.value.trim() };
     if (secret.value) body.secret = secret.value;
@@ -174,6 +295,7 @@ function extensionSection(state) {
     view.message = `Connected. ${count} provider${count === 1 ? "" : "s"} Midden can use.`;
     return result;
   }, secret.value) });
+  const added = listing?.added || [];
   return el("section", { class: "section" }, el("h2", { text: "From an extension service" }),
     el("p", { class: "sub", text: "Connect a separately running service that offers more model providers. Midden lists the ones that can chat." }),
     el("div", { class: "filters" }, el("label", { class: "field" }, el("span", { text: "Service address" }), url),
@@ -183,8 +305,12 @@ function extensionSection(state) {
         view.message = "Disconnected."; return result;
       }) }) : null),
     status("extension"),
-    providers.length ? el("ul", { class: "list" }, ...providers.map(provider => extensionProvider(provider))) :
-      state.extension.connected ? el("p", { class: "quiet", text: "Connected. Use Reconnect to list its providers again." }) : null);
+    state.extension.connected && listing?.error ? errorBox(`The service didn't answer, so its providers show as Midden last saw them, without sign-in: ${listing.error}`) : null,
+    state.extension.connected && added.length ? el("p", { class: "quiet", attrs: { role: "status" },
+      text: `The service now also offers ${added.join(", ")}. Choose Reconnect to add ${added.length === 1 ? "it" : "them"}.` }) : null,
+    providers.length && state.extension.connected ? el("ul", { class: "list" }, ...providers.map(provider => extensionProvider(provider))) :
+      state.extension.connected ? (view.extensionLoading ? loading("Loading the service's providers...") :
+        listing ? el("p", { class: "quiet", text: "The service offers no provider that can chat." }) : null) : null);
 }
 
 function extensionProvider(provider) {
@@ -298,12 +424,12 @@ function render() {
   body.push(defaultSection(state));
   body.push(el("section", { class: "section" }, el("h2", { text: "Connected" }),
     state.instances.length ? el("div", { class: "stack" }, ...state.instances.map(instance => instanceCard(instance, state))) : emptyState("Nothing connected yet", "Try the free models, connect a local server, or add a provider below.")));
-  body.push(freeSection(), localSection(), keySection(state), extensionSection(state), routesSection(state));
+  body.push(freeSection(state), localSection(), keySection(state), extensionSection(state), routesSection(state));
   root.replaceChildren(...body);
 }
 
 export default {
-  mount(element, context) { root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; }); },
-  show() { render(); reload(); },
+  mount(element, context) {   root = element; ctx = context; ctx.bus.on("workspace-changed", () => { view.state = null; view.extension = null; view.free = null; }); },
+  show() { render(); reload().then(loadExtension); },
   hide() { view.message = ""; view.where = ""; view.failed = false; },
 };

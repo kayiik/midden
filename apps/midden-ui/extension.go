@@ -150,14 +150,17 @@ func extensionInstanceID(provider string) string {
 
 // extensionSupport returns a service provider's credential kind and the
 // sign-in methods Midden completes for it, and whether Midden can use it: it
-// must have a usable id, serve chat on a surface llmgw-core defines, declare
+// must have a usable id, serve chat or an implemented media operation, declare
 // its credential and, when it needs a sign-in, offer one Midden completes.
-// Providers that can't chat, such as text-to-speech, wait for a feature that
-// uses them.
 func extensionSupport(info extension.ProviderInfo) (kind string, methods []string, ok bool) {
 	kind, methods = string(info.CredentialKind()), []string{}
+	surfaces := extensionSurfaces(info)
+	usable := servesChat(surfaces)
+	for _, surface := range []core.ModelSurface{core.ModelSurfaceAudioTranscriptions, core.ModelSurfaceAudioSpeech, core.ModelSurfaceImages, core.ModelSurfaceVideos} {
+		usable = usable || slices.Contains(surfaces, string(surface))
+	}
 	if !extensionProviderIDPattern.MatchString(info.ID) || info.ID == "info" ||
-		extensionInstanceID(info.ID) == "" || extensionSurface(info) == "" || !servesChat(extensionSurfaces(info)) {
+		extensionInstanceID(info.ID) == "" || extensionSurface(info) == "" || !usable {
 		return kind, methods, false
 	}
 	switch extension.CredentialKind(kind) {
@@ -526,6 +529,74 @@ func (a *App) extensionProviderViews(cfg *kernelConfig, info extension.InfoRespo
 	return views
 }
 
+// serveExtensionProviders lists the providers of the connected service, as
+// the service declares them now, with what each needs and whether it has it,
+// so the page shows them, and their sign-in controls, whenever the service is
+// connected. When the service doesn't answer, the providers Midden keeps for
+// it are listed without their sign-in controls, with the reason. Providers
+// the service added since it was connected are named, to connect again.
+func (a *App) serveExtensionProviders(w http.ResponseWriter, r *http.Request) {
+	a.modelMu.Lock()
+	cfg, err := a.loadModelConfig()
+	a.modelMu.Unlock()
+	if err != nil {
+		a.writeExtensionError(w, err)
+		return
+	}
+	if cfg.Extension == nil || strings.TrimSpace(cfg.Extension.URL) == "" {
+		respond(w, map[string]any{"connected": false, "providers": []extensionProviderView{}})
+		return
+	}
+	secret, err := extensionDaemonSecret(a.paths.Kernel)
+	if err != nil {
+		a.writeExtensionError(w, err)
+		return
+	}
+	var info extension.InfoResponse
+	client, err := newExtensionClient(cfg.Extension.URL, secret)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), extensionCallTimeout)
+		info, err = client.Info(ctx)
+		cancel()
+		if err != nil {
+			err = extensionInfoFailure(err, secret)
+		}
+	}
+	if err != nil {
+		respond(w, map[string]any{"connected": true, "providers": a.extensionKeptViews(cfg),
+			"error": a.extensionRedact(err.Error(), secret)})
+		return
+	}
+	added := []string{}
+	for _, provider := range info.Providers {
+		if _, _, ok := extensionSupport(provider); ok && extensionInstanceIndex(cfg, extensionInstanceID(provider.ID)) < 0 {
+			name := strings.TrimSpace(provider.Name)
+			if name == "" {
+				name = provider.ID
+			}
+			added = append(added, name)
+		}
+	}
+	respond(w, map[string]any{"connected": true, "providers": a.extensionProviderViews(cfg, info), "added": added})
+}
+
+// extensionKeptViews lists the providers Midden keeps for the connected
+// service, as they were when it last answered; their sign-in methods are the
+// service's to say, so none are listed.
+func (a *App) extensionKeptViews(cfg *kernelConfig) []extensionProviderView {
+	views := []extensionProviderView{}
+	for _, instance := range cfg.Instances {
+		if instance.extensionProvider() == "" || cfg.Extension == nil || strings.TrimSpace(instance.Endpoint) != cfg.Extension.URL ||
+			!servesChat(instance.extensionSurfaces()) {
+			continue
+		}
+		views = append(views, extensionProviderView{InstanceID: instance.ID, Provider: instance.extensionProvider(),
+			Name: instance.setting(settingDisplayName), Credential: extensionCredentialKind(instance),
+			Ready: a.extensionCredentialReady(instance), SignInMethods: []string{}})
+	}
+	return views
+}
+
 func (a *App) serveExtensionDisconnect(w http.ResponseWriter, r *http.Request) {
 	var removed []string
 	err := a.updateModelConfig(r.Context(), func(cfg *kernelConfig) error {
@@ -593,7 +664,7 @@ func (a *App) serveExtensionToken(w http.ResponseWriter, r *http.Request, instan
 		delete(instance.Settings, settingExtensionCredentialKey)
 		models, err := a.extensionSyncCatalog(r.Context(), instance, token)
 		if err != nil {
-			return extensionFail(http.StatusBadGateway, "the provider did not accept the token: %v", err)
+			return extensionFail(http.StatusBadGateway, "the provider's models didn't load with that token: %s", listFailure(err))
 		}
 		if previous, err = store.get(key); err != nil {
 			return fmt.Errorf("read stored credentials: %w", err)
@@ -868,7 +939,7 @@ func (a *App) finishExtensionSignIn(w http.ResponseWriter, r *http.Request, view
 	}
 	payload := map[string]any{"status": "complete"}
 	if loadErr != nil {
-		payload["error"] = a.extensionRedact("signed in, but the provider's models could not load: "+loadErr.Error(), secrets...)
+		payload["error"] = a.extensionRedact("signed in, but the provider's models could not load: "+listFailure(loadErr), secrets...)
 	}
 	a.respondExtensionState(w, payload)
 }
