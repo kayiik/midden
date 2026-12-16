@@ -49,6 +49,66 @@ func TestCollectionSelectionMergeAndExportPreserveEvidence(t *testing.T) {
 	}
 }
 
+func TestMergeDoesNotRestoreOmittedWorkspaceOrIgnoreConflictingBoundaries(t *testing.T) {
+	service, source, _ := fixture(t)
+	view, err := service.Open(source, ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "collection")
+	if _, err = service.Collect(CollectOptions{Views: []string{view.ID}, Out: path}); err != nil {
+		t.Fatal(err)
+	}
+	rows, manifest, err := ReadCollectionWithManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := manifest.Sources[0]
+	local.Workspace = "recorded-workspace"
+	portable := local
+	portable.Workspace = ""
+	for _, versions := range [][]CollectionSource{{local, portable}, {portable, local}} {
+		_, sources, err := canonicalRecords(rows, versions)
+		if err != nil || len(sources) != 1 || sources[0].Workspace != "" {
+			t.Errorf("inconsistent private path: %+v, %v", sources, err)
+		}
+	}
+	portable.Boundary.Records++
+	if _, _, err = canonicalRecords(rows, []CollectionSource{local, portable}); err == nil {
+		t.Fatal("conflicting source boundaries were merged")
+	}
+}
+
+func TestMergeCopilotLegacyAttributionKeepsTheMoreSpecificRole(t *testing.T) {
+	source := Source{Tool: "copilot", ID: "recorded"}
+	digest := "sha256:" + strings.Repeat("a", 64)
+	origins := []CollectionSource{{Source: source, Digest: digest}}
+	for _, tc := range []struct{ kind, old, current string }{
+		{"session.task_complete", "", "assistant"},
+		{"session.task_complete", "", "subagent:assistant"},
+		{"user.message", "user", "subagent:user"},
+		{"assistant.message", "assistant", "subagent:assistant"},
+	} {
+		legacy := Record{Source: source, ID: "copilot:recorded:0@0-5", Kind: tc.kind, Role: tc.old,
+			Text: "hello", Reference: Reference{SourceDigest: digest, ViewID: "earlier"}}
+		current := legacy
+		current.Role, current.Reference.ViewID = tc.current, "newer"
+		for _, pair := range [][]Record{{legacy, current}, {current, legacy}} {
+			rows, _, err := canonicalRecords(pair, origins)
+			if err != nil || len(rows) != 1 || rows[0] != current {
+				t.Errorf("%s: lost the more specific attribution: %+v (%v)", tc.kind, rows, err)
+			}
+		}
+		wrongRole, wrongText := current, current
+		wrongRole.Role, wrongText.Text = "other", "altered"
+		for _, bad := range []Record{wrongRole, wrongText} {
+			if _, _, err := canonicalRecords([]Record{legacy, bad}, origins); err == nil {
+				t.Fatal("conflicting records merged", bad)
+			}
+		}
+	}
+}
+
 func TestCollectionVerificationFindsTampering(t *testing.T) {
 	service, source, _ := fixture(t)
 	view, err := service.Open(source, ReadOptions{})

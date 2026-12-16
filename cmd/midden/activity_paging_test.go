@@ -8,6 +8,48 @@ import (
 	"testing"
 )
 
+func TestFindAfterAssaySeesNewSessionsAndAppendedRecords(t *testing.T) {
+	fixture := newContractFixture(t, false)
+	t.Setenv("MIDDEN_SOURCES_ONLY", "1")
+	project := filepath.Join(fixture.home, "claude", "projects", "synthetic")
+	var rows []map[string]any
+	for i := range 11 {
+		line := "ordinary discussion"
+		switch i {
+		case 2:
+			line = "horizon first decision"
+		case 10:
+			line = "horizon corrected decision"
+		}
+		rows = append(rows, message("user", i, map[string]any{"content": line}))
+	}
+	writeTranscript(t, project, "history-a", rows...)
+	if scan := runCLIJSON(t, "scan", "--assay"); number(t, scan, "assayed") != 1 || number(t, scan, "failed") != 0 {
+		t.Fatalf("assay: %v", scan)
+	}
+	rows = append(rows, message("user", 11, map[string]any{"content": "horizon follow-up"}))
+	writeTranscript(t, project, "history-a", rows...)
+	writeTranscript(t, project, "history-b", message("user", 12, map[string]any{"content": "horizon next development"}))
+
+	got := runCLIJSON(t, "find", "horizon", "--all")
+	if number(t, got, "scanned") != 2 || number(t, got, "matched") != 2 || number(t, got, "skipped") != 0 || lookup(t, got, "truncated") != false ||
+		number(t, got, "hits.0.matches") != 3 || text(t, got, "hits.1.session.id") != "history-b" {
+		t.Errorf("incomplete live results: %v", got)
+	}
+	if text(t, got, "hits.0.record_selector") != "claude:history-a:2" || text(t, got, "hits.0.excerpt") != "horizon first decision" {
+		t.Errorf("excerpt and selector must both reference the first match: %v", got)
+	}
+	bounded := runCLIJSON(t, "find", "horizon", "--all", "--scan", "1")
+	if number(t, bounded, "scanned") != 1 || number(t, bounded, "skipped") != 1 {
+		t.Errorf("scan bound not reported: %v", bounded)
+	}
+	writeTranscript(t, project, "unidentifiable", map[string]any{"type": "user", "cwd": ""})
+	partial := runCLIJSON(t, "find", "horizon", "--all")
+	if number(t, partial, "matched") != 2 || lookup(t, partial, "truncated") != true {
+		t.Errorf("partial source inventory reported as complete: %v", partial)
+	}
+}
+
 func TestFindRankedPagesRetainSelectorsAndDeterministicOmissions(t *testing.T) {
 	fixture := newContractFixture(t, false)
 	project := filepath.Join(fixture.home, "claude", "projects", "synthetic")
@@ -18,6 +60,7 @@ func TestFindRankedPagesRetainSelectorsAndDeterministicOmissions(t *testing.T) {
 		}
 		writeTranscript(t, project, fmt.Sprintf("rank-%d", i), rows...)
 	}
+	runCLIJSON(t, "scan", "--assay")
 	result := runCLI(t, "find", "ranked needle", "--limit", "1", "--offset", "1", "--json", "--all")
 	if result.code != 0 {
 		t.Fatalf("find: %d %s", result.code, result.stderr)

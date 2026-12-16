@@ -344,6 +344,18 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	if state.DefaultModel != keyless[0].ID+"/free-chat" || !state.Configured || strings.Join(state.ActiveModels, ",") != keyless[0].ID+"/free-chat" {
 		t.Fatalf("free default: %+v", state)
 	}
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{keyless[0].ID: {"free-chat": modelCheck{Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw, _ := json.Marshal(app.Status()["model"])
+		var selected struct{ FreeCheck string }
+		if err := json.Unmarshal(raw, &selected); err != nil || selected.FreeCheck != status {
+			t.Errorf("chat cannot distinguish a text reply from a %s tool check: %s", status, raw)
+		}
+	}
 	freeRunner = func(context.Context, string, []string) ([]byte, error) {
 		return []byte("Probing the free providers that need no key...\nError: auto-connect free failed: synthetic refusal\n"), errors.New("exit status 1")
 	}
@@ -351,6 +363,88 @@ func TestFreeModelsConnectThroughCompa(t *testing.T) {
 	if failed.code != http.StatusBadGateway || !strings.Contains(failed.Error, "synthetic refusal") {
 		t.Fatalf("a failed check: %d %s", failed.code, failed.raw)
 	}
+}
+
+func TestFreeModelCheckRestoresMiddenHookAndMCPEnvAfterCompaRedactsConfig(t *testing.T) {
+	app := newTestApp(t)
+	core := filepath.Join(t.TempDir(), "midden")
+	writeTestFile(t, core, "synthetic core marker")
+	app.opts.Core = core
+	app.opts.Kernel = "synthetic-kernel"
+	setup := app.kernelSetup("midden-ui")
+	setup.CoreEnv = map[string]string{"MIDDEN_HOME": app.opts.CoreEnv["MIDDEN_HOME"], "MIDDEN_COPILOT_ROOT": "/synthetic/copilot"}
+	k, err := newKernelProcess(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(k.Close)
+	app.kernel = k
+	if _, err := prepareKernelSettings(k.setup, k.relayURL(), k.relaySecret); err != nil {
+		t.Fatal(err)
+	}
+	previous := freeRunner
+	t.Cleanup(func() { freeRunner = previous })
+	freeRunner = func(_ context.Context, _ string, _ []string) ([]byte, error) {
+		// Simulate compa-kernel model auto-free overwriting env maps with "[NOT_HERE]".
+		corrupted := `{"provider_instances":[{"id":"kilo-code","provider_kind":"kilo_code","state":"enabled"}],"agents":{"defaults":{"model_name":"kilo-code/kilo-auto/free"}},"hooks":{"enabled":true,"processes":{"midden":{"enabled":true,"env":{"MIDDEN_KERNEL_RELAY":"[NOT_HERE]","MIDDEN_KERNEL_RELAY_SECRET":"[NOT_HERE]"}}}},"tools":{"mcp":{"enabled":true,"servers":{"midden-core":{"enabled":true,"env":{"MIDDEN_COPILOT_ROOT":"[NOT_HERE]"}}}}}}`
+		if err := os.WriteFile(kernelConfigPath(app.paths.Kernel), []byte(corrupted), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return []byte("- kilo-code: connected\n"), nil
+	}
+	reply := callModels(t, app, "POST", "/api/models/free", struct{}{})
+	if reply.code != 200 {
+		t.Fatalf("free check: %d %s", reply.code, reply.raw)
+	}
+	raw, err := os.ReadFile(kernelConfigPath(app.paths.Kernel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "[NOT_HERE]") {
+		t.Fatalf("config.json still contains [NOT_HERE] placeholders after auto-free: %s", text)
+	}
+	if !strings.Contains(text, k.relayURL()) || !strings.Contains(text, "/synthetic/copilot") {
+		t.Fatalf("hook relay or Core MCP env was not restored: %s", text)
+	}
+}
+
+func TestTurnAdmissionChecksTheVisibleModelAndFreeToolResult(t *testing.T) {
+	app := newTestApp(t)
+	var ids []string
+	for _, entry := range callModels(t, app, "GET", "/api/models/state", nil).State.Roster {
+		if entry.Keyless {
+			ids = append(ids, entry.ID)
+		}
+	}
+	app.opts.Kernel = "synthetic-kernel"
+	fakeFreeRun(t, ids...)
+	state := callModels(t, app, "POST", "/api/models/free", struct{}{}).State
+	session, _ := app.NewSession("private draft")
+	app.runtime = outcomeEngine{process: func(context.Context, string, string, string) (string, error) { return "Tested.", nil }}
+	url := "/api/sessions/" + session.ID + "/turn"
+	for _, status := range []string{"untested", "failed", "tested"} {
+		if status != "untested" {
+			if err := app.saveModelChecks(modelChecks{ids[0]: {"free-chat": {Status: status}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		visible := state.DefaultModel
+		if status == "tested" {
+			visible = "local/previous"
+		}
+		reply := callCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": visible})
+		if reply.status != 409 {
+			t.Errorf("%s: admitted an unchecked or stale target: %d", status, reply.status)
+			app.wg.Wait()
+		}
+	}
+	saved, _ := app.Session(session.ID)
+	if len(saved.Messages) != 0 || len(saved.Outcomes) != 0 {
+		t.Fatal("refusing a stale model must not append to the conversation")
+	}
+	expectCore(t, app, "POST", url, map[string]string{"message": "My draft", "expectedModel": state.DefaultModel}, 202)
+	app.wg.Wait()
 }
 
 func TestFreeResultsReadCompasReport(t *testing.T) {

@@ -1,4 +1,4 @@
-import { el, button, field, errorBox, loading, emptyState, toolNames } from "/js/components.js";
+import { el, button, field, errorBox, loading, emptyState, toolLabel, compactDir } from "/js/components.js";
 
 let root, ctx, repo, days, results, refresh;
 let request = 0, offset = 0;
@@ -16,10 +16,10 @@ async function load(next = 0) {
     results.replaceChildren(el("p", { class: "quiet", text: `${data.sessions_scanned} sessions scanned; ${data.sessions_without_usage} without recorded calls${data.partial ? "; result is partial" : ""}. Weeks start Monday in UTC. Undated calls remain undated.` }));
     if (!data.rows.length) { results.append(emptyState("No recorded calls in this scope", "Widen the period or repository filter. Missing usage is not recorded zero.")); return; }
     const table = el("table", { class: "usage-table" }, el("caption", { class: "sr-only", text: "Recorded usage grouped by project, UTC week, model and harness" }),
-      el("thead", {}, el("tr", {}, ...["Project / week", "Model / harness", "Calls", "Input / output", "USD recorded", "AIU recorded", "Unpriced calls"].map(text => el("th", { text })))),
+      el("thead", {}, el("tr", {}, ...["Project / week", "Model / harness", "Calls", "Input / output", "USD recorded", "AIU recorded", "Unpriced calls"].map((text, index) => el("th", { class: index >= 2 ? "num" : "", text })))),
       el("tbody", {}, ...data.rows.map(row => el("tr", {},
-        el("td", {}, el("strong", { text: row.project || "Project not recorded" }), el("div", { class: "quiet", text: row.week })),
-        el("td", {}, row.model, el("div", { class: "quiet", text: toolNames[row.tool] || row.tool })),
+        el("td", {}, el("strong", { text: compactDir(row.project) || "Project not recorded", attrs: { title: row.project || "" } }), el("div", { class: "quiet", text: row.week })),
+        el("td", {}, row.model, el("div", { class: "quiet", text: toolLabel(row.tool, ctx) })),
         el("td", { class: "num", text: amount(row.calls) }), el("td", { class: "num", text: `${amount(row.input_tokens)} / ${amount(row.output_tokens)}` }),
         el("td", { class: "num", text: amount(row.usd) }), el("td", { class: "num", text: amount(row.aiu) }), el("td", { class: "num", text: amount(row.calls_without_cost) })))));
     results.append(el("p", { class: "table-hint quiet", text: "Scroll the table horizontally to read recorded costs and unpriced calls." }),

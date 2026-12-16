@@ -85,7 +85,7 @@ checks do not substitute for actual skill/model/content journeys.
 Profile schema is `midden.live-profile/v1` with `max_wall_seconds` (1..3600)
 and 1..80 cases. A case specifies `mode` (`bundle`/`app`), `host`, `model`,
 `outcome`, bounded `argv`, `timeout_seconds`, and nonempty relative
-`expected_artifacts`. `{work}` expands to that case's delivery directory.
+`expected_artifacts` for file deliveries. `{work}` expands to that case's delivery directory.
 Optional `environment_files` maps credential variable names to existing
 small local files read into process memory; `credential_home` deliberately
 references an existing host profile. Credentials are not copied into scratch
@@ -97,6 +97,48 @@ completed real generation, actual model/host, skill read and tool-call trace.
 Exit status and artifact existence/hashes alone remain insufficient. Keep
 independent quote/receipt/share-safe checks, decoder/render evidence and
 provider refusals. A refusal is error-path evidence, not successful creation.
+The reported host and model must match the selected case.
+
+Live coverage is by journey, not the product of every skill and host.
+The trace's `outcome` must match the case to earn coverage:
+
+- For `mode: "bundle"`, exercise `investigation`, `article`, `short-form`,
+  `report`, `teaching`, `lessons`, `presentation`, `long-form`, `media` and
+  `multi-output` on `host: "copilot"`. Record `access: "cli"`, actual
+  `midden` operations in `tool_calls` (command names such as `midden read`
+  or `midden collection verify`, without private arguments), and passing
+  `checks.mcp_disabled` and `checks.core_cli`. Verify a successful evidence
+  operation, not a version check, help text or a call through MCP.
+  The other hosts' configuration checks remain separate.
+- For `mode: "app"` use `host: "app"` and `access: "ui"`. A free, keyless
+  answer-only investigation and a saved, reopened revision of a creative
+  output must each record `provider_source: "free"` and
+  `checks.free_setup: "pass"`. The latter also needs `checks.revision: "pass"`.
+  Check the visible provider and interactions, not just the connection test.
+- For `questions`, `stop` and `late-reply`, an App case may specify
+  `delivery: "interaction"` without files. Record the passing outcome by
+  name in `checks` and `no_unrequested_files: "pass"`. The completed
+  exercise must demonstrate the requested control actually worked.
+
+For release qualification pass `--release DIRECTORY` to `live`. `full`
+passes the reviewed product directory to the live driver automatically.
+Without it a live profile can still run diagnostically but cannot qualify
+an installed build. Each host trace must include the actual `target`
+(for example `windows/amd64`) and `product_files`, a map of installed
+relative paths to lowercase SHA-256 hashes measured from the files in use.
+Include the Core executable and all bundle files under `skills/`; for
+App cases also include `midden-ui` and `app/compa-kernel`. Use `/` separators
+and include `.exe` on Windows executables. Do not copy expected hashes from
+the manifest. The live driver checks the measurements against `manifest.tsv`;
+E2E requires that same manifest, even for a rebuild of the same commit.
+
+An `investigation` case may instead set `delivery: "answer"` and omit
+`expected_artifacts`. Its evaluator trace retains the nonempty `answer`,
+the supporting `record_ids`, skill and tool use, and passing `citations`,
+`share_safe` and `no_unrequested_files` checks. Keep the trace separate
+from the person's workspace. This does not count as a file or media case.
+Review fingerprints include the source commit, not just a diff that would
+be empty on every clean checkout.
 
 All requested outcomes and a person's quality review remain required. The
 profile can reference `human_review`: a `midden.human-review/v1` JSON document

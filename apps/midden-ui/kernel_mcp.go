@@ -34,8 +34,12 @@ func configureCoreMCP(cfg *kernelConfig, setup kernelSetup) error {
 			return fmt.Errorf("config.json tools.mcp.servers must be an object")
 		}
 	}
+	args := []string{"mcp"}
+	if setup.Skills != "" {
+		args = append(args, "--skills", setup.Skills)
+	}
 	servers["midden-core"], _ = json.Marshal(map[string]any{"enabled": true, "deferred": false, "trusted": true, "type": "stdio",
-		"command": setup.Core, "args": []string{"mcp"}, "cwd": filepath.Join(setup.Workspace, "files"), "env": setup.CoreEnv, "call_timeout_seconds": 120})
+		"command": setup.Core, "args": args, "cwd": filepath.Join(setup.Workspace, "files"), "env": setup.CoreEnv, "call_timeout_seconds": 120})
 	mcp["servers"], _ = json.Marshal(servers)
 	if _, chosen := mcp["enabled"]; !chosen {
 		mcp["enabled"] = json.RawMessage("true")

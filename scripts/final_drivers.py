@@ -15,7 +15,7 @@ import uuid
 
 from check_registry import Check
 from local_check import ROOT, ProcessLease, prepare_output, result_evidence, source_state, stop_tree, process_options
-from release_contract import TARGETS, take_compa
+from release_contract import TARGETS, parse_release_tsv, take_compa
 
 
 class Driver:
@@ -23,6 +23,7 @@ class Driver:
         self.output = Path(output)
         self.steps = []
         self.products = None
+        self.product_manifest_sha256 = None
         self.cross_binaries = []
 
     def blocked(self, id, reason):
@@ -191,6 +192,42 @@ def products(driver, release=None, smoke=False):
     return directory
 
 
+BUNDLE_OUTCOMES = {"investigation", "article", "short-form", "report", "teaching", "lessons",
+                   "presentation", "long-form", "media", "multi-output"}
+APP_INTERACTIONS = {"questions", "stop", "late-reply"}
+LIVE_JOURNEYS = ({"bundle:" + name for name in BUNDLE_OUTCOMES} |
+                 {"app:" + name for name in APP_INTERACTIONS} | {"app:free-investigation", "app:free-revision"})
+
+
+def live_journey(case, trace):
+    """Credit the observed entry point, never just the requested outcome."""
+    outcome = case.get("outcome")
+    checks = trace["checks"]
+    if not isinstance(outcome, str) or trace.get("outcome") != outcome:
+        return None
+    if case["mode"] == "bundle":
+        calls = trace["tool_calls"]
+        if not all(isinstance(call, str) for call in calls) or any(
+                re.search(r"midden_|^mcp[:_]|^midden(?:\.exe)? mcp\b", call, re.I) for call in calls):
+            return None
+        if (trace["host"] == "copilot" and trace.get("access") == "cli" and outcome in BUNDLE_OUTCOMES
+                and checks.get("mcp_disabled") == "pass" and checks.get("core_cli") == "pass" and any(
+                    re.fullmatch(r"midden(?:\.exe)? (?:brief|read|find|search|collect|replay|collection (?:read|search|verify|merge|select)|usage (?:summary|activity|outcome))", call, re.I)
+                    for call in calls)):
+            return "bundle:" + outcome
+        return None
+    if trace["host"] != "app" or trace.get("access") != "ui":
+        return None
+    if outcome in APP_INTERACTIONS and checks.get(outcome) == "pass":
+        return "app:" + outcome
+    if trace.get("provider_source") == "free" and checks.get("free_setup") == "pass":
+        if outcome == "investigation" and case.get("delivery") == "answer":
+            return "app:free-investigation"
+        if outcome in BUNDLE_OUTCOMES - {"investigation"} and checks.get("revision") == "pass":
+            return "app:free-revision"
+    return None
+
+
 def e2e(driver, release, live_evidence=None):
     directory = products(driver, release, smoke=True)
     if directory is None:
@@ -205,14 +242,37 @@ def e2e(driver, release, live_evidence=None):
         if file.is_file() and file.stat().st_size<=4<<20:
             proof=json.loads(file.read_text(encoding="utf-8"))
             accepted=(proof.get("schema")=="midden.driver/v1" and proof.get("stage")=="live" and proof.get("status")=="pass" and
-                      proof.get("source",{}).get("fingerprint")==source_state(ROOT)["fingerprint"])
+                      proof.get("source")==source_state(ROOT) and
+                      proof.get("product_manifest_sha256")==hashlib.sha256((directory/"manifest.tsv").read_bytes()).hexdigest() and
+                      any(step.get("id") == "live-outcome-coverage" and step.get("status") == "pass" and
+                          step.get("journeys") == sorted(LIVE_JOURNEYS) for step in proof.get("steps", [])) and
+                      any(step.get("id") == "human-quality-and-media-review" and step.get("status") == "pass"
+                          for step in proof.get("steps", [])))
     if accepted:
-        driver.steps.append(dict(id="host-skill-and-studio-outcomes",status="pass",evidence=str(live_evidence),scope="Completed four-host/skill/App matrix and operator quality report for the same source fingerprint"))
+        driver.steps.append(dict(id="host-skill-and-studio-outcomes",status="pass",evidence=str(live_evidence),scope="Representative CLI, keyless App journeys and human review for the same products"))
     else:
-        driver.blocked("host-skill-and-studio-outcomes", "Actual four-host skill execution, installed studio creation/media and human quality evidence must accompany a passing source-bound live report; configuration discovery is separate evidence.")
+        driver.blocked("host-skill-and-studio-outcomes", "A passing live report must cover the ordinary CLI, keyless App and human review for this source and product manifest; host configuration is separate evidence.")
 
 
-def live(driver, profile):
+def matches_live_products(manifest, mode, trace):
+    target = trace.get("target")
+    if target not in TARGETS:
+        return False
+    suffix = ".exe" if target.startswith("windows/") else ""
+    files = manifest["files"]
+    try:
+        required = dict(files["bundle", "universal"])
+        core = "midden" + suffix
+        required[core] = files["core", target][core]
+        if mode == "app":
+            for name in ("midden-ui" + suffix, "app/compa-kernel" + suffix):
+                required[name] = files["app", target][name]
+    except KeyError:
+        return False
+    return trace.get("product_files") == required
+
+
+def live(driver, profile, release=None):
     if profile is None:
         driver.blocked("live-profile", "Select an explicit live profile with model/host commands, budgets and expected artifacts")
         return
@@ -233,7 +293,14 @@ def live(driver, profile):
                 not isinstance(timeout,int) or not 1<=timeout<=300 or case.get("mode") not in ("bundle","app")):
             raise ValueError("Each live case needs bounded argv/timeout and mode bundle or app")
         names = case.get("expected_artifacts", [])
-        if not isinstance(names, list) or not names or len(names)>100:
+        delivery = case.get("delivery", "files")
+        if delivery == "answer":
+            if case.get("outcome") != "investigation" or names != []:
+                raise ValueError("Answer-only cases require an investigation without expected artifacts")
+        elif delivery == "interaction":
+            if case["mode"] != "app" or case.get("outcome") not in APP_INTERACTIONS or names != []:
+                raise ValueError("Interaction cases require an App question, stop or late reply without artifacts")
+        elif delivery != "files" or not isinstance(names, list) or not names or len(names)>100:
             raise ValueError("Each live case must declare 1..100 delivered artifact paths")
         for name in names:
             if not isinstance(name,str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
@@ -247,7 +314,19 @@ def live(driver, profile):
             file=Path(path)
             if not file.is_file() or file.stat().st_size>16<<10:
                 raise ValueError("Credential reference is unavailable or oversized")
-    start = time.monotonic(); covered = set(); matrix=set()
+    manifest = None
+    if release:
+        raw = (Path(release) / "manifest.tsv").read_bytes()
+        manifest = parse_release_tsv(raw.decode("utf-8"))
+        source = source_state(ROOT)
+        if source["dirty"] or manifest["commit"] != source["revision"]:
+            driver.blocked("live-product-identity", "The selected products must match a clean source commit")
+            return
+        driver.product_manifest_sha256 = hashlib.sha256(raw).hexdigest()
+    else:
+        driver.blocked("live-product-identity", "Diagnostic runs without --release cannot qualify installed products")
+    start = time.monotonic()
+    covered = set()
     for index, case in enumerate(config["cases"]):
         id = f"live-{index+1}"
         timeout = case.get("timeout_seconds", 120)
@@ -282,33 +361,55 @@ def live(driver, profile):
                 driver.steps.append(dict(id=id + "-artifact", status="fail", reason="Expected nonempty regular artifact is missing/oversized")); break
             outputs.append(dict(path=str(file.relative_to(driver.output)), sha256=hashlib.sha256(file.read_bytes()).hexdigest()))
         else:
-            if not outputs:
+            answer_only = case.get("delivery") == "answer"
+            interaction = case.get("delivery") == "interaction"
+            if not outputs and not (answer_only or interaction):
                 driver.blocked(id + "-artifacts", "No delivered artifacts were specified; exit status alone does not prove creation")
                 continue
             trace_file=work / "run-result.json"
-            if not trace_file.is_file() or trace_file.stat().st_size>1<<20:
+            if trace_file.is_symlink() or not trace_file.is_file() or trace_file.stat().st_size>1<<20:
                 driver.blocked(id+"-execution-trace","Host driver must retain bounded run-result.json proving model, skill read, tool calls and outcome")
                 continue
             trace=json.loads(trace_file.read_text(encoding="utf-8"))
-            if (trace.get("schema")!="midden.host-run/v1" or trace.get("generation_kind")!="real" or trace.get("status")!="completed" or
+            if (not isinstance(trace, dict) or trace.get("schema")!="midden.host-run/v1" or trace.get("generation_kind")!="real" or trace.get("status")!="completed" or
+                    not trace.get("host") or trace.get("host") != case.get("host") or trace.get("model") != case.get("model") or
                     not trace.get("model") or not trace.get("skill_read") or not isinstance(trace.get("tool_calls"),list) or not trace["tool_calls"]):
                 driver.blocked(id+"-execution-trace","Host trace does not establish successful real-model skill/tool execution")
                 continue
+            if manifest is not None and not matches_live_products(manifest, case["mode"], trace):
+                driver.blocked(id+"-products", "Measured Core, skill bundle or App files do not match the selected product manifest")
+                continue
             checks=trace.get("checks",{})
-            if not isinstance(checks,dict) or checks.get("citations")!="pass" or checks.get("share_safe")!="pass" or checks.get("file_validity")!="pass" or checks.get("render") not in ("pass","not_applicable"):
+            if not isinstance(checks,dict) or checks.get("citations")!="pass" or checks.get("share_safe")!="pass":
+                driver.blocked(id+"-output-checks","The host must check source references and sharing independently")
+                continue
+            if interaction:
+                if checks.get(case["outcome"]) != "pass" or checks.get("no_unrequested_files") != "pass":
+                    driver.blocked(id+"-interaction", "Check the observed turn and confirm no unrequested deliverable")
+                    continue
+            elif answer_only:
+                records = trace.get("record_ids")
+                if (not isinstance(trace.get("answer"), str) or not trace["answer"].strip() or
+                        not isinstance(records, list) or not records or
+                        not all(isinstance(r, str) and r.strip() for r in records) or
+                        checks.get("no_unrequested_files") != "pass"):
+                    driver.blocked(id+"-answer", "Retain a grounded answer, exact record IDs and proof no deliverable was created")
+                    continue
+            elif checks.get("file_validity")!="pass" or checks.get("render") not in ("pass","not_applicable"):
                 driver.blocked(id+"-output-checks","Host report must retain passing citation/sharing/file checks and actual render or an explicit inapplicable format")
                 continue
-            covered.add(case.get("outcome"))
-            matrix.add((case["mode"],trace.get("host"),case.get("outcome")))
-            driver.steps.append(dict(id=id + "-artifacts", status="pass", artifacts=outputs, model=case.get("model", "not recorded"),
-                                     host=case.get("host", "not recorded"), mode=case["mode"], scope="File existence/hashes; citation/render/content quality requires the separate checks/review"))
-    required = {"investigation", "article", "short-form", "report", "teaching", "lessons", "presentation", "long-form", "media", "multi-output", "questions", "stop", "late-reply"}
-    if required - covered:
-        driver.blocked("live-outcome-coverage", "Missing successful artifact cases: " + ", ".join(sorted(required - covered)))
-    skills={"investigation","article","short-form","report","teaching","lessons","presentation","long-form","media"}
-    required_matrix={("bundle",host,skill) for host in ("claude","copilot","codex","opencode") for skill in skills} | {("app","app",skill) for skill in skills}
-    if required_matrix-matrix:
-        driver.blocked("live-mode-host-skill-matrix",f"{len(required_matrix-matrix)} required Bundle/four-host or App skill executions remain unproven")
+            journey = live_journey(case, trace)
+            if journey:
+                covered.add(journey)
+            suffix = "-interaction" if interaction else "-answer" if answer_only else "-artifacts"
+            driver.steps.append(dict(id=id + suffix, status="pass", journey=journey,
+                                     artifacts=outputs, model=trace["model"], host=trace["host"], mode=case["mode"],
+                                     scope="Conversation evidence; not human acceptance" if not outputs else
+                                     "File existence/hashes; citation/render/content quality requires the separate checks/review"))
+    if LIVE_JOURNEYS - covered:
+        driver.blocked("live-outcome-coverage", "Missing successful journeys: " + ", ".join(sorted(LIVE_JOURNEYS - covered)))
+    else:
+        driver.steps.append(dict(id="live-outcome-coverage", status="pass", journeys=sorted(covered)))
     review_path = config.get("human_review")
     if review_path:
         review_file = Path(review_path)
@@ -326,6 +427,8 @@ def live(driver, profile):
             driver.blocked("human-quality-and-media-review", "Human review does not accept every required criterion for this source fingerprint")
     else:
         driver.blocked("human-quality-and-media-review", "Retain independent citation/share-safe/render checks and a person's recorded judgement; file/hash checks alone do not establish content quality")
+    if manifest is not None and source != source_state(ROOT):
+        driver.blocked("live-source-changed", "Source changed during live execution")
 
 
 def main():
@@ -348,12 +451,14 @@ def main():
         elif args.stage == "cross": cross_builds(driver)
         elif args.stage == "products": products(driver, args.release)
         elif args.stage == "e2e": e2e(driver, args.release,args.live_evidence)
-        else: live(driver, args.profile)
+        else: live(driver, args.profile, args.release)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         driver.steps.append(dict(id="driver", status="fail", reason=str(error)))
     statuses = {step["status"] for step in driver.steps}
     status = "fail" if "fail" in statuses else "blocked" if statuses - {"pass"} or not statuses else "pass"
     report = dict(schema="midden.driver/v1", stage=args.stage, status=status, source=source_state(ROOT), steps=driver.steps)
+    if driver.product_manifest_sha256:
+        report["product_manifest_sha256"] = driver.product_manifest_sha256
     if driver.products:
         report["products_directory"] = driver.products
     if driver.cross_binaries:

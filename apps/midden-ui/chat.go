@@ -488,7 +488,15 @@ func forgetKernelChat(workspace, conversation string) error {
 		}
 		// The transcript goes first, so a failure leaves the metadata to find it again.
 		for _, name := range []string{key + ".jsonl", key + ".meta.json"} {
-			if err := os.Remove(filepath.Join(folder, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			path := filepath.Join(folder, name)
+			err := os.Remove(path)
+			// A scheduled reply can be visible just before Compa releases
+			// its Windows transcript handle. Do not retry other failures.
+			for delay := 10 * time.Millisecond; sharingViolation(err) && delay <= 160*time.Millisecond; delay *= 2 {
+				time.Sleep(delay)
+				err = os.Remove(path)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}

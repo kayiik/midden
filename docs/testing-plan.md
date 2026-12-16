@@ -29,14 +29,16 @@ coverage rather than discovering the acceptance requirements at the end.
 ## Execution cadence: focused first, full at the end
 
 Keep test purpose separate from how much of the inventory a run selects.
-Feature implementation uses a focused selection; the completed local
-candidate gets the full suites and full end-to-end matrix.
+Feature implementation uses a focused selection. Exercise the integrated
+candidate through the functional suites and built-product journeys before
+the release matrix. Reserve installation, upgrade, removal and packaging
+for release qualification or a change affecting those paths.
 
 | Stage | When | What runs |
 |---|---|---|
 | Feature checks | While implementing or fixing one feature | Relevant unit, contract/integration and permanent regression cases, plus affected callers; a focused UI or built-product scenario when needed |
 | Full suites | Once the planned implementation is assembled | All correctness, integration, regression, browser-component, installer, rendering and tooling suites |
-| Full E2E | After the full suites pass on the completed candidate | Packaged products, independent Core/Bundle/App installations, all claimed host/capability journeys, the browser matrix and real artifact playback |
+| Full E2E | Before release, after the functional checks | Packaged products, independent Core/Bundle/App installations, host setup, representative CLI and App journeys, the browser matrix and real artifact playback |
 | Live acceptance | At the completed-candidate check, explicitly enabled | Required real-model/media cases and dogfood work, with a call/time budget and human quality review |
 
 ### Per-feature implementation loop
@@ -153,22 +155,23 @@ sessions only for the explicitly chosen local dogfood work.
 | Mode | Required execution | Key evidence |
 |---|---|---|
 | Core | Install only Core; run the actual executable over synthetic stores and start its stdio MCP interface with an independent client | Correct results and exit codes, valid bounded JSON, verified collections, no model credentials required, no changes to source stores |
-| Bundle | Install Core and the actual shipped skills into isolated user/project locations for each of the four hosts; invoke the installed skill in that real host | Skill discovery and selection, structured Core calls, deliverables, exact citations, final share-safe result and host/version identity |
+| Bundle | Exercise the shipped skills in Copilot CLI with Core on PATH and MCP disabled; check distinct host setup separately | Skill discovery and selection, actual Core commands, deliverables, exact citations, sharing checks and host/version identity |
 | App | Install the full App; use a browser against the built server, its real Core and pinned kernel | The same shared outcomes plus source selection, question cards, previews, revisions, project views and job delivery |
 
-Every new or changed shared skill has a named synthetic outcome case.
-The full E2E stage runs it through the App and each supported Bundle host,
-with a controlled model where the host supports one. A fake host or a parsed
-skill file alone does not prove a Bundle integration. If a host cannot use
-the controlled model, record that gap and exercise the real host in the
-bounded live lane.
+Check every supported **input format**, regardless of which agent runs the
+bundle. Exercise the shared procedures in one real host, not once per brand.
+Use targeted checks for discovery, permissions, resource paths, and each
+supported MCP configuration. These do not establish identical model behaviour.
+Keep deterministic builder, media and reader contracts independent of live
+model availability.
 
-At final live acceptance, each new or changed shared skill also gets a live
-case in the App and the four Bundle hosts that claim to support it. Media
-cases name the host's required capabilities. A missing capability gets a
-tested unavailable-state case and an explicit capability limitation; it
-does not count as successful generation. These are final matrix requirements,
-not a requirement to run every combination during each feature's iteration.
+For the App, start disconnected. Use **Try free models** in the UI with
+non-sensitive recorded work, ask a natural question, inspect its sources,
+continue into a saved output and reopen the revision. Also exercise refusal,
+model switching, interruption and recovery. Do not substitute an injected
+provider, a hidden shell command or an API-only result for a UI journey.
+An unavailable provider or renderer is evidence for recovery, not success.
+See the [live evidence contract](distribution.md#explicit-live-profile-and-human-review).
 
 ## Shared synthetic corpus
 
@@ -286,8 +289,9 @@ and would improve later work; matching a proposal schema alone is insufficient.
 
 ### APP: built studio, interaction and delivery
 
-- **APP-01:** drive outcome selection, project/source choice, tool use,
-  deliverable preview and revision through the real installed stack.
+- **APP-01:** start in conversation without requiring an outcome or collection.
+  Check offline inspection, selected context, free model onboarding, actual
+  tool use, deliverable preview and revision through the real installed stack.
 - **APP-02:** verify question/approval answers, refusals, expiration,
   reload/reconnection, Stop, kernel failure and late replies. They remain
   scoped to the correct conversation/project and preserve completed work.
@@ -368,6 +372,32 @@ and states each untested platform/capability. A changed source revision
 invalidates the corresponding completed-candidate evidence.
 
 ## Live dogfood and human review
+
+Start a discovery trial with histories left by actual work in agent hosts,
+not with a prepared topic, collection or output. Hold back the handoff and
+the evaluator's conclusions. Include a direct request with a known goal
+as well as open discovery. Try the same job with and without the bundle:
+record source hunting, ad hoc parsing, operator corrections, time and cost.
+The opt-in `s7` exercises live tool use on scripted source histories. It is
+a reproducible control, not evidence that a person discovered useful work.
+Ask "What's in here that's worth picking up again?" and follow an actual
+lead. Multiple grounded interpretations are possible. Check the original and
+later records independently; a model claiming a trial succeeded when it was
+only proposed is a content failure. A useful chat answer needs no file.
+Use only non-sensitive material approved for the chosen model; original
+private stores and scale checks stay local and offline.
+
+On a return visit, introduce a newer recorded correction and a deliberate
+human edit to a saved draft. Ask for short copy and the revised file; inspect
+both. For a requested deck, open the rendered final file, navigate every
+slide, and compare the conclusions to those same records. Measure which steps
+needed operator rescue. Retain the mechanics, live execution, and human
+usefulness verdicts separately.
+
+In the App, start in chat with no selection. Check model configuration,
+offline inspection, moving a selected record into an unsent draft and
+opening the exact cited windows after reload. Also try the same work
+directly in a host with the shared bundle, without relying on a UI starter.
 
 Build "The Making of Midden" from the selected real sessions as an article,
 thread, slides and narrated piece sharing one evidence collection. Add a

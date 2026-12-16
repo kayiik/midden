@@ -14,7 +14,94 @@ class StudioTests(BrowserCase):
         self.page.set_default_timeout(5000)
 
     def sources(self):
-        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[dict(path="sources/synthetic", record_count=4, source_count=2)])
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[
+            dict(path="sources/synthetic", record_count=4, source_count=2,
+                 records_digest="sha256:" + ("a" * 64))])
+
+    def test_sources_cards_keep_four_starters_and_route_offline_outcomes_to_create(self):
+        self.sources()
+        self.open("#/sources")
+        card = self.page.locator('[data-path="sources/synthetic"]')
+        for name in ("Investigation", "Article", "Slides", "Long-form document"):
+            expect(card.get_by_role("button", name=name, exact=True)).to_be_visible()
+        expect(card.get_by_role("link", name="Open in Create", exact=True)).to_have_attribute(
+            "href", "#/studio/article/sources%2Fsynthetic")
+        details = card.locator("details.more-outcomes")
+        expect(details).to_contain_text("More outcomes (11)")
+        details.locator("summary").click()
+        expect(details.get_by_role("link", name="Session replay", exact=True)).to_have_attribute(
+            "href", "#/studio/replay/sources%2Fsynthetic")
+        expect(details.get_by_role("link", name="Context pack", exact=True)).to_have_attribute(
+            "href", "#/studio/context-pack/sources%2Fsynthetic")
+
+    def test_quote_checker_finds_and_fills_a_matching_record(self):
+        self.sources()
+        self.host.routes["POST", "/api/core/collection/search"] = lambda *_: dict(
+            records=[dict(id="claude:fixture:1", reference=dict(record_index=1),
+                          role="assistant", text="The exact synthetic quote appears here.")],
+            total=1, offset=0, next_offset=None)
+        self.open("#/files")
+        details = self.page.get_by_text("Check a quote against a source record", exact=True)
+        details.click()
+        self.page.get_by_label("Collection", exact=True).select_option("sources/synthetic")
+        self.page.get_by_label("Quote", exact=True).fill("**The exact** synthetic quote appears here. Use MIDDEN_API_KEY and `__init__`.")
+        self.page.get_by_role("button", name="Find matching records", exact=True).click()
+        match = self.page.get_by_role("button", name="#1 (assistant) — The exact synthetic quote appears here.", exact=True)
+        expect(match).to_be_visible()
+        match.click()
+        expect(self.page.get_by_label("Record", exact=True)).to_have_value("claude:fixture:1")
+        sent = next(call for call in self.host.calls if call[:2] == ("POST", "/api/core/collection/search"))
+        self.assertEqual(sent[2]["query"], "The exact synthetic quote appears here. Use MIDDEN_API_KEY and __init__.")
+
+    def test_offline_deep_link_selects_outcome_and_collection_once(self):
+        self.sources()
+        self.open("#/studio/replay/sources%2Fsynthetic")
+        expect(self.page.get_by_label("What would you like to make?", exact=True)).to_have_value("replay")
+        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("sources/synthetic")
+
+    def test_cold_start_guide_and_disabled_model_reason_are_explicit(self):
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[])
+        self.host.model.update(configured=False, defaultModel="", summary="")
+        self.open("#/studio")
+        guide = self.page.locator(".cold-start")
+        expect(guide).to_be_visible()
+        expect(guide).to_contain_text("Ask about previous agent sessions")
+        expect(guide).to_contain_text("Browse Sessions")
+
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[
+            dict(path="sources/synthetic", record_count=4, source_count=2)])
+        with self.api_response("GET", "/api/core/collections"):
+            self.page.get_by_role("button", name="Refresh collections", exact=True).click()
+        self.page.get_by_label("Source collection", exact=True).select_option("sources/synthetic")
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("lessons")
+        expect(self.page.get_by_role("button", name="Prepare conversation", exact=True)).to_be_disabled()
+        expect(self.page.locator(".action-reason")).to_have_text(
+            "Connect a model to prepare a conversation, or choose a local bundle / replay.")
+
+    def test_standalone_first_use_does_not_auto_choose_collection_topic_or_format(self):
+        self.sources()
+        self.open("#/studio")
+        expect(self.page.get_by_label("Source collection", exact=True)).to_have_value("")
+        expect(self.page.get_by_label("What would you like to make?", exact=True)).to_have_value("")
+        self.page.get_by_role("button", name="Ask about previous agent sessions", exact=True).click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("What's in here that's worth picking up again?")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.assert_no_api_calls("POST", f"/api/sessions/{self.routed_session()}/turn")
+
+    def test_model_create_prepares_new_reviewed_draft_without_collection_or_send(self):
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[])
+        self.open("#/assistant")
+        self.page.get_by_label("Message", exact=True).fill("Keep this standalone draft.")
+        self.nav("Create").click()
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("investigation")
+        self.page.get_by_label("Source collection", exact=True).select_option("")
+        self.page.get_by_role("button", name="Prepare conversation", exact=True).click()
+        expect(self.page.locator("#sessionTitle")).to_have_text("New Investigation reviewed draft")
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("What's in here that's worth picking up again?")
+        expect(self.page.locator("#contextTray")).to_be_hidden()
+        self.assert_no_api_calls("POST", f"/api/sessions/{self.routed_session()}/turn")
+        self.page.get_by_role("navigation", name="Conversation list").get_by_role("button", name=re.compile("Research notes")).click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Keep this standalone draft.")
 
     def test_outcome_preparation_preserves_the_previous_draft_and_never_auto_sends(self):
         self.sources()
@@ -121,6 +208,13 @@ class StudioTests(BrowserCase):
         expect(self.page.get_by_role("link", name="article.md", exact=True)).to_have_attribute("href", "#/files/article.md")
         expect(self.page.locator("#view-project")).to_contain_text("bounded and partial")
 
+    def test_empty_project_deliverables_link_to_files(self):
+        self.host.routes["GET", "/api/studio/project"] = lambda *_: dict(
+            repo="synthetic", sessions=dict(sessions=[]), collections=[], outputs=[],
+            partial=False, basis="Synthetic empty project snapshot")
+        self.open("#/project")
+        expect(self.page.get_by_role("link", name="Open Files", exact=True)).to_have_attribute("href", "#/files")
+
     def test_kernel_job_controls_preserve_disabled_state_and_target_delivery_conversation(self):
         job = dict(id="job-one", name="Weekly digest", enabled=True,
                    schedule=dict(kind="cron", expr="0 9 * * 1-5", tz="UTC"),
@@ -172,6 +266,7 @@ class StudioTests(BrowserCase):
         self.page.locator('[data-path="sources/earlier"]').get_by_role("button", name="Use in chat", exact=True).click()
         expect(self.page.locator("#contextChips")).to_contain_text("sources/earlier")
         self.nav("Create").click()
+        self.page.get_by_label("What would you like to make?", exact=True).select_option("lessons")
         self.page.get_by_label("Source collection", exact=True).select_option("sources/selected")
         self.page.get_by_role("button", name="Prepare conversation", exact=True).click()
         expect(self.page.locator("#contextChips")).to_contain_text("sources/selected")
@@ -240,3 +335,68 @@ class StudioTests(BrowserCase):
         expect(self.page.locator("#contextChips")).to_contain_text("sources/synthetic")
         self.page.get_by_role("navigation", name="Conversation list").get_by_role("button", name=re.compile("Research notes")).click()
         expect(self.page.locator("#contextTray")).to_be_hidden()
+
+    def test_sources_tucks_standard_policy_notes_below_actions_and_keeps_actionable_warnings_inline(self):
+        collection = dict(
+            path="sources/synthetic",
+            record_count=3,
+            source_count=1,
+            asset_count=1,
+            records_digest="a" * 64,
+            warnings=[
+                "Embedded bytes are pinned to the source view.",
+                "Limits: 24 MiB per raw record.",
+                "claude sessions were written by an untested agent version (2.1.273).",
+            ],
+        )
+        self.host.routes["GET", "/api/core/collections"] = lambda *_: dict(collections=[collection])
+        self.host.routes["POST", "/api/core/collection/verify"] = lambda *_: dict(valid=True, problems=[])
+        self.open("#/sources")
+        card = self.page.locator('[data-path="sources/synthetic"]')
+        expect(card).to_contain_text("untested agent version (2.1.273)")
+        notes = card.locator("details.source-notes")
+        expect(notes).to_contain_text("Collection limits & guarantees (2)")
+        expect(notes).not_to_have_attribute("open", "")
+        notes.locator("summary").click()
+        expect(notes).to_contain_text("Embedded bytes are pinned to the source view.")
+
+    def test_usage_and_project_compact_long_workspace_paths_with_full_title(self):
+        long_path = r"C:\Users\tester\workspaces\deep\nested\importer"
+        self.host.routes["GET", "/api/core/usage-summary"] = lambda *_: dict(
+            sessions_scanned=1,
+            sessions_without_usage=0,
+            partial=False,
+            total=1,
+            rows=[dict(project=long_path, week="2026-12-07", model="demo-model", tool="claude",
+                       calls=2, input_tokens=100, output_tokens=50, usd=0.01, aiu=None, calls_without_cost=0)],
+        )
+        self.host.routes["GET", "/api/studio/project"] = lambda *_: dict(
+            basis="Synthetic test",
+            partial=False,
+            sessions=dict(sessions=[dict(id="s1", tool="claude", title="Fix CSV", dir=long_path, repo="")]),
+            collections=[],
+            outputs=[],
+        )
+        self.open("#/usage")
+        cell = self.page.locator("#view-usage table.usage-table tbody tr td strong").first
+        expect(cell).to_have_text("…/nested/importer")
+        expect(cell).to_have_attribute("title", long_path)
+        self.open("#/project")
+        meta = self.page.locator("#view-project .plain-list li span.quiet").first
+        expect(meta).to_contain_text("…/nested/importer")
+        expect(meta).to_have_attribute("title", long_path)
+
+    def test_directory_bundle_deep_link_filters_files_and_opens_manifest(self):
+        self.host.contents.update({
+            "corpus-export/manifest.json": '{"schema":"midden.corpus/v1"}',
+            "corpus-export/train.jsonl": '{"id":"r1"}\n',
+            "notes.md": "# Unrelated note",
+        })
+        self.original_files = dict(self.host.contents)
+        self.open("#/files/corpus-export")
+        expect(self.page.locator("#fileFilter")).to_have_value("corpus-export/")
+        expect(self.page.locator("#fileName")).to_have_text("corpus-export/manifest.json")
+        expect(self.page.locator("#fileContent")).to_contain_text("midden.corpus/v1")
+        expect(self.page.locator("#fileCount")).to_have_text("2 of 5")
+
+

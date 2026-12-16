@@ -12,6 +12,8 @@ import (
 	"github.com/kayiik/midden/internal/material"
 )
 
+const usageRecord = `{"usage":{"input_tokens":5},"author":"Jane"}`
+
 func contextFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,6 +32,10 @@ func contextFixture(t *testing.T) string {
 		text := "Synthetic context record " + strings.Repeat("evidence ", 20)
 		if i == 0 {
 			text = `Synthetic secret api_key="s3cr3tvalue123"`
+		} else if i == 1 {
+			text = usageRecord
+		} else if i == 2 {
+			text = `{"TS_AUTHKEY":"synthetic-value"}`
 		}
 		record := map[string]any{
 			"type":      "assistant",
@@ -56,6 +62,25 @@ func contextFixture(t *testing.T) string {
 	return collection
 }
 
+func TestContextPackPreservesSourceRedactionFlags(t *testing.T) {
+	collection := contextFixture(t)
+	for _, tier := range []string{"team", "public"} {
+		pack, err := Create(collection, filepath.Join(t.TempDir(), "pack.json"), tier, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flagged := 0
+		for _, rec := range pack.Records {
+			if rec.Redacted {
+				flagged++
+			}
+		}
+		if flagged != 2 || len(pack.Records) != 12 {
+			t.Errorf("%s: expected the two filtered records to keep their flags, got %d", tier, flagged)
+		}
+	}
+}
+
 func TestContextPackBudgetPrivacyAndEvalDelta(t *testing.T) {
 	collection := contextFixture(t)
 	manifest, err := Create(collection, filepath.Join(t.TempDir(), "pack.json"), "private", 80)
@@ -65,18 +90,22 @@ func TestContextPackBudgetPrivacyAndEvalDelta(t *testing.T) {
 	if manifest.RecordsSelected == 0 || manifest.EstimatedTokens > manifest.TokenBudget {
 		t.Fatalf("context pack exceeded budget or selected nothing: %+v", manifest)
 	}
-	if manifest.PrivacyExcluded < 1 {
-		t.Fatalf("private pack did not exclude redacted evidence: %+v", manifest)
-	}
 	full := int64(manifest.RecordsExcluded+manifest.RecordsSelected) * 50
 	delta := MeasureEval(full, manifest.EstimatedTokens)
 	if !delta.Measurable || delta.SavedTokens <= 0 {
 		t.Fatalf("context pack eval had no measurable delta: %+v", delta)
 	}
+	keptUsage := false
 	for _, rec := range manifest.Records {
+		if rec.Text == usageRecord && !rec.Redacted {
+			keptUsage = true
+		}
 		prefix := rec.SourceTool + ":" + rec.SourceSession + ":"
 		if strings.HasPrefix(rec.ID, prefix+prefix) {
 			t.Fatalf("context pack record id doubled tool:session prefix: %s", rec.ID)
 		}
+	}
+	if manifest.PrivacyExcluded != 2 || !keptUsage {
+		t.Fatalf("private pack must exclude both credentials but keep ordinary usage evidence: %+v", manifest)
 	}
 }

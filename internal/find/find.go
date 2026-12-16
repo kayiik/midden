@@ -106,7 +106,7 @@ type Result struct {
 	// reached. Non-zero means this is a partial answer.
 	Skipped int `json:"skipped"`
 
-	// Truncated reports that at least one transcript was read only in part.
+	// Truncated reports that a source inventory or transcript was read only in part.
 	Truncated  bool `json:"truncated"`
 	Matched    int  `json:"matched"`
 	Omitted    int  `json:"omitted"`
@@ -290,7 +290,7 @@ func extractReadableLineText(line, q string) string {
 				collect(item)
 			}
 		case map[string]any:
-			for _, key := range []string{"content", "text", "summary", "message", "data", "payload"} {
+			for _, key := range []string{"content", "text", "summary", "title", "message", "data", "payload", "parts", "result", "detailedContent", "textResultForLlm"} {
 				if child, ok := val[key]; ok {
 					collect(child)
 				}

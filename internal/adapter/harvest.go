@@ -129,17 +129,15 @@ func clip(s string, n int) string {
 // conversation. `data.content` is the clean text; `transformedContent` carries
 // injected wrappers and is deliberately ignored.
 type copilotEvent struct {
-	Type      string `json:"type"`
-	Timestamp string `json:"timestamp"`
-	Data      struct {
+	assayHeader
+	Data struct {
 		Content json.RawMessage `json:"content"`
+		Summary json.RawMessage `json:"summary"`
 	} `json:"data"`
 }
 
-// Harvest streams the per-session events.jsonl.
-//
-// Only user.message and assistant.message are decoded; tool events are ~68% of
-// the bytes and are skipped by a cheap prefix test before any JSON parsing.
+// Harvest keeps the operator's conversation. Copilot can deliver its entire
+// final reply in a completion event instead of assistant.message.
 func (c *Copilot) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
 	col := newCollector(maxTurns)
 	path := s.TranscriptPath
@@ -151,25 +149,23 @@ func (c *Copilot) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
 	err := eachLine(path, func(line []byte) bool {
 		// Cheap reject before parsing: the interesting events are a tiny
 		// fraction of the file.
-		if !containsAny(line, `"user.message"`, `"assistant.message"`) {
+		if !containsAny(line, `"user.message"`, `"assistant.message"`, `"session.task_complete"`) {
 			return true
 		}
 		var ev copilotEvent
-		if json.Unmarshal(line, &ev) != nil {
+		if json.Unmarshal(line, &ev) != nil || ev.AgentID != "" {
 			return true
 		}
 
-		var role string
-		switch ev.Type {
-		case "user.message":
-			role = "user"
-		case "assistant.message":
-			role = "assistant"
-		default:
+		role := roleFromKind(ev.Type)
+		if role == "" {
 			return true
 		}
 
 		text := rawText(ev.Data.Content)
+		if ev.Type == "session.task_complete" {
+			text = rawText(ev.Data.Summary)
+		}
 		if strings.TrimSpace(text) == "" {
 			return true
 		}
@@ -219,61 +215,6 @@ func rawText(raw json.RawMessage) string {
 		return strings.Join(out, "\n")
 	}
 	return ""
-}
-
-// --- Claude -----------------------------------------------------------------
-
-// Harvest streams a Claude transcript.
-func (c *Claude) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
-	col := newCollector(maxTurns)
-
-	idx := 0
-	err := eachLine(s.TranscriptPath, func(line []byte) bool {
-		var rec claudeRecord
-		if json.Unmarshal(line, &rec) != nil {
-			return true
-		}
-		text, ok := isClaudeTurn(rec)
-		if !ok {
-			return true
-		}
-		idx++
-		col.add(core.Turn{Index: idx, Role: rec.Type, Text: text, Time: parseISO(rec.Timestamp)})
-		return true
-	})
-	if err != nil {
-		return core.Harvest{}, err
-	}
-	return col.result(), nil
-}
-
-// --- Codex ------------------------------------------------------------------
-
-// Harvest streams a Codex rollout: the messages the person typed and the
-// assistant's answers, without injected instructions and context.
-func (c *Codex) Harvest(s core.Session, maxTurns int) (core.Harvest, error) {
-	col := newCollector(maxTurns)
-	idx := 0
-	err := eachLine(s.TranscriptPath, func(line []byte) bool {
-		if !containsAny(line, `"response_item"`) {
-			return true
-		}
-		var rec codexRecord
-		if json.Unmarshal(line, &rec) != nil || rec.Type != "response_item" {
-			return true
-		}
-		role, text, injected := codexMessage(rec.Payload)
-		if injected || (role != "user" && role != "assistant") || strings.TrimSpace(text) == "" {
-			return true
-		}
-		idx++
-		col.add(core.Turn{Index: idx, Role: role, Text: text, Time: parseISO(rec.Timestamp)})
-		return true
-	})
-	if err != nil {
-		return core.Harvest{}, err
-	}
-	return col.result(), nil
 }
 
 // --- opencode ---------------------------------------------------------------

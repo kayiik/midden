@@ -2,6 +2,7 @@
 package bundle
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kayiik/midden/internal/material"
 	"github.com/kayiik/midden/internal/redact"
@@ -42,6 +45,196 @@ type SkillBundleResult struct {
 	RepeatKey string `json:"repeat_key"`
 }
 
+type skillLocation struct {
+	root string
+	name string
+}
+
+func validateSkillName(name string) error {
+	if name == "" {
+		return fmt.Errorf("skill name is required")
+	}
+	if !utf8.ValidString(name) || name != strings.TrimSpace(name) ||
+		name == "." || name == ".." || strings.HasSuffix(name, ".") ||
+		strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, ':') ||
+		!filepath.IsLocal(name) || filepath.Base(name) != name {
+		return fmt.Errorf("skill name must be a bundle folder name")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("skill name must be a bundle folder name")
+		}
+	}
+	base := name
+	if dot := strings.IndexByte(base, '.'); dot >= 0 {
+		base = base[:dot]
+	}
+	base = strings.ToLower(base)
+	if base == "con" || base == "prn" || base == "aux" || base == "nul" {
+		return fmt.Errorf("skill name must be a bundle folder name")
+	}
+	for i := 1; i <= 9; i++ {
+		suffix := fmt.Sprintf("%d", i)
+		if base == "com"+suffix || base == "lpt"+suffix {
+			return fmt.Errorf("skill name must be a bundle folder name")
+		}
+	}
+	return nil
+}
+
+func skillAlias(name string) string {
+	if strings.HasPrefix(name, "midden-") {
+		return strings.TrimPrefix(name, "midden-")
+	}
+	return "midden-" + name
+}
+
+func skillRoot(path string, required bool) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		if required {
+			return "", fmt.Errorf("skill source root is required")
+		}
+		return "", nil
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if required {
+				return "", fmt.Errorf("skill source root not found: %s", absolute)
+			}
+			return "", nil
+		}
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("skill source root must not be a symlink")
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("skill source root must be a folder")
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(resolved), nil
+}
+
+func resolveInSkillRoot(root, name string) (skillLocation, bool, error) {
+	candidates := []string{name}
+	alias := skillAlias(name)
+	if alias != name && validateSkillName(alias) == nil {
+		candidates = append(candidates, alias)
+	}
+	for _, candidate := range candidates {
+		dir := filepath.Join(root, candidate)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return skillLocation{}, false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return skillLocation{}, false, fmt.Errorf("skill bundle must not be a symlink: %s", candidate)
+		}
+		if !info.IsDir() {
+			return skillLocation{}, false, fmt.Errorf("skill bundle must be a folder: %s", candidate)
+		}
+		skillFile := filepath.Join(dir, "SKILL.md")
+		skillInfo, err := os.Lstat(skillFile)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return skillLocation{}, false, fmt.Errorf("skill bundle has no SKILL.md: %s", candidate)
+			}
+			return skillLocation{}, false, err
+		}
+		if skillInfo.Mode()&os.ModeSymlink != 0 || !skillInfo.Mode().IsRegular() {
+			return skillLocation{}, false, fmt.Errorf("skill bundle has no ordinary SKILL.md: %s", candidate)
+		}
+		return skillLocation{root: root, name: candidate}, true, nil
+	}
+	return skillLocation{}, false, nil
+}
+
+func resolveSkillLocation(explicitSkills, skill, executable string) (skillLocation, error) {
+	if err := validateSkillName(skill); err != nil {
+		return skillLocation{}, err
+	}
+
+	if explicitSkills != "" {
+		root, err := skillRoot(explicitSkills, true)
+		if err != nil {
+			return skillLocation{}, err
+		}
+		location, found, err := resolveInSkillRoot(root, skill)
+		if err != nil {
+			return skillLocation{}, err
+		}
+		if found {
+			return location, nil
+		}
+		return skillLocation{}, fmt.Errorf("skill bundle not found: %s", skill)
+	}
+
+	if executable == "" {
+		executable, _ = os.Executable()
+	}
+	if executable == "" {
+		return skillLocation{}, fmt.Errorf("resolved Midden executable unavailable")
+	}
+	executable, err := filepath.Abs(executable)
+	if err != nil {
+		return skillLocation{}, err
+	}
+	executable, err = filepath.EvalSymlinks(executable)
+	if err != nil {
+		return skillLocation{}, err
+	}
+	installed, err := skillRoot(filepath.Join(filepath.Dir(executable), "skills"), false)
+	if err != nil {
+		return skillLocation{}, err
+	}
+	if installed != "" {
+		location, found, err := resolveInSkillRoot(installed, skill)
+		if err != nil {
+			return skillLocation{}, err
+		}
+		if found {
+			return location, nil
+		}
+	}
+
+	// A similarly named bundles folder in the person's project isn't an
+	// implicit source of installed skills. Other roots require --skills.
+	mod, err := os.Open("go.mod")
+	if err != nil {
+		return skillLocation{}, fmt.Errorf("skill bundle not found: %s (use --skills for a local skill directory)", skill)
+	}
+	defer mod.Close()
+	line, _, _ := bufio.NewReader(mod).ReadLine()
+	if string(line) != "module github.com/kayiik/midden" {
+		return skillLocation{}, fmt.Errorf("skill bundle not found: %s (use --skills for a local skill directory)", skill)
+	}
+	checkout, err := skillRoot("bundles", false)
+	if err != nil {
+		return skillLocation{}, err
+	}
+	if checkout != "" && filepath.Clean(checkout) != filepath.Clean(installed) {
+		location, found, err := resolveInSkillRoot(checkout, skill)
+		if err != nil {
+			return skillLocation{}, err
+		}
+		if found {
+			return location, nil
+		}
+	}
+	return skillLocation{}, fmt.Errorf("skill bundle not found: %s", skill)
+}
+
 func evidence(collection string) ([]material.Record, material.CollectionManifest, error) {
 	report, err := material.Verify(collection)
 	if err != nil {
@@ -63,15 +256,24 @@ func evidence(collection string) ([]material.Record, material.CollectionManifest
 func redactionReport(records []material.Record) RedactionReport {
 	report := RedactionReport{Records: len(records), Rules: map[string]int{}}
 	for _, record := range records {
-		result := redact.Text(record.Text)
-		if result.Redacted {
-			report.Findings += len(result.Findings)
-		}
-		for _, finding := range result.Findings {
-			report.Rules[finding.Rule] += finding.Count
-		}
+		report.filter(record)
 	}
 	return report
+}
+
+func (report *RedactionReport) filter(record material.Record) redact.Result {
+	result := redact.Text(record.Text)
+	if record.Redacted {
+		// A collection retains the flag, not the original matches or their values.
+		result.Redacted = true
+		report.Findings++
+		report.Rules["source_redacted"]++
+	}
+	for _, finding := range result.Findings {
+		report.Findings += finding.Count
+		report.Rules[finding.Rule] += finding.Count
+	}
+	return result
 }
 
 func digestBytes(raw []byte) string {
@@ -191,18 +393,16 @@ func writeJSON(path string, value any) error {
 // folder into a deterministic, ordinary-file bundle.
 func CreateSkillBundle(skillsRoot, skill, collection, out string) (SkillBundleResult, error) {
 	result := SkillBundleResult{}
-	skill = strings.TrimSpace(skill)
-	if skill == "" {
-		return result, fmt.Errorf("skill name is required")
+	location, err := resolveSkillLocation(skillsRoot, skill, "")
+	if err != nil {
+		return result, err
 	}
-	if strings.Contains(skill, `/`) || strings.Contains(skill, `\`) || skill == "." || skill == ".." {
-		return result, fmt.Errorf("skill name must be a bundle folder name")
-	}
+	skill = location.name
 	records, manifest, err := evidence(collection)
 	if err != nil {
 		return result, err
 	}
-	skillDigest, err := skillDigest(skillsRoot, skill)
+	skillDigest, err := skillDigest(location.root, skill)
 	if err != nil {
 		return result, err
 	}
@@ -220,7 +420,7 @@ func CreateSkillBundle(skillsRoot, skill, collection, out string) (SkillBundleRe
 		return result, err
 	}
 	defer os.RemoveAll(temp)
-	if err = copySkill(skillsRoot, skill, temp); err != nil {
+	if err = copySkill(location.root, skill, temp); err != nil {
 		return result, err
 	}
 	repeatHash := sha256.Sum256([]byte(skillDigest + "\x00" + manifest.RecordsDigest))

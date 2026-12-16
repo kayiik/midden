@@ -66,6 +66,7 @@ type ReadOptions struct {
 	Before, After        int
 	Offset, Limit, Chars int
 	IncludeTools         bool
+	Exact                bool
 }
 type Service struct {
 	State string
@@ -80,6 +81,7 @@ type CollectOptions struct {
 	Records       []string
 	Out           string
 	IncludeAssets bool
+	OmitWorkspace bool
 }
 type CollectionSource struct {
 	Source    Source           `json:"source"`

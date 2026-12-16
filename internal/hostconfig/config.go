@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/kayiik/midden/internal/harness"
 )
 
 type Configuration struct {
@@ -21,10 +23,24 @@ func Build(host, executable string, environment map[string]string) (Configuratio
 		return result, fmt.Errorf("Core executable must be a bounded local command/path")
 	}
 	env := map[string]string{}
-	allowed := map[string]bool{"MIDDEN_HOME": true, "MIDDEN_CLAUDE_ROOT": true, "MIDDEN_COPILOT_ROOT": true, "MIDDEN_CODEX_ROOT": true, "MIDDEN_OPENCODE_DB": true}
+	allowed := map[string]bool{
+		"MIDDEN_HOME":         true,
+		"MIDDEN_HARNESS_DIR":  true,
+		"MIDDEN_SOURCES_ONLY": true,
+		"MIDDEN_CLAUDE_ROOT":  true,
+		"MIDDEN_COPILOT_ROOT": true,
+		"MIDDEN_CODEX_ROOT":   true,
+		"MIDDEN_OPENCODE_DB":  true,
+	}
+	for _, key := range harness.ActiveSafeDiscoveryEnvNames() {
+		allowed[key] = true
+	}
 	for key, value := range environment {
 		if !allowed[key] || len(value) > 2048 || strings.ContainsAny(value, "\x00\r\n") {
 			return result, fmt.Errorf("unsupported host environment binding")
+		}
+		if key == "MIDDEN_SOURCES_ONLY" && value != "1" {
+			return result, fmt.Errorf("unsupported host environment scope marker")
 		}
 		env[key] = value
 	}

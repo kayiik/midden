@@ -43,4 +43,9 @@ func TestCorrelateProvesLocalCommitAndUnverifiedSHA(t *testing.T) {
 	if len(refs) != 1 || refs[0].Status != "unverified" || refs[0].URL != "" {
 		t.Fatalf("unverified SHA was not marked: %+v", refs)
 	}
+
+	refs = Correlate(dir, "kayiik/midden", strings.Repeat("1700000000 ", 70)+"commit 0123456 and SHA: "+full[:10]+" and "+full[:10])
+	if len(refs) != 2 || refs[0].SHA != "0123456" || refs[0].Status != "unverified" || refs[1].SHA != full || refs[1].Status != "verified" {
+		t.Fatalf("timestamps crowded out cited commits or duplicate citations: %+v", refs)
+	}
 }

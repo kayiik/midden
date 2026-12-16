@@ -63,9 +63,15 @@ App stops with an error: use another port, such as
 Sessions, Sources and Files work without a model. The assistant needs one;
 see [Models](#models).
 
+The App opens in **Assistant**. Start typing without choosing a collection
+or output. With no model, you can still draft a question, browse sessions
+offline, inspect sources or use the local tools in Create.
+
 ### Create
 
-The development App starts with an outcome and source collection. Choose
+Start by asking about your past agent sessions, or browse Sessions without
+a model. Neither requires a collection or a decision about what to make.
+If you already know the outcome you want, choose
 article, short form, report/digest, teaching, slides, lessons/skill proposal,
 replay, narrated video, illustration/diagram, long-form or investigation.
 Preparation creates a fresh conversation with the selected evidence and an
@@ -73,12 +79,18 @@ editable request; review it before sending. Each conversation keeps its own
 draft and pending source context. Replay export uses Core directly without
 a chat model and retains its timing/source metadata.
 
+Create does not choose a topic, collection or format for you. A deep-linked
+collection or an explicit selection is not replaced. If that collection
+goes missing, choose a new scope before continuing. Model-assisted actions explain when a model is required,
+while replay and local bundles remain available offline.
+
 ### Project
 
 Filter recorded sessions by repository and follow explicit source IDs into
 collections and `midden.deliverables/v1` manifests. Only existing declared
 outputs appear; unrelated/unassociated files remain in Files. Bounded
 snapshots and unchecked collection/receipt integrity are stated separately.
+An empty deliverables section links directly to Files.
 
 ### Usage
 
@@ -120,6 +132,15 @@ first. Filter by tool, age and workspace, and choose whether to include
 automated sessions. **Find text across sessions** searches all four stores,
 including OpenCode's visible text parts, with bounded deterministic ranking.
 
+The Tool filter is built from the Core's active harness profiles and the
+stores currently read, so custom declarative harnesses appear without
+inventing providers or replacing an existing selection. **Sources read**
+lists the stores checked. Read errors and warnings remain visible even
+when no sessions are returned.
+
+Session titles are ordinary links to their evidence routes, and table rows
+retain mouse selection without adding extra row Tab stops.
+
 A session shows its workspace, times, size, recorded model usage and a brief:
 its goal, its recent turns and its last answer. From there you can open its
 evidence, copy the command that resumes it in its own agent, or ask the
@@ -132,7 +153,9 @@ the records around one, and refresh it when the session has newer activity.
 Tick records to build a selection, then:
 
 - **Collect into workspace** saves them as a new collection in your files,
-  optionally with the images and files they reference.
+  optionally with the images and files they reference. You can omit local
+  workspace paths from the manifest. This does not redact the records or
+  attachments, and omitting paths can limit workspace associations.
 - **Use in chat** hands them to the assistant.
 
 ### Sources
@@ -142,6 +165,13 @@ and `assets/`, as made by Collect. Each shows its records, source sessions,
 assets and integrity. You can read, search and verify a collection, export it
 as a folder, JSON Lines or Markdown, merge collections into a new one, or
 start any of the shared creation/learning workflows from it.
+
+Each collection keeps the four primary starters visible: Investigation,
+Article, Presentation and Long-form. The remaining outcomes stay in a
+**More outcomes** drawer that remembers whether it was open. Replay,
+Context pack, Skill bundle, Flow bundle and Corpus export open the matching
+Create route with the collection preselected; model-assisted choices keep
+their normal assistant workflow.
 
 ### Files
 
@@ -157,24 +187,48 @@ Results become outdated when files or check inputs change.
 
 **Check a quote against a source record** confirms that quoted words appear
 in a record of a collection. It checks the text, not whether the quote is
-true.
+true. **Find matching records** normalizes a Markdown quote and searches the
+selected collection, then lets you fill the Record field with one result.
+
+**Filter files** searches the flat workspace file list without losing the
+selected filter when the file list refreshes or selection changes.
 
 ### Assistant
 
 Conversations with the assistant. Give it context with **Use in chat** on a
 session, evidence, a collection or a file; **Preview what's sent** shows
-exactly what is added to your message. Send with Ctrl+Enter (Cmd+Enter on
+the references that will accompany your words. Attaching them does not send
+a turn. Pending selections stay with that draft across a reload in the same
+tab. Send with Ctrl+Enter (Cmd+Enter on
 macOS).
 
-Your messages show as you typed them. The assistant's replies are formatted:
+Your messages show as you typed them; attached references are shown separately.
+Existing saved messages keep their original wording. The assistant's replies are formatted:
 headings, lists, tables, code and links, which open in a new tab. A turn that
 fails, is stopped or is interrupted says so after the reply.
+For a failed turn, **Restore draft** puts its question and selected context
+back in an empty composer. It never overwrites another draft, sends the
+request or undoes work. Inspect saved files first. **Change model** opens
+Models without resending anything to a different provider.
 
 Messages and files the assistant sends during a turn show in its reply. A
 reply it gives later on its own, such as a reminder it scheduled or a
 background task's report, appears in its conversation while Midden runs. It
 posts only into the conversation it was asked in, unless you set
 `tools.message.targets` in `kernel/config.json` to `any`.
+
+A confirmed source read can open its exact record from the turn. Larger sets
+are folded under **Records read**. An exact ID in text, brackets or inline
+code can reopen an unambiguous source from this or an earlier turn. A
+record read from a portable collection opens from that verified collection
+without requiring the original session or a local view cache.
+
+Edits and appends confirmed by the assistant's file tools have their own
+file links. Chat can also open replay files and their metadata, video plans, context
+packs and the manifests of exported skills, flows and corpora. A file link
+checks the version Midden observed before opening it. If it has
+changed, choose its current version separately in Files. A path in the
+assistant's prose or a tool's elapsed time alone does not create a result link.
 
 One turn runs at a time across the App. **Stop** cancels the turn; files it
 already wrote stay. **Tool activity** lists the tools the assistant used in
@@ -192,14 +246,25 @@ its messages in the App and the assistant's own record of it. Files it made
 stay in your files, and so do notes the assistant kept in its memory. A
 conversation can't be deleted while its turn runs.
 
+The app does not automatically add its chat history to searchable source
+sessions. To carry a decision into another conversation or compatible host,
+keep the original evidence and an explicitly saved note or edited draft.
+A note interpreting a session is not an independent confirmation of it.
+
 ### Models
 
 The assistant needs a model you connect here:
 
 - **Try free models** connects the keyless services that answer: Kilo Code,
   LLM7.io, OVH AI Endpoints and Pollinations.ai. The first one that answers
-  becomes the default if you have none. Your prompts go to that service, and
-  its tool calling isn't tested.
+  becomes the default if you have none. The page tests tool calling on
+  that new default and offers **Return to chat** on success. The checks
+  do not send your draft or session text. When you send a message, the
+  selected public service can receive the conversation and evidence the
+  assistant reads. A short test cannot guarantee capacity for a full turn.
+  For an unchecked free default, choose **Check model for chat**. If a
+  check fails, use **Check again** later or test another model under
+  **Connected**. The page never switches an existing default for you.
 - **Find local model servers** looks on this computer for Ollama (port 11434),
   LM Studio (1234), llama.cpp or LocalAI (8080), vLLM (8000) and Jan (1337).
 - **With an API key or address** connects a provider from Compa's list, such
@@ -223,6 +288,9 @@ The assistant needs a model you connect here:
   assistant's turns the same way.
 - **Routes** list several models in order: if one is busy or fails, the next
   one answers. A route can be the default.
+
+The provider cards can be searched or filtered to All, Local or Custom
+without replacing open model details or an unsaved default selection.
 
 Model settings can't change while a turn runs.
 

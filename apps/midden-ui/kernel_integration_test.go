@@ -77,10 +77,18 @@ func kernelModel(t *testing.T) (server *httptest.Server, system func() string) {
 		asks := len(results) == 0 && len(request.Tools) > 0
 		_, path, reads := strings.Cut(user, "READ:")
 		switch {
+		case strings.Contains(user, "DELIVER-FIXTURE") && asks:
+			toolCall("call-send", "send_file", map[string]any{"path": "files/handout.md", "filename": "class handout.md"})
+		case strings.Contains(user, "REVISE-FIXTURE") && asks:
+			toolCall("call-edit", "edit_file", map[string]any{"path": "files/handout.md", "old_text": "editable", "new_text": "revised"})
 		case strings.Contains(user, "SCHEDULED-REPORT") && asks:
 			toolCall("call-scheduled-report", "write_file", map[string]any{"path": "files/reports/scheduled-fixture.md", "content": "# Synthetic scheduled report\n\nLocal kernel-delivery fixture; not model content-quality acceptance.\n"})
 		case strings.Contains(user, "SCHEDULED-REPORT"):
 			message["content"] = "Saved reports/scheduled-fixture.md."
+		case strings.Contains(user, "PORTABLE-READ") && asks:
+			toolCall("call-pack", "mcp_midden-core_midden_collection_read", map[string]any{"collection": "sources"})
+		case strings.Contains(user, "PACKAGE-SKILL") && asks:
+			toolCall("call-skill", "mcp_midden-core_midden_skill_bundle", map[string]any{"name": "check", "collection": "sources", "out": "kit"})
 		case strings.Contains(user, "COREMCP") && asks:
 			offered := []string{}
 			found := ""

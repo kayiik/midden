@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -18,49 +17,68 @@ type Ref struct {
 	Status string `json:"status"`
 }
 
-var sha = regexp.MustCompile(`(?i)\b[0-9a-f]{7,40}\b`)
+var sha = regexp.MustCompile(`(?i)\b(?:(?:commit|sha(?:-?1)?)[ \t:=#/]+)?([0-9a-f]{7,40})\b`)
 
 // Correlate extracts commit-like SHAs and proves short SHAs against a local
 // repository. It never fetches or changes remotes.
 func Correlate(workspace, repo, text string) []Ref {
 	seen := map[string]bool{}
 	out := []Ref{}
-	for _, candidate := range sha.FindAllString(text, 64) {
-		candidate = strings.ToLower(candidate)
-		if seen[candidate] {
+	var input strings.Builder
+	for len(out) < 64 {
+		match := sha.FindStringSubmatchIndex(text)
+		if match == nil {
+			break
+		}
+		candidate := strings.ToLower(text[match[2]:match[3]])
+		text = text[match[1]:]
+		// Bare timestamps and other decimal IDs are not commit citations.
+		if seen[candidate] || (match[0] == match[2] && !strings.ContainsAny(candidate, "abcdef")) {
 			continue
 		}
 		seen[candidate] = true
-
-		status := "unverified"
-		full := candidate
-		if workspace != "" {
-			if dir, err := filepath.Abs(workspace); err == nil {
-				if _, err := os.Stat(dir); err == nil {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", candidate+"^{commit}")
-					if raw, err := cmd.Output(); err == nil {
-						full = strings.ToLower(strings.TrimSpace(string(raw)))
-						status = "verified"
-					}
-					cancel()
-				}
-			}
-		}
-		if status != "verified" {
-			out = append(out, Ref{SHA: candidate, Status: status})
+		out = append(out, Ref{SHA: candidate, Status: "unverified"})
+		input.WriteString(candidate + "^{commit}\n")
+	}
+	if len(out) == 0 || workspace == "" {
+		return out
+	}
+	if info, err := os.Stat(workspace); err != nil || !info.IsDir() {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", workspace, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
+	cmd.Stdin = strings.NewReader(input.String())
+	raw, err := cmd.Output()
+	if err != nil {
+		return out
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != len(out) {
+		return out
+	}
+	var prefix string
+	checkedRemote := false
+	for i, line := range lines {
+		full, kind, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if kind != "commit" || !strings.HasPrefix(full, out[i].SHA) {
 			continue
 		}
-		ref := Ref{SHA: full, Status: status}
-		if link := commitURL(workspace, repo, full); link != "" {
-			ref.URL = link
+		if !checkedRemote {
+			prefix = commitURLPrefix(workspace, repo)
+			checkedRemote = true
 		}
-		out = append(out, ref)
+		out[i] = Ref{SHA: full, Status: "verified"}
+		if prefix != "" {
+			out[i].URL = prefix + full
+		}
 	}
 	return out
 }
 
-func commitURL(workspace, repo, sha string) string {
+func commitURLPrefix(workspace, repo string) string {
 	remote := strings.TrimSpace(repo)
 	if remote == "" && workspace != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -74,7 +92,7 @@ func commitURL(workspace, repo, sha string) string {
 	if ownerRepo == "" {
 		return ""
 	}
-	return "https://github.com/" + ownerRepo + "/commit/" + sha
+	return "https://github.com/" + ownerRepo + "/commit/"
 }
 
 func githubOwnerRepo(remote string) string {

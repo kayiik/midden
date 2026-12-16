@@ -1,10 +1,11 @@
 import { el, button, field, errorBox } from "/js/components.js";
 import { OUTCOMES, collectionContext } from "/js/outcomes.js";
 
-let root, ctx, outcome, sources, brief, destination, format, action, report, replayFields, deterministicFields;
+let root, ctx, outcome, sources, brief, briefField, destination, format, action, report, replayFields, deterministicFields, prepNote, modelsLink, viewSub;
 let budget, privacy, skillName, intentPath, corpusSeed, deterministicOut;
 let budgetField, privacyField, skillField, intentField, seedField;
 let collections = [], busy = false, request = 0;
+let coldStart, actionReason, pendingOutcome = "", pendingCollection = "";
 
 const DEFAULT_BUNDLE_OUTS = {
   "context-pack": "context-pack.json",
@@ -18,8 +19,18 @@ function update() {
   const kind = outcome.value;
   const replay = kind === "replay";
   const deterministic = kind in DEFAULT_BUNDLE_OUTS;
+  const offline = replay || deterministic;
+  const choice = OUTCOMES.find(item => item.id === kind);
   replayFields.hidden = !replay;
   deterministicFields.hidden = !deterministic;
+  briefField.hidden = offline;
+  modelsLink.hidden = offline;
+  if (viewSub) viewSub.textContent = offline
+    ? "Export files locally from a saved collection. No model is needed."
+    : "Ask about what your past sessions contain, or choose something you already want to make.";
+  prepNote.textContent = offline
+    ? "Runs locally without a model and writes ordinary files to your workspace."
+    : "Prepare a draft in a new conversation. Nothing is sent until you review it and choose Send.";
   if (deterministic) {
     budgetField.hidden = kind !== "context-pack";
     privacyField.hidden = kind !== "context-pack" && kind !== "corpus";
@@ -31,7 +42,12 @@ function update() {
     }
   }
   action.textContent = busy ? (replay ? "Exporting replay…" : deterministic ? "Building bundle…" : "Preparing conversation…") : replay ? "Export replay" : deterministic ? "Build local bundle" : "Prepare conversation";
-  action.disabled = busy || !sources.value || !ctx.status()?.csrfToken || (!replay && !deterministic && !ctx.status()?.model?.configured);
+  action.disabled = busy || !choice || !ctx.status()?.csrfToken ||
+    (offline && !sources.value) || (sources.value && !collections.some(info => info.path === sources.value)) ||
+    (!offline && !ctx.status()?.model?.configured);
+  const modelReason = !busy && !offline && !ctx.status()?.model?.configured;
+  actionReason.hidden = !modelReason;
+  actionReason.textContent = modelReason ? "Connect a model to prepare a conversation, or choose a local bundle / replay." : "";
 }
 
 async function load() {
@@ -42,10 +58,19 @@ async function load() {
     if (id !== request) return;
     if (!Array.isArray(data.collections)) throw new Error("Midden returned an invalid collection list.");
     collections = data.collections;
-    sources.replaceChildren(el("option", { text: collections.length ? "Choose a source collection" : "Collect source records first", attrs: { value: "" } }),
+    sources.replaceChildren(el("option", { text: "No collection selected", attrs: { value: "" } }),
       ...collections.map(info => el("option", { text: `${info.path} · ${info.record_count} records`, attrs: { value: info.path } })));
-    if (collections.some(info => info.path === selected)) sources.value = selected;
-    report.replaceChildren(...(collections.length ? [] : [el("p", { class: "quiet", text: "Open sessions, choose evidence and save a source collection. Come back here to use it for several outcomes." })]));
+    if (pendingOutcome) {
+      if (OUTCOMES.some(item => item.id === pendingOutcome)) outcome.value = pendingOutcome;
+      pendingOutcome = "";
+    }
+    const wanted = pendingCollection || selected;
+    pendingCollection = "";
+    if (wanted && !collections.some(info => info.path === wanted)) {
+      sources.append(el("option", { text: `Unavailable: ${wanted}. Choose a different scope.`, attrs: { value: wanted, disabled: true } }));
+    }
+    sources.value = wanted;
+    report.replaceChildren();
   } catch (reason) { if (id === request) report.replaceChildren(errorBox(reason)); }
   update();
 }
@@ -100,8 +125,12 @@ async function start(event) {
         el("a", { text: "Inspect replay and metadata", attrs: { href: `#/files/${encodeURIComponent(result.path)}` } }));
       ctx.bus.emit("files-changed");
     } else {
-      const prompt = `${choice.prompt}${brief.value.trim() ? `\n\nAudience, scope and delivery details:\n${brief.value.trim()}` : ""}\n\nLoad the active style, reuse this collection, save ordinary editable files and receipts, and run the final share-safe check on outputs and evidence.`;
-      await ctx.assistant.prepare(prompt, collectionContext(selected), choice.label);
+      const briefText = brief.value.trim();
+      const starter = !selected && choice.discovery ? "What's in here that's worth picking up again?" : choice.prompt;
+      const scope = !selected && !choice.discovery ? "I haven't selected a collection. Start from the sessions relevant to this request." : "";
+      const prompt = [starter, scope, briefText].filter(Boolean).join("\n\n");
+      const title = selected ? choice.label : `New ${choice.label} reviewed draft`;
+      await ctx.assistant.prepare(prompt, selected ? collectionContext(selected) : null, title);
     }
   } catch (reason) { report.replaceChildren(errorBox(reason)); }
   finally { busy = false; update(); }
@@ -110,8 +139,10 @@ async function start(event) {
 export default {
   mount(element, context) {
     root = element; ctx = context;
-    outcome = el("select", {}, ...OUTCOMES.map(item => el("option", { text: item.label, attrs: { value: item.id } })));
-    sources = el("select"); brief = el("textarea", { attrs: { rows: 4, placeholder: "Audience, project, period, length or what should change…" } });
+    outcome = el("select", {}, el("option", { text: "Choose what to make", attrs: { value: "" } }),
+      ...OUTCOMES.map(item => el("option", { text: item.label, attrs: { value: item.id } })));
+    sources = el("select", {}, el("option", { text: "No source collection chosen", attrs: { value: "" } }));
+    brief = el("textarea", { attrs: { rows: 4, placeholder: "Audience, project, period, length or what should change…" } });
     format = el("select", {}, ...["cast", "gif", "mp4"].map(value => el("option", { text: value === "cast" ? "Asciinema recording" : value.toUpperCase(), attrs: { value } })));
     destination = el("input", { attrs: { value: "replay.cast", spellcheck: "false" } });
     format.addEventListener("change", () => { destination.value = destination.value.replace(/\.[^.\/]+$/, "") + "." + format.value; });
@@ -127,22 +158,43 @@ export default {
     skillField = field("Skill folder", skillName, "For skill bundles: e.g. midden-skill-builder, midden-flow-builder, midden-corpus-builder, short-form, report or teaching.");
     intentField = field("Flow intent file", intentPath, "For flow bundles: a Midden flow-intent JSON file in this workspace.");
     seedField = field("Corpus seed", corpusSeed, "The same seed and records produce the same splits.");
+    const outField = field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten.");
+    outField.classList.add("span-full");
     deterministicFields = el("div", { class: "studio-fields" },
-      budgetField, privacyField, skillField, intentField, seedField,
-      field("Bundle output in the workspace", deterministicOut, "Existing files and directories are never overwritten."));
+      budgetField, privacyField, skillField, intentField, seedField, outField);
     action = button("Prepare conversation", { primary: true, type: "submit", disabled: true });
+    actionReason = el("span", { class: "action-reason quiet", attrs: { role: "status" } });
+    actionReason.hidden = true;
+    coldStart = el("div", { class: "cold-start" },
+      el("strong", { text: "Start with your sessions" }),
+      el("p", { text: "You don't need a topic or a collection. Follow a lead in conversation, or look through the records yourself." }),
+      el("div", { class: "row" },
+        button("Ask about previous agent sessions", { onClick: () => {
+          ctx.assistant.prefill("What's in here that's worth picking up again?");
+          ctx.assistant.open();
+        } }),
+        el("a", { class: "button-link", text: "Browse Sessions offline", attrs: { href: "#/sessions" } })));
     report = el("div", { class: "studio-report", attrs: { "aria-live": "polite" } });
-    outcome.addEventListener("change", update); sources.addEventListener("change", update);
-    root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." })),
+    briefField = field("Audience, scope and delivery details", brief);
+    prepNote = el("p", { class: "quiet", text: "Preparation creates an explicitly new reviewed draft; it never sends automatically. Replay and local bundles run offline. Model-assisted drafts use your connected assistant." });
+    modelsLink = el("a", { text: "Models and connections", attrs: { href: "#/models" } });
+    viewSub = el("p", { class: "sub", text: "Choose an outcome and the evidence it starts from. Refine the result in a fresh conversation; inspect and revise the saved files." });
+    outcome.addEventListener("change", () => { update(); });
+    sources.addEventListener("change", update);
+    root.append(el("div", { class: "view-heading" }, el("h1", { text: "Create from your recorded work" }), viewSub),
+      coldStart,
       el("form", { class: "studio-form", on: { submit: start } }, field("What would you like to make?", outcome), field("Source collection", sources),
         el("div", { class: "row" }, el("a", { text: "Browse sessions", attrs: { href: "#/sessions" } }), el("a", { text: "Inspect collections", attrs: { href: "#/sources" } }), button("Refresh collections", { small: true, onClick: load })),
-        field("Audience, scope and delivery details", brief), replayFields, deterministicFields,
-        el("p", { class: "quiet", text: "Preparation saves a draft for you to review before sending. Replay export and local bundles work without a model. Other outcomes use your connected assistant and its available tools." }),
-        el("div", { class: "row" }, action, el("a", { text: "Models and connections", attrs: { href: "#/models" } }))), report);
+        briefField, replayFields, deterministicFields, prepNote,
+        el("div", { class: "row" }, action, actionReason, modelsLink)), report);
     ctx.bus.on("status", update);
     ctx.bus.on("workspace-changed", () => { collections = []; sources.replaceChildren(); request++; if (!root.hidden) load(); });
     ctx.bus.on("files-changed", () => { if (!root.hidden && !busy) load(); });
   },
-  show() { load(); },
+  show(params = []) {
+    pendingOutcome = params.length >= 1 ? params[0] : "";
+    pendingCollection = params.length >= 2 ? params[1] : "";
+    load();
+  },
   hide() {},
 };

@@ -97,6 +97,9 @@ func (s Service) Open(source Source, opts ReadOptions) (View, error) {
 }
 
 func (s Service) Read(id string, opts ReadOptions) (View, error) {
+	if opts.Exact && (len(opts.Records) != 1 || opts.Before != 0 || opts.After != 0 || opts.Offset != 0) {
+		return View{}, fmt.Errorf("exact read requires one retained record without surrounding context")
+	}
 	cached, err := s.load(id)
 	if err != nil {
 		return View{}, err
@@ -132,7 +135,10 @@ func (s Service) Read(id string, opts ReadOptions) (View, error) {
 		selected.Anchors = append(selected.Anchors, index)
 		selected.Offsets[index] = start
 	}
-	return s.focus(cached, selected)
+	if opts.Exact {
+		return s.focus(cached, selected, opts.Records[0])
+	}
+	return s.focus(cached, selected, "")
 }
 
 func (s Service) Search(id, query string, opts ReadOptions) (View, error) {
@@ -148,10 +154,10 @@ func (s Service) Search(id, query string, opts ReadOptions) (View, error) {
 		return View{}, err
 	}
 	selected.Query = query
-	return s.focus(cached, selected)
+	return s.focus(cached, selected, "")
 }
 
-func (s Service) focus(cached cachedView, selected assay.Selection) (View, error) {
+func (s Service) focus(cached cachedView, selected assay.Selection, exact string) (View, error) {
 	session, reader, warnings, err := s.resolve(cached.View.Source)
 	if err != nil {
 		return View{}, err
@@ -163,6 +169,17 @@ func (s Service) focus(cached cachedView, selected assay.Selection) (View, error
 	}
 	if m.SourceDigest != cached.View.Digest {
 		return View{}, fmt.Errorf("source records inside the pinned view changed; open a fresh view explicitly")
+	}
+	if exact != "" {
+		// Recheck the source above, then return the original redacted window.
+		// Re-sampling it at a different width would change its record ID.
+		for _, r := range cached.View.Records {
+			if r.ID == exact {
+				cached.View.Records = []Record{r}
+				return cached.View, nil
+			}
+		}
+		return View{}, fmt.Errorf("record was not retained in this view")
 	}
 	if err = addSelectedAssetOwners(reader, session, cached.View, selected, m); err != nil {
 		return View{}, err

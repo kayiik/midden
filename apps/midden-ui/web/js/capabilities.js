@@ -1,6 +1,6 @@
 import { el, button, field, errorBox, loading } from "/js/components.js";
 
-let root, ctx, listing, transcriptionStatus, speechStatus, transcriber, speaker, voice, transcript, speechText, recorderButton, upload, synth, audio, download;
+let root, ctx, listing, transcriptionStatus, speechStatus, transcriber, speaker, voice, transcript, speechText, recorderButton, upload, addTranscript, synth, audio, download;
 let models = [], stream = null, recorder = null, recording = false, busy = false, controller = null, timer = null, audioURL = "", request = 0, capture = 0;
 const SURFACES = { chat_completions: "Chat", responses: "Responses", messages: "Messages", audio_transcriptions: "Transcription", audio_speech: "Speech", images: "Images", videos: "Video" };
 
@@ -16,6 +16,7 @@ function controls() {
   recorderButton.disabled = busy || (!recording && !transcriber.value);
   recorderButton.textContent = recording ? "Stop recording and transcribe" : "Record a request";
   upload.disabled = busy || recording || !transcriber.value;
+  addTranscript.disabled = !transcript.value.trim();
   synth.disabled = busy || recording || !speaker.value || !speechText.value.trim();
 }
 
@@ -26,7 +27,9 @@ async function load() {
     if (id !== request) return;
     if (!Array.isArray(data.models)) throw new Error("Midden returned an invalid capability list.");
     models = data.models;
-    listing.replaceChildren(el("p", { class: "quiet", text: data.basis || "Declarations are not successful generation checks." }));
+    const rawBasis = String(data.basis || "Declarations are not successful generation checks.").trim();
+    const basisText = rawBasis ? rawBasis[0].toUpperCase() + rawBasis.slice(1) + (/[.!?]$/.test(rawBasis) ? "" : ".") : "";
+    listing.replaceChildren(el("p", { class: "quiet cap-basis", text: basisText }));
     if (!models.length) listing.append(el("p", { text: "No model capabilities are recorded. Connect a service and refresh its catalog in Models." }));
     else listing.append(el("div", { class: "table-scroll", attrs: { tabindex: 0, "aria-label": "Declared model capabilities" } },
       el("table", {}, el("thead", {}, el("tr", {}, ...["Model / target", "Declared operations", "Connection"].map(text => el("th", { text })))),
@@ -106,16 +109,18 @@ export default {
     recorderButton = button("Record a request", { onClick: record, disabled: true });
     upload = el("input", { attrs: { type: "file", accept: "audio/wav,audio/webm,audio/ogg,audio/mpeg,audio/mp4", disabled: true } });
     upload.addEventListener("change", () => { const file = upload.files[0]; if (file) transcribe(file); });
+    addTranscript = button("Add transcription to request", { disabled: true, onClick: () => { if (transcript.value.trim()) { ctx.assistant.appendDraft(transcript.value.trim()); ctx.assistant.open(); } } });
     synth = button("Generate reading", { primary: true, disabled: true, onClick: speak });
     audio = el("audio", { attrs: { controls: true, hidden: true, "aria-label": "Generated reading" } });
     download = el("a", { text: "Save audio", attrs: { hidden: true } });
-    [transcriber, speaker, voice, speechText].forEach(input => input.addEventListener("input", controls));
+    [transcriber, speaker, voice, transcript, speechText].forEach(input => input.addEventListener("input", controls));
     root.append(el("div", { class: "view-heading" }, el("h1", { text: "Capabilities and voice" }), el("p", { class: "sub", text: "Operations the connected services explicitly declare. Audio/image inputs alone do not mean speech or image generation." })),
       el("div", { class: "row" }, button("Refresh declarations", { onClick: load }), el("a", { text: "Manage connections", attrs: { href: "#/models" } })), listing,
-      el("section", { class: "studio-section studio-form" }, el("h2", { text: "Speak a request" }), field("Transcription model", transcriber), recorderButton, field("Or upload recorded audio", upload), transcriptionStatus,
-        field("Review transcription", transcript), button("Add transcription to request", { onClick: () => { if (transcript.value.trim()) { ctx.assistant.appendDraft(transcript.value.trim()); ctx.assistant.open(); } } })),
-      el("section", { class: "studio-section studio-form" }, el("h2", { text: "Listen to a reply or reading" }), field("Speech model", speaker), field("Voice", voice), field("Text to read", speechText),
-        el("div", { class: "row" }, button("Use latest reply", { onClick: () => { speechText.value = ctx.assistant.latestReply().slice(0, 8000); controls(); } }), synth), speechStatus, audio, download));
+      el("div", { class: "cap-grid" },
+        el("section", { class: "studio-section studio-form" }, el("h2", { text: "Speak a request" }), field("Transcription model", transcriber), el("div", { class: "row" }, recorderButton), field("Or upload recorded audio", upload), transcriptionStatus,
+          field("Review transcription", transcript), el("div", { class: "row" }, addTranscript)),
+        el("section", { class: "studio-section studio-form" }, el("h2", { text: "Listen to a reply or reading" }), field("Speech model", speaker), field("Voice", voice), field("Text to read", speechText),
+          el("div", { class: "row" }, button("Use latest reply", { onClick: () => { speechText.value = ctx.assistant.latestReply().slice(0, 8000); controls(); } }), synth), speechStatus, audio, download)));
     ctx.bus.on("workspace-changed", () => { capture++; controller?.abort(); if (recorder?.state === "recording") recorder.stop(); recording = false; stopDevices(); models = []; transcript.value = ""; speechText.value = ""; if (!root.hidden) load(); });
   },
   show() { load(); },

@@ -21,6 +21,16 @@ processes; provider credentials are not copied. Inspect it before merging.
 Without `--out`, print the fragment. `--json` returns structured metadata.
 Existing output and source-store destinations are refused.
 
+Use `--source-root tool=path` for a caller-provided custom JSONL source, together
+with `--sources-only` when the fragment must exclude every source not explicitly
+selected. Strict fragments include an explicit scope marker and leave excluded
+built-in/custom source variables empty, so the host child cannot inherit a
+personal source HOME fallback. Relative source paths are anchored as absolute
+paths. Active custom profiles may bind only their declared safe `MIDDEN_*`
+source variable; credentials, unsupported SQLite profiles and undeclared
+variables are excluded. Custom profile `default_root` values are resolved into
+the fragment as absolute bindings.
+
 These are **fragments**, not a command to replace your existing settings.
 Keep other servers, providers, permissions and personal edits.
 
@@ -50,9 +60,45 @@ Open the exact source to pin a view, then pass that selector as `records` to
 record; do not present it as a verified conversational quotation before
 reading its visible source window.
 
+Use `midden_search` with `view` and a literal `query` (3 to 300 bytes) to
+search one pinned session beyond its sample. It returns a new view, so
+later appends stay out of scope. Use `midden_read` on that view and its
+record IDs for surrounding context. With `exact: true` and one retained
+record, the same tool checks the source and returns the original window
+instead of selecting a different amount of text.
+
 Read beyond opening samples to later corrections, outcomes and contrary
 evidence. Keep view/record IDs exactly as returned. Collection verification
 checks integrity; quote checks match words; neither proves factual truth.
+When evidence spans sessions, give `midden_collect` the original `view` and
+up to 24 `additional_views` with the selected record IDs. This uses Core's
+repeatable `--view` option and produces one portable pack for the output.
+
+For a verified collection inside the host workspace, `midden_skill_bundle`
+(`name`), `midden_flow_bundle` (`intent` JSON file), `midden_corpus_export`
+(`privacy`, `seed`) and `midden_context_pack` (`privacy`, `budget`) also take
+`collection` and `out`. These are local writes, not installations, uploads
+or permission to train. Use workspace-relative paths without symlinks and
+a new destination outside the collection and session stores. Context tools
+return counts and a repeat key; the selected texts stay in the saved file.
+If the host uses a separate installed skill directory, start the server
+with `midden mcp --skills DIR`. The App passes its configured directory
+automatically. A tool call cannot select a different skill root.
+
+Dedicated collection tools expose existing Core operations without expanding
+the quote-check tool:
+
+- `midden_collection_read` pages collection records with `offset`/`limit`,
+  optionally narrows exact IDs with `records`, and preserves record IDs plus
+  `clipped`/`redacted` state.
+- `midden_collection_search` searches literal text, optionally narrows exact
+  IDs, and pages matches with `offset`/`limit`.
+- `midden_collection_verify` returns the collection integrity verdict and
+  problem list; invalid collections return `isError:true` with the structured
+  report.
+
+Keep collection and record identifiers opaque. Collection read/search are
+bounded by the same 256-record page limit and 16 KiB JSON result bound as Core.
 
 Additional tools read the active style, recorded usage/activity, run the
 sharing review, create/recheck artifact receipts, export replay and prepare

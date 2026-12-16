@@ -242,8 +242,13 @@ func decodeCore(w http.ResponseWriter, r *http.Request, value any) error {
 
 // coreArgs collects core arguments and the first input problem.
 type coreArgs struct {
-	list []string
-	err  error
+	list            []string
+	err             error
+	harnessProfiles map[string]cachedHarnessProfile
+}
+
+func (a *App) coreArgs(list ...string) coreArgs {
+	return coreArgs{list: append([]string{}, list...), harnessProfiles: a.harnessProfiles}
 }
 
 func (c *coreArgs) add(values ...string) { c.list = append(c.list, values...) }
@@ -274,11 +279,24 @@ func (c *coreArgs) when(set bool, flag string) {
 		c.add(flag)
 	}
 }
+func allowedSourceTool(value string, profiles map[string]cachedHarnessProfile) bool {
+	if coreToken("tool", value) != nil {
+		return false
+	}
+	if coreSourceTools[value] {
+		return true
+	}
+	if profile, ok := profiles[value]; ok {
+		return profile.Driver == "jsonl-tree"
+	}
+	return coreSourceTools[value]
+}
+
 func (c *coreArgs) tool(value string, required bool) {
 	switch {
 	case value == "" && !required:
-	case !coreSourceTools[value]:
-		c.fail("tool must be copilot, claude, opencode or codex")
+	case !allowedSourceTool(value, c.harnessProfiles):
+		c.fail("tool must match an active configured Midden harness")
 	default:
 		c.add("--tool", value)
 	}
@@ -427,7 +445,7 @@ func (a *App) coreSessions(_ http.ResponseWriter, r *http.Request, _ string) (co
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"ls", "--json"}}
+	c := a.coreArgs("ls", "--json")
 	c.tool(q.Get("tool"), false)
 	c.queryNumber("--days", "days", q.Get("days"), 0, 3650)
 	c.filter("--workspace", "workspace", q.Get("workspace"))
@@ -443,7 +461,7 @@ func (a *App) coreFind(_ http.ResponseWriter, r *http.Request, _ string) (coreRe
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"find"}}
+	c := a.coreArgs("find")
 	c.filter("--workspace", "workspace", q.Get("workspace"))
 	c.filter("--repo", "repo", q.Get("repo"))
 	c.queryBool("--all", "all", q.Get("all"))
@@ -459,12 +477,12 @@ func (a *App) coreFind(_ http.ResponseWriter, r *http.Request, _ string) (coreRe
 
 // sessionCommand builds show, usage and brief for one exact session.
 func sessionCommand(command string) coreBuilder {
-	return func(_ *App, _ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
+	return func(a *App, _ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 		q, err := coreQuery(r, "tool", "id")
 		if err != nil {
 			return coreRequest{}, err
 		}
-		c := coreArgs{list: []string{command}}
+		c := a.coreArgs(command)
 		c.tool(q.Get("tool"), true)
 		c.id("--session", "id", q.Get("id"))
 		c.add("--json")
@@ -495,7 +513,7 @@ func (a *App) coreOpenView(w http.ResponseWriter, r *http.Request, _ string) (co
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"read"}}
+	c := a.coreArgs("read")
 	c.tool(input.Tool, true)
 	c.id("--session", "session", input.Session)
 	c.add("--json")
@@ -543,6 +561,7 @@ func (a *App) coreSearchView(w http.ResponseWriter, r *http.Request, id string) 
 func (a *App) coreViewContext(w http.ResponseWriter, r *http.Request, id string) (coreRequest, error) {
 	var input struct {
 		Records []string `json:"records"`
+		Exact   bool     `json:"exact"`
 		Before  *int     `json:"before"`
 		After   *int     `json:"after"`
 		Chars   *int     `json:"chars"`
@@ -558,6 +577,7 @@ func (a *App) coreViewContext(w http.ResponseWriter, r *http.Request, id string)
 	for _, record := range input.Records {
 		c.id("--record", "record id", record)
 	}
+	c.when(input.Exact, "--exact")
 	c.add("--json")
 	c.number("--before", "before", input.Before, 0, 5)
 	c.number("--after", "after", input.After, 0, 5)
@@ -580,10 +600,11 @@ func (a *App) coreViewAssets(_ http.ResponseWriter, r *http.Request, id string) 
 
 func (a *App) coreCollect(w http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
 	var input struct {
-		Views   []string `json:"views"`
-		Records []string `json:"records"`
-		Assets  bool     `json:"assets"`
-		Out     string   `json:"out"`
+		Views         []string `json:"views"`
+		Records       []string `json:"records"`
+		Assets        bool     `json:"assets"`
+		OmitWorkspace bool     `json:"omitWorkspace"`
+		Out           string   `json:"out"`
 	}
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
@@ -600,6 +621,7 @@ func (a *App) coreCollect(w http.ResponseWriter, r *http.Request, _ string) (cor
 	c.ids("--view", "view id", input.Views)
 	c.ids("--record", "record id", input.Records)
 	c.when(input.Assets, "--assets")
+	c.when(input.OmitWorkspace, "--omit-workspace")
 	c.destination(a, input.Out)
 	c.add("--json")
 	return c.request()

@@ -2,6 +2,8 @@
 package sharesafe
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -13,20 +15,22 @@ import (
 )
 
 type Policy struct {
-	PrivateNames  []string `json:"private_names"`
-	AllowedHosts  []string `json:"allowed_hosts"`
-	AllowedEmails []string `json:"allowed_emails"`
-	AllowedPaths  []string `json:"allowed_paths"`
+	PrivateNames           []string `json:"private_names"`
+	AllowedHosts           []string `json:"allowed_hosts"`
+	AllowedEmails          []string `json:"allowed_emails"`
+	AllowedPaths           []string `json:"allowed_paths"`
+	ReviewedImageURISHA256 []string `json:"reviewed_image_uri_sha256"`
 }
 
 type Finding struct {
-	Category  string `json:"category"`
-	Rule      string `json:"rule"`
-	Line      int    `json:"line"`
-	Column    int    `json:"column"`
-	EndLine   int    `json:"end_line"`
-	EndColumn int    `json:"end_column"`
-	Fix       string `json:"fix"`
+	Category       string `json:"category"`
+	Rule           string `json:"rule"`
+	Line           int    `json:"line"`
+	Column         int    `json:"column"`
+	EndLine        int    `json:"end_line"`
+	EndColumn      int    `json:"end_column"`
+	Fix            string `json:"fix"`
+	ImageURISHA256 string `json:"image_uri_sha256,omitempty"`
 }
 
 const MaxFindings = 200
@@ -78,9 +82,18 @@ func Scan(text string, policy Policy) []Finding {
 			return
 		}
 		seen[key] = true
-		items = append(items, located{start, end, Finding{category, rule, line, column, endLine, endColumn, fix}})
+		finding := Finding{Category: category, Rule: rule, Line: line, Column: column, EndLine: endLine, EndColumn: endColumn, Fix: fix}
+		if category == "embedded_media" {
+			digest := sha256.Sum256([]byte(text[start:end]))
+			finding.ImageURISHA256 = hex.EncodeToString(digest[:])
+		}
+		items = append(items, located{start, end, finding})
 	}
 	for _, match := range redact.Locations(text) {
+		if match.Rule == "image_data_uri" {
+			add(match.Start, match.End, "embedded_media", match.Rule, "Visually review the embedded image. Remove or replace private content; for a reviewed image, use its image_uri_sha256 from --json.")
+			continue
+		}
 		add(match.Start, match.End, "credential", match.Rule, "Replace the credential with an actionable placeholder; keep the real value in its existing secret store.")
 	}
 	for _, match := range email.FindAllStringIndex(text, MaxFindings+1) {

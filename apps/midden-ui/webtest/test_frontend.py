@@ -93,6 +93,7 @@ class MockHost:
         self.tokens = {self.csrf}
         self.replay = []
         self.versions = dict(uiVersion="test-ui", coreVersion="test-core", kernelName="Compa", kernelVersion=COMPA_VERSION)
+        self.harnesses = dict(copilot="Copilot CLI", claude="Claude Code", opencode="OpenCode", codex="Codex CLI")
         self.model = dict(configured=True, defaultModel="synthetic/synthetic-model",
                           summary="synthetic/synthetic-model", setupError="")
         self.roster = [dict(id=kind, label=label, defaultEndpoint=f"https://{kind}.invalid/v1",
@@ -168,6 +169,11 @@ class MockHost:
         host = self
 
         class Handler(BaseHTTPRequestHandler):
+            # Reuse connections for modules and API calls instead of exhausting
+            # Windows loopback ports across repeated browser loads.
+            protocol_version = "HTTP/1.1"
+            disable_nagle_algorithm = True
+
             def log_message(self, *_):
                 pass
 
@@ -207,6 +213,7 @@ class MockHost:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     try:
                         self.wfile.write(b": connected\n\n")
@@ -238,6 +245,7 @@ class MockHost:
                     host.tokens.add(host.csrf)
                     return self.reply(dict(workspace=host.workspace_name, workspaceId=host.workspace_id, **host.versions,
                         model=host.model, activeTurn=host.active,
+                        harnesses=host.harnesses,
                         notice="The assistant runs commands with your account; this is not an OS sandbox.",
                         csrfToken=host.csrf, skills=[
                             dict(name="Investigation", description="Understand source material and its limits."),
@@ -275,14 +283,21 @@ class MockHost:
                     return self.reply(host.routes[self.command, path](self, body))
                 if path == "/api/sessions":
                     sid = f"s{len(host.sessions) + 1}"
-                    host.sessions[sid] = dict(id=sid, title="New conversation", messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
-                    return self.reply(dict(id=sid, title="New conversation"))
+                    title = body.get("title") or "New conversation"
+                    host.sessions[sid] = dict(id=sid, title=title, messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
+                    return self.reply(dict(id=sid, title=title))
                 if path.endswith("/turn"):
                     sid = path.split("/")[3]
+                    if sid == "new":
+                        sid = f"s{len(host.sessions) + 1}"
+                        host.sessions[sid] = dict(id=sid, title=body["message"][:80], messages=[], outcomes=[], updated="2026-01-01T12:00:00Z")
                     host.turns += 1
                     host.active = dict(turnId=f"t{host.turns}", sessionId=sid)
                     index = len(host.sessions[sid]["messages"])
-                    host.sessions[sid]["messages"].append(dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z"))
+                    message = dict(role="user", content=body["message"], at="2026-01-01T12:00:00Z")
+                    if isinstance(body.get("context"), list) and body["context"]:
+                        message["context"] = body["context"]
+                    host.sessions[sid]["messages"].append(message)
                     tid = host.active["turnId"]
                     host.sessions[sid].setdefault("outcomes", []).append(dict(
                         turnId=tid, status="running", messageIndex=index, at="2026-01-01T12:00:00Z"))
@@ -291,7 +306,7 @@ class MockHost:
                         host.emit("turn_done", sessionId=sid, turnId=tid)
                         host.fast_finish.arrived.set()
                         host.fast_finish.release.wait()
-                    return self.reply({"turnId": tid}, 202)
+                    return self.reply({"turnId": tid, "sessionId": sid}, 202)
                 if path == "/api/cancel" or path.startswith("/api/permissions/"):
                     return self.reply({})
                 if path == "/api/quit":
@@ -301,6 +316,7 @@ class MockHost:
             do_PUT = do_POST
 
             def do_DELETE(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 path = unquote(urlsplit(self.path).path)
                 token = self.headers.get("X-Midden-CSRF")
                 self.wait_for_gate(path)
@@ -519,6 +535,29 @@ class FrontendTests(BrowserCase):
         expect(self.page.locator("#sessionTitle")).to_have_text("New conversation")
         expect(self.page.get_by_label("Message", exact=True)).to_have_value("")
 
+    def test_workspace_label_is_compact_but_full_path_stays_in_title(self):
+        self.host.workspace_name = "C:/data/workspace/files"
+        self.open()
+        workspace = self.page.locator("#workspace")
+        expect(workspace).to_have_text("…/data/workspace/files")
+        expect(workspace).to_have_attribute("title", "C:/data/workspace/files")
+        configure = self.page.get_by_text("Configure", exact=True)
+        expect(configure).to_be_visible()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        expect(configure).to_be_hidden()
+
+    def test_files_instant_filter_preserves_text_across_refresh(self):
+        self.open("#/files")
+        filtered = self.page.get_by_label("Filter files", exact=True)
+        filtered.fill("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        expect(self.page.locator("#fileList button")).to_contain_text("draft & notes.txt")
+        self.page.get_by_role("button", name="Refresh files", exact=True).click()
+        expect(filtered).to_have_value("draft")
+        expect(self.page.locator("#fileList button")).to_have_count(1)
+        filtered.fill("")
+        expect(self.page.locator("#fileList button")).to_have_count(2)
+
     def test_pending_conversation_creation_blocks_composer(self):
         self.open()
         message = self.page.get_by_label("Message", exact=True)
@@ -699,6 +738,26 @@ class FrontendTests(BrowserCase):
         expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
         expect(self.page.locator("#messages .user")).to_have_count(1)
 
+    def test_replayed_answer_does_not_reappear_under_a_later_cancelled_turn(self):
+        session = self.host.sessions["s1"]
+        session["messages"] = [dict(role="user", content="Give me an exercise."),
+                               dict(role="assistant", turnId="first", content="The completed exercise."),
+                               dict(role="user", content="Start a longer one.")]
+        session["outcomes"] = [dict(turnId="first", messageIndex=0, status="completed"),
+                               dict(turnId="second", messageIndex=2, status="cancelled")]
+        # Reconnect can replay the first turn before the saved transcript arrives.
+        self.host.replay = [dict(type="message", sessionId="s1", turnId="first", text="The completed exercise."),
+                            dict(type="turn_done", sessionId="s1", turnId="first"),
+                            dict(type="error", sessionId="s1", turnId="second", error="Cancelled")]
+        with self.hold_api("GET", "/api/sessions/s1") as gate:
+            self.open()
+            self.wait_for_gate(gate)
+            expect(self.page.locator("#liveMessage")).to_contain_text("The completed exercise.")
+            gate.release.set()
+        expect(self.page.locator(".turn-outcome")).to_contain_text("Turn status: Cancelled")
+        expect(self.page.locator("#messages .assistant")).to_have_count(1)
+        expect(self.page.locator("#messages > .user + .turn-outcome")).to_have_count(1)
+
     def test_second_turn_does_not_display_the_previous_reply_as_new_output(self):
         self.open()
         self.start_turn()
@@ -775,7 +834,10 @@ class FrontendTests(BrowserCase):
         self.host.emit("error", error="Synthetic kernel failure")
         expect(self.page.locator("#messages .turn-outcome")).to_contain_text("Synthetic kernel failure")
         expect(self.page.locator(".permission")).to_contain_text("No longer pending")
-        expect(self.page.locator("#turnStatus")).to_contain_text("Ready")
+        expect(self.page.locator("#turnStatus")).to_have_text("Last turn failed")
+        self.page.get_by_role("button", name="Restore draft").click()
+        expect(self.page.get_by_label("Message", exact=True)).to_have_value("Help me turn these notes into a short explanation.")
+        expect(self.page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
 
     def test_host_and_closed_event_stream_failures_offer_a_working_retry(self):
         self.host.failures["GET", "/api/status"] = "Midden not ready"
@@ -808,7 +870,7 @@ class FrontendTests(BrowserCase):
         self.assertEqual(self.page.locator("#chatScroll").evaluate("element => element.scrollTop"), 0)
         self.screenshot("mobile-chat.png")
         nav = self.page.get_by_role("navigation", name="Main")
-        expect(nav.get_by_role("link")).to_have_text(["Create", "Project", "Sessions", "Sources", "Files", "Assistant", "Usage", "Scheduled jobs", "Capabilities", "Models"])
+        expect(nav.get_by_role("link")).to_have_text(["Assistant", "Sessions", "Sources", "Files", "Project", "Create", "Usage", "Scheduled jobs", "Capabilities", "Models"])
         bar, main = nav.bounding_box(), self.page.locator("main").bounding_box()
         self.assertLessEqual(bar["y"] + bar["height"], main["y"] + 1, "Navigation is a bar above the view")
         self.assertLess(bar["height"], 60, "Navigation links share one row")

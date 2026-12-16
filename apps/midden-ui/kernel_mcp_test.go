@@ -56,6 +56,9 @@ func TestTheAppUsesCoreMCPTools(t *testing.T) {
 	model, _ := kernelModel(t)
 	opts := testOptions(t)
 	opts.Kernel, opts.Core = executable, core
+	opts.Skills = filepath.Join(t.TempDir(), "custom skills")
+	skill := "---\nname: midden-check\ndescription: Review a fixture.\n---\nApp-configured skill.\n"
+	writeTestFile(t, filepath.Join(opts.Skills, "midden-check", "SKILL.md"), skill)
 	store := filepath.Join(t.TempDir(), "sources")
 	writeTestFile(t, filepath.Join(store, "projects", "fixture", "mcp-app-fixture.jsonl"),
 		`{"type":"user","version":"2.1.272","cwd":"/synthetic/work","timestamp":"2026-10-01T00:00:00Z","message":{"content":"Make a synthetic report."}}`+"\n")
@@ -140,4 +143,70 @@ func TestTheAppUsesCoreMCPTools(t *testing.T) {
 	if conversation.Outcomes[0].Status != "completed" || !strings.Contains(conversation.Messages[len(conversation.Messages)-1].Content, "mcp-app-fixture") {
 		t.Fatalf("MCP turn: %+v %+v", conversation.Outcomes, conversation.Messages)
 	}
+	writeTestFile(t, filepath.Join(app.paths.Files, "handout.md"), "The editable handout.")
+	id, err := app.StartTurn(s.ID, "DELIVER-FIXTURE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" && e.TurnID == id })
+	result := expectCore(t, app, "GET", "/api/sessions/"+s.ID+"/result?turn="+id+"&index=0", nil, 200)
+	if result["kind"] != "file" || result["path"] != "handout.md" {
+		t.Fatalf("explicit delivery linked the display name or wrong file: %v", result)
+	}
+	content := expectCore(t, app, "GET", "/api/file?path=handout.md&sha256="+result["digest"].(string), nil, 200)
+	if content["content"] != "The editable handout." {
+		t.Fatal("delivered bytes do not match the saved workspace file")
+	}
+	initial := "/api/sessions/" + s.ID + "/result?turn=" + id + "&index=0"
+	id, err = app.StartTurn(s.ID, "REVISE-FIXTURE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" && e.TurnID == id })
+	expectCore(t, app, "GET", initial, nil, 409)
+	edited := expectCore(t, app, "GET", "/api/sessions/"+s.ID+"/result?turn="+id+"&index=0", nil, 200)
+	if edited["path"] != "handout.md" || edited["digest"] == result["digest"] {
+		t.Fatal("revision is not linked to its own version", edited)
+	}
+	content = expectCore(t, app, "GET", "/api/file?path=handout.md&sha256="+edited["digest"].(string), nil, 200)
+	if content["content"] != "The revised handout." {
+		t.Fatal("reopened the wrong file version", content)
+	}
+
+	// Import only the portable files, without the original store or view cache.
+	author := coreApp(t)
+	view := expectCore(t, author, "POST", "/api/core/views", map[string]any{"tool": "claude", "session": fixtureSession}, 200)
+	expectCore(t, author, "POST", "/api/core/collect", map[string]any{"views": []string{view["view_id"].(string)}, "out": "sources"}, 200)
+	for _, name := range []string{"manifest.json", "records.jsonl"} {
+		writeTestFile(t, filepath.Join(app.paths.Files, "sources", name), readTestFile(t, filepath.Join(author.paths.Files, "sources", name)))
+	}
+	turnResult := func(t *testing.T, prompt string) string {
+		t.Helper()
+		id, err := app.StartTurn(s.ID, prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitEvent(t, events, func(e Event) bool { return e.Type == "turn_done" && e.TurnID == id })
+		return "/api/sessions/" + s.ID + "/result?turn=" + id + "&index=0"
+	}
+	t.Run("configured skill and manifest", func(t *testing.T) {
+		target := turnResult(t, "PACKAGE-SKILL")
+		if text := readTestFile(t, filepath.Join(app.paths.Files, "kit", "skill", "SKILL.md")); text != skill {
+			t.Fatal("the assistant did not package the app's installed skill")
+		}
+		ref := expectCore(t, app, "GET", target, nil, 200)
+		if ref["kind"] != "file" || ref["path"] != "kit/bundle.json" || ref["digest"] == "" {
+			t.Fatal("missing kit manifest", ref)
+		}
+	})
+	t.Run("portable record", func(t *testing.T) {
+		target := turnResult(t, "PORTABLE-READ")
+		ref := expectCore(t, app, "GET", target, nil, 200)
+		entry, _ := ref["entry"].(map[string]any)
+		if ref["path"] != "sources" || entry["id"] != ref["record"] || entry["text"] == nil {
+			t.Fatal("the original record did not reopen from its collection", ref)
+		}
+		writeTestFile(t, filepath.Join(app.paths.Files, "sources", "records.jsonl"), "changed")
+		expectCore(t, app, "GET", target, nil, 409)
+	})
 }

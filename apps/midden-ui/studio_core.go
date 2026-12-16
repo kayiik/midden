@@ -3,9 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string) (coreRequest, error) {
@@ -13,7 +10,7 @@ func (a *App) coreUsageSummary(_ http.ResponseWriter, r *http.Request, _ string)
 	if err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"usage", "summary", "--json"}}
+	c := a.coreArgs("usage", "summary", "--json")
 	c.tool(q.Get("tool"), false)
 	c.filter("--workspace", "workspace", q.Get("workspace"))
 	c.filter("--repo", "repo", q.Get("repo"))
@@ -34,7 +31,7 @@ func (a *App) coreUsageOutcome(w http.ResponseWriter, r *http.Request, _ string)
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"usage", "outcome", "--json"}}
+	c := a.coreArgs("usage", "outcome", "--json")
 	c.text("--name", "name", input.Name, 1, 200)
 	c.tool(input.Tool, false)
 	c.filter("--workspace", "workspace", input.Workspace)
@@ -55,7 +52,7 @@ func (a *App) coreContextPack(w http.ResponseWriter, r *http.Request, _ string) 
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	c := coreArgs{list: []string{"context", "pack", "--json"}}
+	c := coreArgs{list: []string{"context", "pack", "--json", "--summary"}}
 	c.relative("--collection", "collection", input.Collection)
 	c.number("--budget", "budget", input.Budget, 1, 1048576)
 	if input.Privacy != "public" && input.Privacy != "team" && input.Privacy != "private" {
@@ -74,19 +71,9 @@ func (a *App) coreSkillBundle(w http.ResponseWriter, r *http.Request, _ string) 
 	if err := decodeCore(w, r, &input); err != nil {
 		return coreRequest{}, err
 	}
-	skill := strings.TrimSpace(input.Skill)
-	if skill != "" && a.opts.Skills != "" && !strings.HasPrefix(skill, "midden-") {
-		direct := filepath.Join(a.opts.Skills, skill, "SKILL.md")
-		prefixed := filepath.Join(a.opts.Skills, "midden-"+skill, "SKILL.md")
-		if _, err := os.Stat(direct); os.IsNotExist(err) {
-			if _, err2 := os.Stat(prefixed); err2 == nil {
-				skill = "midden-" + skill
-			}
-		}
-	}
 	c := coreArgs{list: []string{"skill", "bundle", "--json"}}
 	c.relative("--collection", "collection", input.Collection)
-	c.text("--name", "skill", skill, 1, 100)
+	c.text("--name", "skill", input.Skill, 1, 100)
 	if a.opts.Skills != "" {
 		c.add("--skills", a.opts.Skills)
 	}

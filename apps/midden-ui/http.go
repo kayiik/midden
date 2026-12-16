@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +79,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/sessions/"):
 		rest := strings.TrimPrefix(r.URL.Path, "/api/sessions/")
 		id, action, _ := strings.Cut(rest, "/")
+		if action == "result" && r.Method == "GET" {
+			a.serveResult(w, r, id)
+			return
+		}
 		if action == "" && r.Method == "GET" {
 			s, err := a.Session(id)
 			if err != nil {
@@ -99,18 +106,33 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "turn" && r.Method == "POST" {
 			var input struct {
-				Message string `json:"message"`
+				Message       string        `json:"message"`
+				Context       []TurnContext `json:"context,omitempty"`
+				ExpectedModel string        `json:"expectedModel,omitempty"`
 			}
 			if !decode(w, r, &input) {
 				return
 			}
-			turn, err := a.StartTurn(id, input.Message)
+			create := id == "new"
+			if create {
+				id = randomID()
+			}
+			turn, err := a.startTurn(r.Context(), id, input.Message, input.Context, create, input.ExpectedModel)
+			var contextErr *TurnContextError
+			if errors.As(err, &contextErr) {
+				apiError(w, contextErr.Status, contextErr.Text)
+				return
+			}
 			if err != nil {
 				apiError(w, 409, err.Error())
 				return
 			}
 			w.WriteHeader(http.StatusAccepted)
-			respond(w, map[string]string{"turnId": turn})
+			if create {
+				respond(w, map[string]string{"sessionId": id, "turnId": turn})
+			} else {
+				respond(w, map[string]string{"turnId": turn})
+			}
 			return
 		}
 		apiError(w, 404, "route not found")
@@ -196,10 +218,22 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, map[string]any{"files": files})
+	case r.URL.Path == "/api/file/fingerprint" && r.Method == "GET":
+		path := r.URL.Query().Get("path")
+		digest, err := a.fileDigest(path)
+		if err != nil {
+			apiError(w, 400, err.Error())
+			return
+		}
+		respond(w, map[string]string{"path": path, "sha256": digest})
 	case r.URL.Path == "/api/file" && r.Method == "GET":
 		data, err := a.ReadFile(r.URL.Query().Get("path"))
 		if err != nil {
 			apiError(w, 400, err.Error())
+			return
+		}
+		if digest := r.URL.Query().Get("sha256"); digest != "" && digest != data.SHA256 {
+			apiError(w, 409, "this file changed since the turn; select it in Files to inspect its current version")
 			return
 		}
 		respond(w, data)
@@ -348,6 +382,16 @@ func (a *App) serveArtifact(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", mime.TypeByExtension(filepath.Ext(name)))
 	if r.URL.Path == "/download" {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(name)}))
+	}
+	if expected := r.URL.Query().Get("sha256"); expected != "" {
+		raw, err := io.ReadAll(io.LimitReader(file, (64<<20)+1))
+		sum := sha256.Sum256(raw)
+		if err != nil || len(raw) > 64<<20 || hex.EncodeToString(sum[:]) != expected {
+			apiError(w, 409, "this artifact changed since the turn; inspect the current workspace separately")
+			return
+		}
+		http.ServeContent(w, r, filepath.Base(name), info.ModTime(), bytes.NewReader(raw))
+		return
 	}
 	http.ServeContent(w, r, filepath.Base(name), info.ModTime(), file)
 }

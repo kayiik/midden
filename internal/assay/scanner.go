@@ -90,10 +90,20 @@ func NewEvidenceScanner(sessionID, tool string, selection Selection) *Scanner {
 // payload is the raw record text; it is fingerprinted and previewed but never
 // retained in full.
 func (s *Scanner) Observe(kind, role string, payload []byte, ts time.Time) {
+	s.ObserveWithText(kind, role, payload, ts, "")
+}
+
+// ObserveWithText classifies and folds one record using caller-extracted prose
+// (e.g. from a declarative harness profile's text_paths) before falling back
+// to generic JSON field probing.
+func (s *Scanner) ObserveWithText(kind, role string, payload []byte, ts time.Time, extractedText string) {
 	class := Classify(kind)
 	var text string
 	if kind != "unparsed" && (class == Signal || (class == Exhaust && s.selection.IncludeTools)) {
-		text = extractText(payload)
+		text = extractedText
+		if text == "" {
+			text = extractText(payload)
+		}
 		if injectedInstruction(kind, payload, text) {
 			class = Bookkeeping
 			text = ""

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kayiik/midden/internal/core"
+	"github.com/kayiik/midden/internal/harness"
 )
 
 // Copilot reads GitHub Copilot CLI sessions.
@@ -18,7 +19,12 @@ type Copilot struct {
 	Root string
 }
 
-func NewCopilot() *Copilot { return &Copilot{Root: homeJoin(".copilot")} }
+func NewCopilot() *Copilot {
+	if p := harness.Get(core.ToolCopilot); p != nil {
+		return &Copilot{Root: p.ResolveDefaultRoot()}
+	}
+	return &Copilot{Root: homeJoin(".copilot")}
+}
 
 func (c *Copilot) Tool() core.Tool { return core.ToolCopilot }
 
@@ -125,12 +131,19 @@ func (c *Copilot) Sessions(sc core.Scope) ([]core.Session, error) {
 		return out, fmt.Errorf("copilot completeness: %w", err)
 	}
 	if skipped > 0 {
-		return out, fmt.Errorf("copilot: skipped %d session(s) without a working directory; result is partial", skipped)
+		return out, fmt.Errorf("copilot: skipped %d session(s) without a working directory; %w", skipped, ErrPartialRead)
 	}
 	return out, nil
 }
 
 func (c *Copilot) ResumeCmd(s core.Session, instruction string) string {
+	if p := harness.Get(core.ToolCopilot); p != nil {
+		quoted := ""
+		if instruction != "" {
+			quoted = shellQuote(instruction)
+		}
+		return p.FormatResume(s.ID, quoted)
+	}
 	if instruction != "" {
 		return fmt.Sprintf("copilot --resume %s --prompt %s", s.ID, shellQuote(instruction))
 	}

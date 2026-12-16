@@ -1,10 +1,13 @@
 # Midden
 
-Midden reads the AI sessions already recorded on your computer by Claude
-Code, GitHub Copilot CLI, OpenCode and Codex CLI, and helps you turn that
-work into findings, articles, short form, reports, teaching, lessons, media,
-validated bundles and budgeted context packs that point back to the records
-they came from.
+Midden gives your agent tools and skills to work with what previous AI
+sessions left behind. Ask what changed your mind, follow an unfinished
+idea across conversations, or put a lesson to work on a new task. Check
+the original records as you go. An answer can be enough.
+
+Use the bundle in a compatible agent or use the standalone App, which
+packages the same bundle with Compa and a local interface. Core can also
+read and check recorded work offline without a model.
 
 Supported harness versions for `v0.1.0` ([details](docs/core.md#supported-versions)):
 - **Claude Code** `2.1.233` to `2.1.272`
@@ -16,7 +19,7 @@ It has four release products, built and verified together by SHA-256 checksums:
 
 | Part | What it is |
 |---|---|
-| **Core** | The `midden` command. It lists, searches (FTS5 trigram), collects, redacts, verifies receipts, builds skill/flow/corpus bundles and creates budgeted context packs. It opens source stores read-only, never calls a model and makes no network connections. |
+| **Core** | The `midden` command. It lists sessions, searches live transcripts, collects, redacts, verifies receipts, builds skill/flow/corpus bundles and creates budgeted context packs. It opens source stores read-only, never calls a model and makes no network connections. |
 | **The skills** | Twelve shared workflows for your existing agent: nine authoring/investigation skills plus three thin builder skills (`midden-skill-builder`, `midden-flow-builder`, `midden-corpus-builder`) that drive Midden's bundle and corpus commands. |
 | **The App** | A local studio with outcome/source selection, project associations, previews/revisions, recorded usage, declared capabilities, voice and kernel-managed reports. Its assistant uses the same Core and skills with a model you choose. |
 | **Proxy (beta)** | The separate `midden-proxy` loopback binary for sanitized request/latency telemetry and optional context-pack injection (`--pack`), keeping Core strictly offline and separate from live traffic ([proxy docs](docs/proxy.md)). |
@@ -57,15 +60,15 @@ covers every option, updates and removal.
 
 ## Use it
 
-**The App** opens on Create: choose an outcome and source collection, then
-prepare a conversation. Sessions and Sources let you read, pin and collect
-the evidence first. For the assistant, connect a model in
-Models: free models, a local server such as Ollama, or a provider with an
-API key. Then ask, for example, "What did I work on in this repository last
-week?" What it writes appears in Files.
+**The App** opens in Assistant. Connect a tool-capable model in Models to
+send a message. No collection or format is required. You can browse
+Sessions, inspect evidence and check a quote offline. Use **Use in chat**
+to bring selected records into a draft without sending them. **Create**
+offers optional shortcuts and offline exports. Saved work appears in Files.
 
 **In your agent**, ask for the outcome you want:
 
+- "What did I keep correcting, and did the later work reflect it?"
 - "Investigate my sessions on this repository from the last two weeks and
   suggest what is worth writing up."
 - "Write a tutorial from the sessions where I set up the release pipeline."

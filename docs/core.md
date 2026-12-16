@@ -10,7 +10,9 @@ midden <command> [flags]
 ```
 
 `midden help` lists the commands, and every command has `--help`. Flags may
-come before or after other arguments. `midden version` prints the version.
+come after the command, not before it. For example, use
+`midden ls --days 7`. A leading flag such as `--days 7` prints an actionable
+placement message and exits 2. `midden version` prints the version.
 
 ## Sources
 
@@ -24,6 +26,14 @@ come before or after other arguments. `midden version` prints the version.
 `~` is your home folder (`%USERPROFILE%` on Windows), and the paths are the
 same on every system. A store that doesn't exist is skipped. Once you set
 any of the four variables, Midden reads only the stores you set.
+
+In `ls --json`, `stores_read` includes stores that could be read only in
+part. Check `partial` and `warnings` even when no sessions match a filter.
+If no store could be read, the command fails instead of returning an empty list.
+
+When two JSONL transcripts share a session ID, `ls` and `find` append a
+path-specific suffix such as `~a1b2c3d4` to each ID. Pass the complete ID
+to `read --session`; the unsuffixed ID is ambiguous.
 
 Codex CLI sessions that a helper agent ran for another, such as a review or
 a guardian's check, count as automated, as do sessions in a temporary
@@ -52,6 +62,10 @@ Core warns about untested versions while continuing to read the session.
 Missing or unrecognised writer metadata is unknown, not a supported-version
 claim. These fields refer to the session's writer, not the installed CLI.
 
+Session-list text and usage-summary text group repeated compatibility warnings
+by source tool and tested version range. Each session in `ls --json` and
+other JSON session results keeps its own `version_warning` verbatim.
+
 ## Commands
 
 ### Discover and measure
@@ -59,10 +73,11 @@ claim. These fields refer to the session's writer, not the installed CLI.
 | Command | What it does |
 |---|---|
 | `ls`, `list` | List sessions, newest first, 20 per page. Filter with `--tool`, `--days N`, `--workspace TEXT` and `--repo TEXT`; `--all` includes automated sessions; `--offset N` pages; `--group` groups by tool. |
-| `find TEXT` | Search all four stores, including OpenCode's text parts, ignoring case. Scans up to 300 sessions (`--scan`) before ranking by occurrence count, recency and stable source identity; pages with `--offset`/`--limit`, reports omissions and returns the matching record selector. JSON pages shrink to the inline bound. `--workspace`, `--repo` and `--all` control scope. |
+| `find TEXT` | Search live transcripts, including OpenCode's text parts, ignoring case, even after `scan --assay`. Scans up to 300 sessions (`--scan`) before ranking by occurrence count, recency and stable source identity; pages with `--offset`/`--limit`, reports omissions and returns the excerpt and selector for the first matching record. JSON pages shrink to the inline bound. `--workspace`, `--repo` and `--all` control scope. |
 | `show ID` | One session: workspace, repository, times, turns, size, resume risk and the command that resumes it. ID may be a unique prefix, or use `--session ID`. |
 | `brief ID` | A short brief of a session: its goal, its last 10 turns (`--turns`) and its last answer. `--handoff` formats it as a prompt for a fresh session and saves it in `~/.midden/artifacts`. |
 | `doctor` | Sessions and bytes per tool, live sessions, sessions whose workspace is gone, and sessions at resume risk. |
+| `harnesses` | List active declarative harness profiles (`midden.harness-profile/v1`), their drivers, tested version ranges, default roots and whether each is built-in or overridden via `MIDDEN_HARNESS_DIR`. |
 | `scan` | Refresh the index. `--assay` also measures transcripts, skipping unchanged ones unless `--force`. |
 | `assay` | What transcripts are made of: record kinds, bytes and duplication. Without a session it reports the totals of the last `scan --assay`; with a session or `--live` it measures now. |
 | `resume ID` | Print the command that resumes a session in its own agent, such as `cd '<dir>' && claude --resume ID`. `--with TEXT` adds a first message. It doesn't run anything. |
@@ -81,7 +96,7 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `collect --view V --out DIR` | Save records into a new collection. Add `--record R` to choose records (otherwise all records of the views) and `--assets` to copy their images and files. |
 | `collection OP PATH` | Work with a collection; see [Collections](#collections). |
 | `assets` | List the images and files recorded in a view (`--view V`) or session (`--tool T --session ID`). With `--record R` and `--out DIR` it copies the available ones. Remote references are never downloaded. |
-| `skill bundle` | Package a named skill with a verified source collection and repeatability/redaction manifest. |
+| `skill bundle` | Package a named skill with a verified source collection and repeatability/redaction manifest. `--skills DIR` explicitly selects the only root; otherwise installed `skills` beside the resolved executable is checked first (exact folder, then alias), with `cwd/bundles` used only if it has no match. |
 | `flow bundle INTENT.json` | Package a structured intent with proof gates, rollback and privacy tier after collection verification. |
 | `corpus export` | Write stable, deterministically split corpus records plus redaction and pending-consent manifests. |
 | `context pack` | Select verified collection records into an estimated-token budget with privacy exclusion and rationale. |
@@ -96,9 +111,20 @@ large session (Copilot CLI at about 680 MiB). Midden flags transcripts from
 | `mcp` | Serve these deterministic operations over MCP stdio, for an existing host or the App's kernel. |
 | `mcp-config --host HOST` | Print or save a native four-host setup fragment without replacing existing host settings; see [MCP setup](mcp.md). |
 
+Custom profiles are discovered from `MIDDEN_HARNESS_DIR`. A custom profile
+must declare `driver: "jsonl-tree"` and the App forwards only its declared
+`MIDDEN_*` discovery environment variable, not arbitrary environment values.
+`mcp-config` accepts `--source-root tool=path` for an explicit custom source.
+Relative roots and relative profile `default_root` values are anchored as
+absolute paths. `--sources-only` adds an explicit scope marker and excluded
+source variables remain empty in the generated fragment.
+
 `read` shows up to 24 records per page (`--limit`, 1 to 256) and up to 800
 characters of each (`--chars`, 80 to 8192). `--include-tools` adds recorded
 tool output. `--out FILE` saves the complete result to a new file.
+Use `read --view VIEW --record RECORD --exact` to recheck the source and
+reopen the same retained window, including its original clipping. Omit
+`--exact` to request a different width or surrounding context.
 
 `read`, `search`, `collect`, `assets` and `usage` also take
 `--claude-root`, `--copilot-root`, `--opencode-db`, `--codex-root`,
@@ -121,6 +147,12 @@ OpenCode's database or Codex CLI's rollouts.
 
 ## Views and records
 
+For Copilot, an assistant's final reply can be a `session.task_complete`
+summary. `brief` includes those replies and follows the main conversation,
+not embedded worker conversations. New evidence views retain the workers'
+messages with `subagent:user` and `subagent:assistant` roles so a task
+delegated by an agent is not mistaken for the operator's own request.
+
 A view is a pinned selection of one session's records, with an ID of `v-`
 and a hash. It covers the records that existed when it was opened: newer
 activity needs a new view, and a view whose records changed in the source is
@@ -133,6 +165,12 @@ messages of the conversation and references to its images and files;
 out.
 
 ## Collections
+
+`collect --omit-workspace` (`omit_workspace: true` in `midden_collect`)
+omits the optional local workspace from each source in the new manifest.
+It does not remove paths inside records, warnings or assets. Merging views
+of the same source preserves an omitted workspace. The records, source
+digests and boundaries still have to agree.
 
 A collection is a portable folder of chosen records:
 
@@ -158,6 +196,19 @@ A collection is a portable folder of chosen records:
 
 A collection holds at most 10,000 records. Output paths must not exist yet;
 Midden never overwrites.
+
+HTML receipts check up to 64 distinct commit citations per record together
+against local Git objects. Label an all-digit short hash with `commit` or
+`SHA:` to distinguish it from timestamps and other decimal IDs.
+
+### Review embedded images
+
+`share-safe` reports an inline base64 image as `embedded_media`, not a
+credential. Review the image visually. To acknowledge just that image,
+add its `image_uri_sha256` from `--json` to the `reviewed_image_uri_sha256`
+array in the sharing policy. The digest covers the exact data URI. Changing
+it requires another review. This does not clear other findings, uninspected
+files or scan limits.
 
 ## JSON output
 

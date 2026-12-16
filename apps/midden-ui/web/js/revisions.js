@@ -41,10 +41,15 @@ export function revisionPanel(root, ctx) {
       };
       const snapshot = button("Save revision snapshot", { onClick: () => act(snapshot, async ticket => {
         const result = await ctx.api("/api/studio/snapshot", "POST", { path: selected, sources: sources.value });
-        if (!current(ticket)) return;
+        if (path !== selected) return;
         state.saved = result;
-        message.replaceChildren(el("p", { attrs: { role: "status" }, text: `Saved ${result.snapshot}${result.receipt ? ` with ${result.receipt}` : "; no source receipt was requested"}.` }));
-        await ctx.refreshFiles();
+        if (result.receipt) state.receipt = result.receipt;
+        if (current(ticket)) {
+          message.replaceChildren(el("p", { attrs: { role: "status" }, text: `Saved ${result.snapshot}${result.receipt ? ` with ${result.receipt}` : "; no source receipt was requested"}.` }));
+          await ctx.refreshFiles();
+        } else {
+          draw();
+        }
       }) });
       const verify = button("Verify receipt", { onClick: () => act(verify, async ticket => {
         const checked = receipt.value.trim();
@@ -82,8 +87,8 @@ export function revisionPanel(root, ctx) {
       const saved = state.saved ? el("p", { class: "status-message" }, `Saved revision: ${state.saved.snapshot}. `,
         el("a", { text: "Inspect saved version", attrs: { href: `#/files/${encodeURIComponent(state.saved.snapshot)}` } })) : null;
       content.replaceChildren(el("p", { class: "quiet", text: "Save an editable snapshot before requesting changes. Source notes keep their original work-area base; choose the shared pack to attach a fresh receipt." }),
-        field("Evidence pack for snapshot and sharing review", sources), snapshot, ...(saved ? [saved] : []), field("Saved receipt", receipt),
-        el("div", { class: "row" }, verify, share), message, field("Compare with", versions), compare, comparison);
+        field("Evidence pack for snapshot and sharing review", sources), el("div", { class: "row" }, snapshot), ...(saved ? [saved] : []), field("Saved receipt", receipt),
+        el("div", { class: "row" }, verify, share), message, field("Compare with", versions), el("div", { class: "row" }, compare), comparison);
     } catch (reason) { if (id === generation) content.replaceChildren(errorBox(reason)); }
   }
 

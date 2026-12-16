@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/kayiik/midden/internal/redact"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,13 +98,7 @@ func CreateCorpus(collection, out, privacy string, seed int64) (SkillBundleResul
 		id := "sha256:" + hex.EncodeToString(sum[:])
 		split := splitFor(seed, id)
 		splitCounts[split]++
-		redacted := redact.Text(record.Text)
-		if redacted.Redacted {
-			redaction.Findings += len(redacted.Findings)
-		}
-		for _, finding := range redacted.Findings {
-			redaction.Rules[finding.Rule] += finding.Count
-		}
+		redacted := redaction.filter(record)
 		corpusRecords = append(corpusRecords, CorpusRecord{
 			ID: id, Split: split,
 			SourceTool:    string(record.Source.Tool),

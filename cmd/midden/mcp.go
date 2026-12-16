@@ -27,6 +27,7 @@ func (b *mcpBuffer) Write(p []byte) (int, error) {
 func cmdMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	timeout := fs.Duration("timeout", 2*time.Minute, "deadline for each deterministic tool call")
+	skills := fs.String("skills", "", "installed skill directory for skill bundles")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -41,6 +42,9 @@ func cmdMCP(args []string) error {
 	defer stop()
 	go func() { <-ctx.Done(); os.Stdin.Close() }()
 	run := func(ctx context.Context, args []string) ([]byte, error) {
+		if *skills != "" && len(args) >= 2 && args[0] == "skill" && args[1] == "bundle" {
+			args = append(args, "--skills="+*skills)
+		}
 		command := exec.CommandContext(ctx, self, args...)
 		var output, diagnostics mcpBuffer
 		command.Stdout, command.Stderr = &output, &diagnostics

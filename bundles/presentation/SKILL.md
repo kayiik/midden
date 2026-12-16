@@ -23,9 +23,16 @@ with `--assets`. Reuse existing collections; collect/merge additions into new
 outputs rather than deleting `sources`. Source notes retain full identifiers
 or explicit collection pointers. An inspected success report remains reported.
 Keep notes separate from raw evidence, and open assets before selecting them.
+Distinguish an explanation the agent corrected from a change to the product
+itself. Do not turn "we misunderstood it" into "it used to work that way".
 
 Use one point per slide, readable text, accessible local visuals, and notes for
-detail. Keep unresolved outcomes visible.
+detail. When turning a prior finding into a slide, compare its strongest
+statement to the original record. Do not turn a proposed or requested check
+into a confirmed result. Put full technical locators in the source notes.
+Keep those notes in a companion file, not in an improvised slide CSS class:
+an ordinary Markdown block appears on screen. When space is tight, move
+supporting detail to the notes rather than shrinking the audience's type.
 
 ## Render the actual slides
 
@@ -34,12 +41,21 @@ browser document; the defaults add no automatic cover. Write an opening slide
 explicitly when wanted, optionally using `{.title}` styling, and count it in the
 requested total. Use reviewed local media and system fonts.
 
-From the chosen workspace delivery directory, replace `PRESENTATION_DEFAULTS` with the quoted
-absolute path to [templates/html.yaml](templates/html.yaml):
+Replace `PRESENTATION_DEFAULTS` with the quoted absolute path to
+[templates/html.yaml](templates/html.yaml). Run Pandoc directly. For example,
+from the workspace with the editable source in `talk`:
 
 ```text
-pandoc --defaults PRESENTATION_DEFAULTS slides.md --output slides.html
+pandoc --defaults PRESENTATION_DEFAULTS --resource-path=talk talk/slides.md --output talk/slides.html
 ```
+
+Use this shipped rendering path instead of writing a new slide runtime for
+each talk. Use workspace-relative input, output and resource paths. If the
+host denies rendering, do not retry through another shell or substitute
+handwritten HTML. Retain the editable source and report what remains.
+Actually navigate the final deck from first slide to last. If
+the renderer or viewer is unavailable, give the editable draft and say
+which part is unfinished; a file named `slides.html` is not that proof.
 
 Use the [HTML inspector](../midden-shared/html-inspection.md) with its scoped
 Playwright interpreter. Set `--expected-slides` from the request. For a five-slide

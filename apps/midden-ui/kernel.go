@@ -406,6 +406,14 @@ func (k *kernelProcess) serveRelay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	observer := k.observer
 	switch message.Method {
+	case "midden.result_refs":
+		var report referenceReport
+		if json.Unmarshal(message.Params, &report) == nil {
+			if chat, ok := observer.(*kernelChat); ok {
+				chat.app.observeReferences(report)
+			}
+		}
+		io.WriteString(w, "{}")
 	case "hook.runtime_event":
 		var event struct {
 			Kind  string `json:"kind"`
@@ -561,7 +569,7 @@ func applyKernelSettings(cfg *kernelConfig, setup kernelSetup, relayURL, relaySe
 	}
 	processes["midden"], _ = json.Marshal(map[string]any{"enabled": true, "command": setup.Hook,
 		"env":     map[string]string{envKernelRelay: relayURL, envKernelRelaySecret: relaySecret},
-		"observe": kernelObservedEvents, "intercept": []string{"approve_tool"}})
+		"observe": kernelObservedEvents, "intercept": []string{"approve_tool", "after_tool"}})
 	hooks["processes"], _ = json.Marshal(processes)
 	hooks["enabled"] = json.RawMessage("true")
 	timeout := defaultApprovalTimeout

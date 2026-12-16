@@ -20,9 +20,21 @@ if (!input.length || input.length > 32000) throw new Error("Diagram source must 
 const config = JSON.parse(await fs.readFile(options.config, "utf8"));
 if (config.securityLevel !== "strict" || config.htmlLabels !== false) throw new Error("Use the supplied strict, non-HTML Mermaid configuration");
 const require = createRequire(path.resolve(options["mermaid-cli"]));
+async function loadRenderer() {
+  const name = "@mermaid-js/mermaid-cli";
+  try {
+    return import(pathToFileURL(require.resolve(name)).href);
+  } catch (error) {
+    if (error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
+    // Mermaid CLI 11 exposes only the import condition. Use its own resolver
+    // relative to the selected CLI, not an unrelated package in the workspace.
+    const { resolve } = await import(pathToFileURL(require.resolve("import-meta-resolve")).href);
+    return import(resolve(name, pathToFileURL(options["mermaid-cli"]).href));
+  }
+}
 const [{ default: puppeteer }, { renderMermaid }] = await Promise.all([
   import(pathToFileURL(require.resolve("puppeteer")).href),
-  import(pathToFileURL(require.resolve("@mermaid-js/mermaid-cli")).href),
+  loadRenderer(),
 ]);
 let browser, deadline;
 const watchdog = setTimeout(() => { console.error("Diagram rendering exceeded 100 seconds"); process.exit(1); }, 100000);

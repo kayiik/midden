@@ -1,4 +1,4 @@
-# Disposable Linux test image for Midden: Go 1.27.4, pinned Pandoc 3.12,
+# Disposable Linux test image for Midden: Go 1.27.5, pinned Pandoc 3.12,
 # Python 3.12, and Playwright 1.63.0 with Chromium, Firefox, and WebKit.
 #
 # Build & run:
@@ -7,7 +7,7 @@
 
 FROM python:3.12-bookworm
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG PANDOC_VERSION=3.12
 ARG PANDOC_SHA256=67d7d011fed8c8543306022b985b9b2499ab9b74818df91d8727c7e9ebc5ba06
 ARG PLAYWRIGHT_VERSION=1.63.0

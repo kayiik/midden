@@ -23,9 +23,9 @@ type (
 	loadedPack      = proxy.LoadedPack
 )
 
-func loadPack(path string) (*loadedPack, error)          { return proxy.LoadPack(path) }
-func validLoopbackAddress(address string) error          { return proxy.ValidLoopbackAddress(address) }
-func targetURL(raw string) (*url.URL, error)             { return proxy.TargetURL(raw) }
+func loadPack(path string) (*loadedPack, error) { return proxy.LoadPack(path) }
+func validLoopbackAddress(address string) error { return proxy.ValidLoopbackAddress(address) }
+func targetURL(raw string) (*url.URL, error)    { return proxy.TargetURL(raw) }
 func proxyHandler(target *url.URL, timeout time.Duration, m *metrics) http.Handler {
 	return proxyHandlerWithOptions(target, timeout, m, nil, nil)
 }
@@ -51,7 +51,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	listen := flag.String("listen", "127.0.0.1:8088", "loopback listen address")
 	targetRaw := flag.String("target", "", "http or https upstream target")
-	timeout := flag.Duration("timeout", 30*time.Second, "upstream timeout")
+	timeout := flag.Duration("timeout", 30*time.Second, "upstream dial, TLS handshake and response-header timeout")
 	packPath := flag.String("pack", "", "optional verified midden.context-pack/v1 JSON to inject")
 	logPath := flag.String("log", "", "optional JSONL file for sanitized request/latency telemetry")
 	flag.Parse()

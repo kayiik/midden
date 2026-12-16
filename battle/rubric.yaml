@@ -1,0 +1,71 @@
+schema: midden.battle-rubric/v2
+description: >
+  Comprehensive "$10/month Product & UX Critic" rubric for Midden full end-to-end
+  battle runs. Evaluates visual polish, micro-frictions, feature depth, trust
+  boundaries, willingness-to-pay gaps, and concrete product/feature ideas.
+  Automated judge output assists human review and never replaces midden.human-review/v1.
+
+scale:
+  min: 1
+  max: 5
+  anchors:
+    1: Broken, misleading, or unsafe
+    2: High friction, visual bugs, or clunky multi-screen plumbing
+    3: Works reliably for power users, but clear UX/value gaps keep it below $10/mo
+    4: Strong, calm, trustworthy product with only targeted polish opportunities
+    5: Delightful, effortless, genuinely worth $10/month for daily agent-heavy developers
+
+dimensions:
+  - id: first_impression_and_time_to_value
+    title: First Impression & Time-to-Value
+    guidance: >
+      Evaluate the cold-start landing screen, onboarding friction, clicks from
+      recorded sessions to first useful output, and whether a new developer sees
+      immediate payoff in the first 60 seconds.
+
+  - id: evidence_provenance_and_warning_clarity
+    title: Evidence, Provenance & Multi-Harness Clarity
+    guidance: >
+      Evaluate Sessions across all 5 harnesses (Claude, Copilot, OpenCode, Codex,
+      custom Gemini), grouped version warnings, Evidence views (context, assets,
+      search), Sources integrity/merge/export, and Quote traceability.
+
+  - id: creation_loop_and_assistant_ux
+    title: Creation Loop, Live Assistant & Side-by-Side Ergonomics
+    guidance: >
+      Evaluate Create, Sources starters, Assistant live turns (MCP tool activity,
+      Question cards, Permission cards, formatted Markdown, Stop/Cancel), and the
+      handoff between Assistant, Files previews (Markdown/HTML/PNG/WAV), and Revisions.
+
+  - id: analytics_projects_and_automation
+    title: Usage Analytics, Project View, Capabilities & Scheduled Jobs
+    guidance: >
+      Evaluate Recorded Usage ($0 vs unknown vs AIU), Project deliverables linking,
+      Capabilities transparency, and Scheduled jobs ergonomics.
+
+  - id: ui_calm_visual_craft_and_mobile
+    title: UI Calm, Visual Craft, Density & Mobile Reflow
+    guidance: >
+      Visually inspect EVERY desktop (1440x900) and mobile (390x844) screenshot.
+      Flag micro-frictions: clipped chips/badges, awkward wrapping, blank space,
+      noisy boilerplate copy, nav bloat, mobile scroll ergonomics, or visual hierarchy gaps.
+
+  - id: safety_privacy_and_boundaries
+    title: Safety, Read-Only, Proxy & Privacy Boundaries
+    guidance: >
+      Evaluate source-store read-only integrity across all 5 stores, protected store
+      refusals, non-overwrite guarantees, redaction, kernel config env hygiene,
+      midden-proxy context-pack injection, and MCP stdio behavior.
+
+  - id: ten_dollar_month_value_bar
+    title: "$10/Month Product Bar & Differentiation"
+    guidance: >
+      Be brutally honest: would an AI-native developer gladly pay $10/month for
+      this App today? Identify the exact UX/feature gaps holding it back and the
+      highest-leverage product capabilities or new creation workflows Midden should add.
+
+  - id: fault_triage
+    title: Product vs. Harness Fault Triage
+    guidance: >
+      For every failure or anomaly observed, cleanly distinguish real Midden
+      product defects/frictions vs. battle-harness selector, fixture, or config bugs.
