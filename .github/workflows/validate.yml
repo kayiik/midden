@@ -90,6 +90,25 @@ jobs:
           name: midden-products-${{ runner.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/midden-products/*
           if-no-files-found: error
+          retention-days: 2
+      - name: Record validation outcome
+        if: always()
+        env:
+          VALIDATION_STATUS: ${{ job.status }}
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'midden-products-evidence.json'
+          @{ source_sha = $env:GITHUB_SHA; run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT; runner_os = $env:RUNNER_OS; result = $env:VALIDATION_STATUS } | ConvertTo-Json | Set-Content -Encoding utf8 $evidence
+      - name: Preserve compact validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: midden-products-evidence-${{ runner.os }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/midden-products-evidence.json
+            ${{ runner.temp }}/midden-products/build-manifest.json
+            ${{ runner.temp }}/midden-products/manifest.tsv
+            ${{ runner.temp }}/midden-products/SHA256SUMS
+          if-no-files-found: error
           retention-days: 14
   plugin-matrix:
     runs-on: ubuntu-latest
