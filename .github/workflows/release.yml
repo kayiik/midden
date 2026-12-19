@@ -66,7 +66,7 @@ jobs:
           name: release-assets
           path: ${{ runner.temp }}/release/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
   smoke:
     needs: build
     strategy:
